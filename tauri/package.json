@@ -1,0 +1,33 @@
+{
+  "name": "deepwater",
+  "private": true,
+  "version": "2.5.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "i18n": "node scripts/i18n.mjs",
+    "bridge": "cargo run --manifest-path src-tauri/Cargo.toml -p dw-dev",
+    "tauri": "tauri",
+    "shot": "node tools/shot.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2",
+    "@tauri-apps/plugin-fs": "^2",
+    "@tauri-apps/plugin-notification": "^2",
+    "@tauri-apps/plugin-opener": "^2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5",
+    "playwright": "^1.65.1",
+    "typescript": "^5.9",
+    "vite": "^8.4.0"
+  }
+}

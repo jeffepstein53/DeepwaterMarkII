@@ -1,0 +1,38 @@
+/* Shared kit (the Qt app's src/ui/Kit): every page builds on these so the app reads as one system. */
+.dw-panel { position: relative; background: var(--panel); border: 1px solid var(--border); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.dw-panel.hi { border-color: var(--border-hi); }
+.dw-panel::before, .dw-panel::after { content: ''; position: absolute; width: 10px; height: 10px; pointer-events: none; }
+.dw-panel::before { left: 3px; top: 3px; border-left: 2px solid var(--bracket); border-top: 2px solid var(--bracket); }
+.dw-panel::after { right: 3px; bottom: 3px; border-right: 2px solid var(--bracket); border-bottom: 2px solid var(--bracket); }
+.dw-panel.no-tl::before, .dw-panel.no-br::after { display: none; }
+.dw-panel.hi::before, .dw-panel.hi::after { border-color: var(--accent); }
+.dw-panel-head { height: 34px; flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px 0 12px; }
+.dw-panel-title { font: 700 13px var(--mono); letter-spacing: 1.7px; color: var(--accent-text); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dw-panel-info { font: 11px var(--mono); color: var(--info); cursor: help; }
+.dw-panel-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.dw-panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 10px 12px; }
+
+.dw-pills { display: inline-flex; gap: 2px; user-select: none; }
+.dw-pill { font: 500 var(--pill-px, 11px) var(--mono); letter-spacing: 1px; color: var(--text-dim); padding: 0 9px; height: calc(var(--pill-px, 11px) + 14px);
+  display: inline-flex; align-items: center; gap: 6px; border-radius: 2px; cursor: pointer; border: 1px solid transparent; background: none; white-space: nowrap; }
+.dw-pill:hover { background: var(--panel-alt); color: var(--text); }
+.dw-pill .n { font-weight: 400; letter-spacing: 0; color: var(--text-mute); }
+.dw-pills.filled .dw-pill.on { background: var(--accent-dim); color: var(--accent); }
+.dw-pills.boxed .dw-pill.on { border-color: var(--accent); color: var(--accent); background: none; }
+.dw-pills.underline .dw-pill.on { color: var(--accent); background: none; box-shadow: inset 0 -2px 0 -0px var(--accent); }
+.dw-pill.on .n { color: color-mix(in srgb, var(--accent) 60%, transparent); }
+
+.dw-live { display: inline-flex; align-items: center; gap: 6px; font: 700 10px var(--mono); letter-spacing: 1.5px; color: var(--accent); }
+.dw-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.dw-live.on i { animation: dw-pulse 1.6s ease-in-out infinite; }
+.dw-live.off { color: var(--text-mute); } .dw-live.off i { background: var(--text-mute); }
+@keyframes dw-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .25 } }
+
+.dw-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px;
+  font: 12px var(--mono); color: var(--text-mute); pointer-events: none; white-space: pre-line; }
+.dw-status.error { color: var(--down); }
+
+.dw-micro { font: 9px var(--mono); letter-spacing: 2.4px; text-transform: uppercase; color: var(--text-mute); }
+.dw-tip { position: fixed; z-index: 10000; pointer-events: none; background: var(--tooltip-bg); color: var(--text); border: 1px solid var(--border-hi);
+  padding: 6px 8px; font: 11px var(--mono); max-width: 480px; white-space: pre-wrap; line-height: 1.45; }
+.dw-flag { display: inline-block; object-fit: cover; border-radius: 1px; vertical-align: middle; }

@@ -1,0 +1,19 @@
+[package]
+name = "dw-dev"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Dev bridge: the same registry as the app over HTTP, so the interface runs in a browser (Vite dev server, headless
+# screenshots with Playwright) without the Tauri window.
+[dependencies]
+dw-core.workspace = true
+dw-registry.workspace = true
+serde_json.workspace = true
+log.workspace = true
+tokio.workspace = true
+axum = "0.8"
+tower-http = { version = "0.6", features = ["cors"] }
+futures.workspace = true
+tokio-stream = { version = "0.1", features = ["sync"] }
+env_logger = "0.11"
