@@ -1,4 +1,156 @@
-//! Services of the "app" domain (ported from the Qt app). Register every RPC method, source and start hook here.
-use dw_core::Registry;
+//! App services (the Qt app's src/app): the data watchdog (header ⚠, Sources › Data Sources), alerts (system
+//! notifications through the shell), the daily backup, updates (GitHub releases + ntfy), and data kept fresh in the
+//! background. RPC methods `checks.*`, `alerts.*`, `backup.*`, `update.*`, `background.*` (ui/api/app.ts).
+pub mod alerts;
+pub mod backup;
+pub mod updater;
+pub mod watchdog;
 
-pub fn register(_r: &mut Registry) {}
+use dw_core::Registry;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// The quotes kept warm while no page shows them (the Qt app's Background::coreSymbols).
+pub fn core_symbols() -> Vec<String> {
+    ["EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "USDCAD", "NZDUSD", "EURJPY", "GBPJPY", "EURGBP", "SPX", "NDX", "VIX", "DXY", "DAX",
+        "FTSE", "NIKKEI", "XAUUSD", "XAGUSD", "BRENT", "CL", "BTCUSD", "ETHUSD", "US10Y"]
+        .iter()
+        .filter(|s| dw_market::instruments::find(s).is_some()) // a symbol this build does not know is left out
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Settings key `data.keepFresh`, on by default (Options › Data).
+pub fn keep_fresh() -> bool {
+    dw_core::settings::bool("data.keepFresh", true)
+}
+
+// Keeps the data warm while the page that shows it is not on screen: the ~24 main quotes asked again every minute when
+// older than 55 s (a shown page polls its own every 20 s). The other domains' services that keep their own pace (news
+// feed, calendar, risk index, central banks) are told by the `background` event ({on}) every minute.
+fn background_start() {
+    tokio::spawn(async {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            if !keep_fresh() {
+                continue;
+            }
+            dw_market::quotes::refresh_stale(&core_symbols(), 55_000).await;
+            dw_core::events::emit("background", json!({ "on": true }));
+        }
+    });
+}
+
+#[derive(Deserialize)]
+struct On {
+    on: bool,
+}
+#[derive(Deserialize)]
+struct KindOn {
+    kind: String,
+    on: bool,
+}
+
+pub fn register(r: &mut Registry) {
+    updater::register_sources(r);
+    r.on_start(|| {
+        updater::start();
+        // after the first page and the launch's requests (the Qt app's main.cpp: 20 s)
+        let quiet = std::env::var("DW_NO_SERVICES").is_ok();
+        if !quiet {
+            tokio::spawn(async {
+                tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+                background_start();
+                alerts::start();
+                watchdog::start();
+                backup::start();
+            });
+        }
+    });
+
+    // ---- data check
+    r.method("checks.issues", |_: Value| async { Ok(watchdog::issues()) });
+    r.method("checks.look", |_: Value| async {
+        watchdog::look().await;
+        Ok(watchdog::issues())
+    });
+    // the key figures compared by the economy domain (`checks.items` / `checks.summary` when registered)
+    r.method("checks.figures", |_: Value| async {
+        let names = dw_core::rpc::method_names();
+        let has = |m: &str| names.iter().any(|x| x == m);
+        if !has("checks.items") {
+            return Ok(json!({ "available": false, "items": [], "summary": null }));
+        }
+        let items = dw_core::rpc::call("checks.items", Value::Null).await.unwrap_or(Value::Array(vec![]));
+        let summary = if has("checks.summary") { dw_core::rpc::call("checks.summary", Value::Null).await.unwrap_or(Value::Null) } else { Value::Null };
+        Ok(json!({ "available": true, "items": items, "summary": summary }))
+    });
+
+    // ---- alerts
+    r.method("alerts.get", |_: Value| async {
+        Ok(json!({ "results": alerts::on(alerts::Kind::Results), "problems": alerts::on(alerts::Kind::Problems), "sound": alerts::on(alerts::Kind::Sound) }))
+    });
+    r.method("alerts.set", |a: KindOn| async move {
+        let key = match a.kind.as_str() {
+            "results" => "alerts.results",
+            "problems" => "alerts.problems",
+            "sound" => "alerts.sound",
+            _ => anyhow::bail!("unknown alert kind"),
+        };
+        dw_core::settings::set_value(key, json!(a.on));
+        Ok(())
+    });
+    r.method("alerts.try", |_: Value| async {
+        alerts::try_one();
+        Ok(())
+    });
+
+    // ---- backup
+    r.method("backup.status", |_: Value| async { Ok(backup::status()) });
+    r.method("backup.run", |_: Value| async {
+        backup::run_now();
+        Ok(backup::status())
+    });
+    r.method("backup.folder", |_: Value| async {
+        let f = backup::folder();
+        let _ = std::fs::create_dir_all(&f);
+        Ok(f.display().to_string())
+    });
+
+    // ---- updates
+    r.method("update.status", |_: Value| async { Ok(updater::status()) });
+    r.method("update.check", |_: Value| async {
+        tokio::spawn(updater::check());
+        Ok(())
+    });
+    r.method("update.install", |_: Value| async {
+        tokio::spawn(updater::install());
+        Ok(())
+    });
+
+    // ---- background
+    r.method("background.get", |_: Value| async { Ok(keep_fresh()) });
+    r.method("background.set", |a: On| async move {
+        dw_core::settings::set_value("data.keepFresh", json!(a.on));
+        Ok(())
+    });
+
+    // ---- notifications from the interface or another service (shown by the app shell)
+    r.method("app.notify", |a: Value| async move {
+        let s = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        alerts::send(&s("title"), &s("body"), &s("page"), a.get("warning").and_then(|v| v.as_bool()).unwrap_or(false));
+        Ok(())
+    });
+}
+
+/// Tests run in a test profile: never the user's files.
+#[cfg(test)]
+pub(crate) fn test_profile() {
+    static O: std::sync::Once = std::sync::Once::new();
+    O.call_once(|| {
+        let d = std::env::temp_dir().join(format!("dw-app-tests-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        std::env::set_var("DW_PROFILE", &d);
+    });
+}
