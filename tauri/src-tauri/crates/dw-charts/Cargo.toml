@@ -20,3 +20,4 @@ url.workspace = true
 sha2.workspace = true
 hex.workspace = true
 regex = "1"
+rquickjs-sys = "0.14"
