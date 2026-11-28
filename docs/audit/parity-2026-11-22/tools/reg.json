@@ -1,0 +1,2072 @@
+{
+ "Q": {
+  "github-releases": [
+   {
+    "pub": "GitHub (Deepwater's releases)",
+    "acc": "Keyless",
+    "at": "src/app/Updater.cpp:31",
+    "strs": [
+     "github-releases",
+     "GitHub (Deepwater's releases)",
+     "api.github.com",
+     "github.com",
+     "objects.githubusercontent.com",
+     "release-assets.githubusercontent.com",
+     "Deepwater's new versions: the update check and its download",
+     "Public repository; GitHub's REST API without a token (60 requests an hour per address)"
+    ]
+   }
+  ],
+  "ntfy": [
+   {
+    "pub": "ntfy.sh",
+    "acc": "Keyless",
+    "at": "src/app/Updater.cpp:35",
+    "strs": [
+     "ntfy",
+     "ntfy.sh",
+     "ntfy.sh",
+     "A message when a new Deepwater version is published (one WebSocket, no polling)",
+     "Public notification service; the topic carries only the new version's tag"
+    ]
+   }
+  ],
+  "financialjuice": [
+   {
+    "pub": "FinancialJuice",
+    "acc": "Keyless",
+    "at": "src/wire/Wire.cpp:25",
+    "strs": [
+     "financialjuice",
+     "FinancialJuice",
+     "www.financialjuice.com",
+     "Real-time market headlines (public RSS feed, last 100 headlines)",
+     "Public RSS feed offered for readers; headlines shown with their time and a link back; polled at most once a minute",
+     "news/squawk",
+     "global/session-recap",
+     "global/overview"
+    ]
+   },
+   {
+    "pub": "FinancialJuice",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:37",
+    "strs": [
+     "financialjuice",
+     "FinancialJuice",
+     "www.financialjuice.com",
+     "Headline wire RSS",
+     "Public RSS feed; the publisher asks for one request per minute at most",
+     "news/news-feed",
+     "news/squawk"
+    ]
+   }
+  ],
+  "investinglive": [
+   {
+    "pub": "investingLive (ex-ForexLive)",
+    "acc": "Keyless",
+    "at": "src/wire/Wire.cpp:30",
+    "strs": [
+     "investinglive",
+     "investingLive (ex-ForexLive)",
+     "investinglive.com",
+     "FX and macro news headlines (RSS feed, last 25 stories)",
+     "Public RSS feed (robots allow /feed for generic agents); headline + link only, polled every 2 min at most",
+     "news/squawk",
+     "global/session-recap"
+    ]
+   },
+   {
+    "pub": "investingLive (ex-ForexLive)",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:28",
+    "strs": [
+     "investinglive",
+     "investingLive (ex-ForexLive)",
+     "investinglive.com",
+     "www.investinglive.com",
+     "Breaking FX news RSS with the article body",
+     "Public RSS feed; robots.txt allows feeds for ordinary agents; shown with the source name and a link",
+     "news/news-feed"
+    ]
+   }
+  ],
+  "fed-press": [
+   {
+    "pub": "Federal Reserve Board",
+    "acc": "Keyless",
+    "at": "src/wire/Wire.cpp:35",
+    "strs": [
+     "fed-press",
+     "Federal Reserve Board",
+     "www.federalreserve.gov",
+     "Press releases (RSS press_all)",
+     "US government work, public domain",
+     "news/squawk",
+     "global/session-recap"
+    ]
+   }
+  ],
+  "ecb-press": [
+   {
+    "pub": "European Central Bank",
+    "acc": "Keyless",
+    "at": "src/wire/Wire.cpp:39",
+    "strs": [
+     "ecb-press",
+     "European Central Bank",
+     "www.ecb.europa.eu",
+     "Press releases, speeches, interviews (RSS)",
+     "ECB copyright; reuse allowed provided the source is acknowledged",
+     "news/squawk",
+     "global/session-recap"
+    ]
+   }
+  ],
+  "boe-news": [
+   {
+    "pub": "Bank of England",
+    "acc": "Keyless",
+    "at": "src/wire/Wire.cpp:43",
+    "strs": [
+     "boe-news",
+     "Bank of England",
+     "www.bankofengland.co.uk",
+     "News and press releases (RSS)",
+     "Bank of England content, reuse with attribution (BoE terms, Open Government Licence style)",
+     "news/squawk",
+     "global/session-recap"
+    ]
+   }
+  ],
+  "myfxbook": [
+   {
+    "pub": "Myfxbook community outlook",
+    "acc": "Account",
+    "at": "src/positioning/Retail.cpp:21",
+    "strs": [
+     "myfxbook",
+     "Myfxbook community outlook",
+     "www.myfxbook.com",
+     "Community outlook: retail long/short %, volume, positions and average entry prices per symbol",
+     "Myfxbook API with the user's own account (login \u2192 session); at most one outlook request per 30 minutes; ",
+     "data shown to the account holder only, password never stored",
+     "positioning/retail-sentiment",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "cftc": [
+   {
+    "pub": "U.S. Commodity Futures Trading Commission (CFTC)",
+    "acc": "Keyless",
+    "at": "src/positioning/Cot.cpp:14",
+    "strs": [
+     "cftc",
+     "U.S. Commodity Futures Trading Commission (CFTC)",
+     "publicreporting.cftc.gov",
+     "Commitments of Traders, futures only: Legacy (6dca-aqww), Traders in Financial Futures (gpe5-46if), ",
+     "Disaggregated (72hh-3qpy) \u2014 weekly positions, changes, % of OI, traders",
+     "U.S. government work, public domain; Socrata Open Data API without app token (paced 1 req/s)",
+     "positioning/cot",
+     "positioning/retail-sentiment",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "binance": [
+   {
+    "pub": "Binance (spot market data API)",
+    "acc": "Keyless",
+    "at": "src/charts/data/Providers.cpp:28",
+    "strs": [
+     "binance",
+     "Binance (spot market data API)",
+     "api.binance.com",
+     "Crypto spot candles (klines), 24h tickers, best bid/ask, symbol list; live klines over WebSocket",
+     "Public market-data endpoints without key; Binance allows 6000 request weight per minute per IP (klines cost 2, ",
+     "the symbol list 20); we send at most 5 requests per second. Blocked in some countries (HTTP 451), then the ",
+     "mirror and the other exchanges take over"
+    ]
+   },
+   {
+    "pub": "Binance (spot market data API)",
+    "acc": "Keyless",
+    "at": "src/charts/data/LiveFeed.cpp:14",
+    "strs": [
+     "binance",
+     "Binance (spot market data API)",
+     "stream.binance.com",
+     "Live klines over WebSocket",
+     "Public market streams without key (one connection per chart; 300 connections per 5 min per IP allowed)",
+     "charts/charts"
+    ]
+   },
+   {
+    "pub": "Binance (spot market data API)",
+    "acc": "Keyless",
+    "at": "src/technicaldata/Collector.cpp:20",
+    "strs": [
+     "binance",
+     "Binance (spot market data API)",
+     "api.binance.com",
+     "Market bars of every timeframe since the exchange's first day (Data \u203a Technical data)",
+     "data/technical-data"
+    ]
+   }
+  ],
+  "binance-vision": [
+   {
+    "pub": "Binance (public market-data mirror)",
+    "acc": "Keyless",
+    "at": "src/charts/data/Providers.cpp:33",
+    "strs": [
+     "binance-vision",
+     "Binance (public market-data mirror)",
+     "data-api.binance.vision",
+     "The same spot market data as api.binance.com, from Binance's public mirror",
+     "Binance's mirror published for market data only, same limits as the main API; tried when api.binance.com ",
+     "doesn't answer"
+    ]
+   },
+   {
+    "pub": "Binance (public market-data mirror)",
+    "acc": "Keyless",
+    "at": "src/charts/data/LiveFeed.cpp:17",
+    "strs": [
+     "binance-vision",
+     "Binance (public market-data mirror)",
+     "data-stream.binance.vision",
+     "Live klines over WebSocket (mirror)",
+     "Binance's public market-data stream mirror",
+     "charts/charts"
+    ]
+   },
+   {
+    "pub": "Binance (public market-data mirror)",
+    "acc": "Keyless",
+    "at": "src/technicaldata/Collector.cpp:22",
+    "strs": [
+     "binance-vision",
+     "Binance (public market-data mirror)",
+     "data-api.binance.vision",
+     "data/technical-data"
+    ]
+   }
+  ],
+  "binance-us": [
+   {
+    "pub": "Binance.US (market data API)",
+    "acc": "Keyless",
+    "at": "src/charts/data/Providers.cpp:37",
+    "strs": [
+     "binance-us",
+     "Binance.US (market data API)",
+     "api.binance.us",
+     "Crypto spot candles and tickers from Binance.US (a separate exchange with its own prices): last resort",
+     "Public market-data endpoints without key; 1200 request weight per minute per IP; we send at most 5 per second"
+    ]
+   }
+  ],
+  "binance-futures": [
+   {
+    "pub": "Binance USD-M futures (market data API)",
+    "acc": "Keyless",
+    "at": "src/charts/data/Providers.cpp:40",
+    "strs": [
+     "binance-futures",
+     "Binance USD-M futures (market data API)",
+     "fapi.binance.com",
+     "Crypto perpetual futures candles (BTCUSDT.P), best bid/ask, perpetual symbol list; live klines over WebSocket; ",
+     "open interest and long/short account ratio every 5 minutes, funding rates, live liquidation orders (liquidation heatmap)",
+     "Public market-data endpoints without key; 2400 request weight per minute per IP; we send at most 5 per second. ",
+     "The statistics keep only 30 days (1000 requests per 5 minutes, weight 0): Deepwater stores them as they come"
+    ]
+   },
+   {
+    "pub": "Binance USD-M futures (market data API)",
+    "acc": "Keyless",
+    "at": "src/charts/data/LiveFeed.cpp:19",
+    "strs": [
+     "binance-futures",
+     "Binance USD-M futures (market data API)",
+     "fstream.binance.com",
+     "Live perpetual klines over WebSocket",
+     "Public market streams without key",
+     "charts/charts"
+    ]
+   }
+  ],
+  "bybit": [
+   {
+    "pub": "Bybit (v5 market API)",
+    "acc": "Keyless",
+    "at": "src/charts/data/Providers.cpp:45",
+    "strs": [
+     "bybit",
+     "Bybit (v5 market API)",
+     "api.bybit.com",
+     "Linear perpetual candles, the fallback for crypto perpetuals where Binance futures is blocked",
+     "Public market endpoints without key; Bybit allows 600 requests per 5 s per IP; we send at most 5 per second"
+    ]
+   }
+  ],
+  "coinbase": [
+   {
+    "pub": "Coinbase Exchange (public API)",
+    "acc": "Keyless",
+    "at": "src/charts/data/Providers.cpp:48",
+    "strs": [
+     "coinbase",
+     "Coinbase Exchange (public API)",
+     "api.exchange.coinbase.com",
+     "Crypto candles (300 per request), ticker bid/ask, product list",
+     "Public endpoints without key; Coinbase allows 10 requests per second per IP; we send about 3"
+    ]
+   }
+  ],
+  "kraken": [
+   {
+    "pub": "Kraken (public REST API)",
+    "acc": "Keyless",
+    "at": "src/charts/data/Providers.cpp:51",
+    "strs": [
+     "kraken",
+     "Kraken (public REST API)",
+     "api.kraken.com",
+     "Crypto and forex candles (last 720 bars), tickers, asset pairs",
+     "Public endpoints without key; Kraken's public call limit is about one per second, which we keep"
+    ]
+   }
+  ],
+  "nasdaq-api": [
+   {
+    "pub": "Nasdaq (api.nasdaq.com, the data behind nasdaq.com)",
+    "acc": "Keyless",
+    "at": "src/charts/data/Providers.cpp:54",
+    "strs": [
+     "nasdaq-api",
+     "Nasdaq (api.nasdaq.com, the data behind nasdaq.com)",
+     "api.nasdaq.com",
+     "US stocks, ETFs and indices: daily history (10 years), today's intraday points, live watchlist quotes, ",
+     "screener lists, symbol search",
+     "Undocumented JSON endpoints that nasdaq.com's own pages call, without key; asked on the user's request only ",
+     "(no crawling), one request per second, with the Origin/Referer headers the API requires. Its robots.txt ",
+     "disallows all crawlers (to keep the endpoints out of search engines)"
+    ]
+   },
+   {
+    "pub": "Nasdaq",
+    "acc": "Keyless",
+    "at": "src/charts/data/MarketInfo.cpp:18",
+    "strs": [
+     "nasdaq-api",
+     "Nasdaq",
+     "api.nasdaq.com",
+     "Earnings and dividend calendars, headlines by symbol, financial statements and key stats (US stocks)",
+     "Public JSON API behind nasdaq.com's own pages, no key; not a documented API and Nasdaq's site terms are for ",
+     "personal, non-commercial use: one request a second at most, answers cached in memory (30 min to 6 h), shown ",
+     "with Nasdaq named as the source, never redistributed",
+     "charts/charts"
+    ]
+   }
+  ],
+  "yahoo": [
+   {
+    "pub": "Yahoo Finance",
+    "acc": "Keyless",
+    "at": "src/charts/data/Providers.cpp:61",
+    "strs": [
+     "yahoo",
+     "Yahoo Finance",
+     "query1.finance.yahoo.com",
+     "Candles for global indices, futures, non-US stocks, forex, metals; symbol search",
+     "Public endpoints without key, personal non-commercial display; data delayed for some exchanges"
+    ]
+   },
+   {
+    "pub": "Yahoo Finance",
+    "acc": "Keyless",
+    "at": "src/market/QuoteHub.cpp:13",
+    "strs": [
+     "yahoo",
+     "Yahoo Finance",
+     "query1.finance.yahoo.com",
+     "query2.finance.yahoo.com",
+     "Quotes (spark), candles (chart) for FX, indices, futures, stocks, crypto",
+     "Public endpoints without key, personal non-commercial display; data delayed for some exchanges",
+     "market/markets-watch",
+     "global/overview",
+     "global/session-recap",
+     "news/news-feed",
+     "news/squawk",
+     "economy/rates",
+     "market/seasonality",
+     "market/technical-heatmap",
+     "market/liquidity",
+     "positioning/risk-sentiment",
+     "positioning/cot",
+     "positioning/retail-sentiment",
+     "positioning/bank-positioning",
+     "account/track-record",
+     "account/risk-calculator"
+    ]
+   }
+  ],
+  "forexfactory": [
+   {
+    "pub": "Forex Factory (Fair Economy)",
+    "acc": "Keyless",
+    "at": "src/charts/data/Providers.cpp:64",
+    "strs": [
+     "forexfactory",
+     "Forex Factory (Fair Economy)",
+     "nfs.faireconomy.media",
+     "Weekly economic calendar: time, currency, impact, forecast, previous",
+     "Public weekly calendar export offered by Forex Factory for third-party use; asks for low request rates ",
+     "(one download per 5 minutes at most; cached 30 min)"
+    ]
+   },
+   {
+    "pub": "Forex Factory (Fair Economy)",
+    "acc": "Keyless",
+    "at": "src/news/Calendar.cpp:24",
+    "strs": [
+     "forexfactory",
+     "Forex Factory (Fair Economy)",
+     "nfs.faireconomy.media",
+     "Weekly economic calendar: time, currency, impact, forecast, previous",
+     "Public weekly calendar export offered by Forex Factory for third-party use; asks for low request rates ",
+     "(one download per 5 minutes at most; cached 15 min)",
+     "news/calendar",
+     "news/squawk",
+     "global/session-recap",
+     "global/overview"
+    ]
+   }
+  ],
+  "alpaca": [
+   {
+    "pub": "Alpaca Markets (market data API)",
+    "acc": "Key",
+    "at": "src/charts/data/Feeds.cpp:19",
+    "strs": [
+     "alpaca",
+     "Alpaca Markets (market data API)",
+     "data.alpaca.markets",
+     "US stock bars (IEX feed on a free account, SIP on a paid one), with the user's own key",
+     "Used only with the user's own Alpaca key from <data>/charts/feeds.json, under the user's Alpaca account terms ",
+     "(free plan: 200 requests per minute; we stay under 3 per second)",
+     "charts/charts"
+    ]
+   }
+  ],
+  "polygon": [
+   {
+    "pub": "Massive (ex-Polygon.io)",
+    "acc": "Key",
+    "at": "src/charts/data/Feeds.cpp:23",
+    "strs": [
+     "polygon",
+     "Massive (ex-Polygon.io)",
+     "api.massive.com",
+     "US stock aggregates and CME futures aggregates (NQ, MNQ, ES, MES), with the user's own key",
+     "Used only with the user's own Polygon/Massive key from <data>/charts/feeds.json, under the user's plan ",
+     "(the free plan allows 5 requests per minute and is end-of-day only; paid plans are unlimited)",
+     "charts/charts"
+    ]
+   }
+  ],
+  "oanda": [
+   {
+    "pub": "OANDA v20 REST API",
+    "acc": "Key",
+    "at": "src/charts/data/Feeds.cpp:27",
+    "strs": [
+     "oanda",
+     "OANDA v20 REST API",
+     "api-fxpractice.oanda.com",
+     "api-fxtrade.oanda.com",
+     "Forex, metals and CFD candles (mid prices) for the instruments of the user's account",
+     "Used only with the user's own OANDA token from <data>/charts/feeds.json (practice or live server), under the ",
+     "user's OANDA account terms; OANDA allows 120 requests per second per connection, we stay far below",
+     "charts/charts"
+    ]
+   }
+  ],
+  "nasdaq-rss": [
+   {
+    "pub": "Nasdaq",
+    "acc": "Keyless",
+    "at": "src/charts/data/MarketInfo.cpp:25",
+    "strs": [
+     "nasdaq-rss",
+     "Nasdaq",
+     "www.nasdaq.com",
+     "Headlines by symbol (api.nasdaq.com's news request redirects here)",
+     "Public RSS; robots.txt asks a 30 s crawl delay",
+     "charts/charts"
+    ]
+   },
+   {
+    "pub": "Nasdaq",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:39",
+    "strs": [
+     "nasdaq-rss",
+     "Nasdaq",
+     "www.nasdaq.com",
+     "Markets RSS",
+     "Public RSS; robots.txt asks a 30 s crawl delay",
+     "news/news-feed"
+    ]
+   }
+  ],
+  "cointelegraph-rss": [
+   {
+    "pub": "Cointelegraph",
+    "acc": "Keyless",
+    "at": "src/charts/data/MarketInfo.cpp:28",
+    "strs": [
+     "cointelegraph-rss",
+     "Cointelegraph",
+     "cointelegraph.com",
+     "Crypto headlines RSS (cointelegraph.com/rss)",
+     "Public RSS feed published for readers; robots.txt allows /rss; fetched at most every 10 min, headlines shown ",
+     "with the source name and a link back to the article",
+     "charts/charts"
+    ]
+   }
+  ],
+  "decrypt-rss": [
+   {
+    "pub": "Decrypt",
+    "acc": "Keyless",
+    "at": "src/charts/data/MarketInfo.cpp:33",
+    "strs": [
+     "decrypt-rss",
+     "Decrypt",
+     "decrypt.co",
+     "Crypto headlines RSS (decrypt.co/feed)",
+     "Public RSS feed published for readers; robots.txt allows everything; fetched at most every 10 min, headlines ",
+     "shown with the source name and a link back to the article",
+     "charts/charts"
+    ]
+   }
+  ],
+  "discord-webhook": [
+   {
+    "pub": "Discord (incoming webhooks)",
+    "acc": "Account",
+    "at": "src/charts/data/Alerts.cpp:27",
+    "strs": [
+     "discord-webhook",
+     "Discord (incoming webhooks)",
+     "discord.com",
+     "discordapp.com",
+     "Nothing is read: fired alerts are posted to the webhook URL you gave an alert",
+     "Your own webhook URL, created in your Discord server's settings; Discord limits a webhook to about 5 messages ",
+     "per 2 s, an alert sends one message when it fires"
+    ]
+   }
+  ],
+  "slack-webhook": [
+   {
+    "pub": "Slack (incoming webhooks)",
+    "acc": "Account",
+    "at": "src/charts/data/Alerts.cpp:31",
+    "strs": [
+     "slack-webhook",
+     "Slack (incoming webhooks)",
+     "hooks.slack.com",
+     "Nothing is read: fired alerts are posted to the webhook URL you gave an alert",
+     "Your own incoming-webhook URL from a Slack app you installed; Slack allows about one message per second per ",
+     "webhook, an alert sends one message when it fires"
+    ]
+   }
+  ],
+  "telegram-bot": [
+   {
+    "pub": "Telegram (Bot API)",
+    "acc": "Account",
+    "at": "src/charts/data/Alerts.cpp:35",
+    "strs": [
+     "telegram-bot",
+     "Telegram (Bot API)",
+     "api.telegram.org",
+     "Nothing is read: fired alerts are posted to the bot URL you gave an alert (sendMessage)",
+     "Your own bot token in the URL (BotFather); Telegram allows about 30 messages per second per bot and one per ",
+     "second per chat, an alert sends one message when it fires"
+    ]
+   }
+  ],
+  "webhook": [
+   {
+    "pub": "Your own webhook URLs (alerts)",
+    "acc": "Account",
+    "at": "src/charts/data/Alerts.cpp:41",
+    "strs": [
+     "webhook",
+     "Your own webhook URLs (alerts)",
+     "Nothing is read: fired alerts are posted as JSON to the webhook URL you gave an alert",
+     "A URL you chose yourself; Deepwater posts one message per fired alert to it and reads nothing back"
+    ]
+   }
+  ],
+  "binance-archive": [
+   {
+    "pub": "Binance (public data archives)",
+    "acc": "Keyless",
+    "at": "src/technicaldata/ArchiveCollector.cpp:19",
+    "strs": [
+     "binance-archive",
+     "Binance (public data archives)",
+     "data.binance.vision",
+     "One zip a day per market: every trade (footprint history), and for the USD-M ",
+     "perpetual its order book depth and open interest (Data \u203a Technical data)",
+     "Binance's public market-data downloads (data.binance.vision), no key",
+     "data/technical-data"
+    ]
+   }
+  ],
+  "dukascopy": [
+   {
+    "pub": "Dukascopy Bank (historical data feed)",
+    "acc": "Keyless",
+    "at": "src/technicaldata/ForexCollector.cpp:17",
+    "strs": [
+     "dukascopy",
+     "Dukascopy Bank (historical data feed)",
+     "datafeed.dukascopy.com",
+     "Forex bars (bid) since 2003: monthly hour files and daily minute files (Data \u203a Technical data)",
+     "Public historical data feed, no key (what its own JForex platform downloads); personal use",
+     "data/technical-data"
+    ]
+   }
+  ],
+  "ustreasury": [
+   {
+    "pub": "U.S. Department of the Treasury (daily interest rate data)",
+    "acc": "Keyless",
+    "at": "src/macro/YieldCurves.cpp:18",
+    "strs": [
+     "ustreasury",
+     "U.S. Department of the Treasury (daily interest rate data)",
+     "home.treasury.gov",
+     "Daily Treasury par yield curve rates",
+     "US government work, public domain",
+     "economy/macro"
+    ]
+   }
+  ],
+  "mof-japan": [
+   {
+    "pub": "Ministry of Finance Japan (JGB interest rates)",
+    "acc": "Keyless",
+    "at": "src/macro/YieldCurves.cpp:21",
+    "strs": [
+     "mof-japan",
+     "Ministry of Finance Japan (JGB interest rates)",
+     "www.mof.go.jp",
+     "Japanese government bond yields by maturity (daily, CSV)",
+     "Public statistics, reuse with source (Government of Japan standard terms, CC BY 4.0 compatible)",
+     "economy/macro"
+    ]
+   }
+  ],
+  "jpx": [
+   {
+    "pub": "Japan Exchange Group (JPX / OSE) daily settlement prices",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanksMore.cpp:26",
+    "strs": [
+     "jpx",
+     "Japan Exchange Group (JPX / OSE) daily settlement prices",
+     "www.jpx.co.jp",
+     "3-month TONA futures settlement prices (daily CSV of all OSE derivatives)",
+     "Public file on jpx.co.jp (robots.txt allows all); JPX terms: information for personal use, source credited; ",
+     "one index page + one CSV per day, cached",
+     "economy/rates",
+     "global/overview"
+    ]
+   }
+  ],
+  "boj-stat": [
+   {
+    "pub": "Bank of Japan Time-Series Data Search (API)",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanksMore.cpp:30",
+    "strs": [
+     "boj-stat",
+     "Bank of Japan Time-Series Data Search (API)",
+     "www.stat-search.boj.or.jp",
+     "Uncollateralized overnight call rate (TONA), daily",
+     "BoJ statistics: free use with the source credited",
+     "economy/rates",
+     "global/overview"
+    ]
+   }
+  ],
+  "eurex": [
+   {
+    "pub": "Eurex (Deutsche B\u00f6rse) public product statistics",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanksMore.cpp:33",
+    "strs": [
+     "eurex",
+     "Eurex (Deutsche B\u00f6rse) public product statistics",
+     "www.eurex.com",
+     "3M SARON futures (FSR3) daily settlement prices",
+     "Delayed public data from Eurex's own product page API, personal display; robots.txt crawl-delay 30 s respected ",
+     "(requests 30 s apart), past days cached 30 days",
+     "economy/rates",
+     "global/overview"
+    ]
+   }
+  ],
+  "bis": [
+   {
+    "pub": "Bank for International Settlements (BIS Data Portal)",
+    "acc": "Keyless",
+    "at": "src/macro/MacroStore.cpp:23",
+    "strs": [
+     "bis",
+     "Bank for International Settlements (BIS Data Portal)",
+     "stats.bis.org",
+     "Central bank policy rates (WS_CBPOL, daily and monthly), consumer prices y/y (WS_LONG_CPI)",
+     "BIS terms of use: free reuse with attribution (\\\"Source: BIS\\\"); no key; one bulk request per data set",
+     "economy/macro",
+     "economy/rates",
+     "global/overview",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "oecd": [
+   {
+    "pub": "OECD Data Explorer (SDMX API)",
+    "acc": "Keyless",
+    "at": "src/macro/MacroStore.cpp:27",
+    "strs": [
+     "oecd",
+     "OECD Data Explorer (SDMX API)",
+     "sdmx.oecd.org",
+     "Quarterly GDP growth, monthly unemployment, business/consumer confidence, 10Y and 3M rates",
+     "OECD terms: free reuse with attribution (CC BY 4.0); the API allows about 20 requests per minute, so requests ",
+     "are spaced 3.5 s and bulk (all countries at once)",
+     "economy/macro",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   },
+   {
+    "pub": "OECD",
+    "acc": "Keyless",
+    "at": "src/news/History.cpp:20",
+    "strs": [
+     "oecd",
+     "OECD",
+     "sdmx.oecd.org",
+     "Consumer prices, unemployment rates and GDP growth by country (release histories)",
+     "OECD data are free to reuse with attribution (CC BY 4.0); the API allows 20 requests per minute",
+     "news/calendar"
+    ]
+   }
+  ],
+  "worldbank": [
+   {
+    "pub": "World Bank (World Development Indicators API)",
+    "acc": "Keyless",
+    "at": "src/macro/MacroStore.cpp:31",
+    "strs": [
+     "worldbank",
+     "World Bank (World Development Indicators API)",
+     "api.worldbank.org",
+     "Annual GDP, GDP per capita, population, growth, unemployment, current account, ",
+     "government debt, FX reserves",
+     "World Bank open data, CC BY 4.0; country/all requests only (lists are WAF-blocked)",
+     "economy/macro",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "eurostat": [
+   {
+    "pub": "Eurostat (dissemination API)",
+    "acc": "Keyless",
+    "at": "src/macro/MacroStore.cpp:36",
+    "strs": [
+     "eurostat",
+     "Eurostat (dissemination API)",
+     "ec.europa.eu",
+     "HICP excluding energy and food, annual rate, euro area",
+     "Eurostat copyright notice: free reuse with the source acknowledged",
+     "economy/macro",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "estat": [
+   {
+    "pub": "Statistics Bureau of Japan (e-Stat API)",
+    "acc": "Key",
+    "at": "src/macro/MacroStore.cpp:39",
+    "strs": [
+     "estat",
+     "Statistics Bureau of Japan (e-Stat API)",
+     "api.e-stat.go.jp",
+     "CPI less fresh food and energy, y/y (table 0004052037)",
+     "e-Stat terms: free use with credit; needs the user's application id (settings key keys.e-stat)",
+     "economy/macro",
+     "market/fundamental-heatmap",
+     "market/markets-watch",
+     "e-stat"
+    ]
+   }
+  ],
+  "nyfed": [
+   {
+    "pub": "Federal Reserve Bank of New York (Markets Data API)",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanks.cpp:24",
+    "strs": [
+     "nyfed",
+     "Federal Reserve Bank of New York (Markets Data API)",
+     "markets.newyorkfed.org",
+     "Effective federal funds rate and FOMC target range",
+     "Public reference rates, free to use with attribution",
+     "economy/rates",
+     "economy/macro",
+     "global/overview",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "federalreserve": [
+   {
+    "pub": "Board of Governors of the Federal Reserve System",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanks.cpp:27",
+    "strs": [
+     "federalreserve",
+     "Board of Governors of the Federal Reserve System",
+     "www.federalreserve.gov",
+     "FOMC meeting calendar, monetary-policy press releases (statements, votes)",
+     "US government work, public domain",
+     "economy/rates",
+     "economy/macro",
+     "global/overview",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "ecb": [
+   {
+    "pub": "European Central Bank (Data Portal API, website)",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanks.cpp:30",
+    "strs": [
+     "ecb",
+     "European Central Bank (Data Portal API, website)",
+     "data-api.ecb.europa.eu",
+     "www.ecb.europa.eu",
+     "Key ECB interest rates, \u20acSTR, euro area yield curve, meeting calendar",
+     "ECB statistics reuse policy: free reuse with source mentioned",
+     "economy/rates",
+     "economy/macro",
+     "global/overview",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "boe": [
+   {
+    "pub": "Bank of England (Interactive Database, website, RSS)",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanks.cpp:33",
+    "strs": [
+     "boe",
+     "Bank of England (Interactive Database, website, RSS)",
+     "www.bankofengland.co.uk",
+     "Bank Rate, SONIA, gilt par yields, MPC dates, Monetary Policy Summaries (votes)",
+     "BoE terms: data may be reused with attribution for personal/display use; paced, cached",
+     "economy/rates",
+     "economy/macro",
+     "global/overview",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "boc": [
+   {
+    "pub": "Bank of Canada (Valet API, website)",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanks.cpp:36",
+    "strs": [
+     "boc",
+     "Bank of Canada (Valet API, website)",
+     "www.bankofcanada.ca",
+     "Target overnight rate, CORRA, bond yields, rate-announcement schedule",
+     "Bank of Canada terms (bankofcanada.ca/terms): free use with attribution",
+     "economy/rates",
+     "economy/macro",
+     "global/overview",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "snb": [
+   {
+    "pub": "Swiss National Bank (data portal)",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanks.cpp:39",
+    "strs": [
+     "snb",
+     "Swiss National Bank (data portal)",
+     "data.snb.ch",
+     "www.snb.ch",
+     "SNB policy rate, SARON, event schedule",
+     "SNB data portal terms: free use with source mentioned",
+     "economy/rates",
+     "economy/macro",
+     "global/overview",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "boj": [
+   {
+    "pub": "Bank of Japan (website)",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanks.cpp:42",
+    "strs": [
+     "boj",
+     "Bank of Japan (website)",
+     "www.boj.or.jp",
+     "Monetary Policy Meeting schedule",
+     "Public information, source mentioned",
+     "economy/rates",
+     "economy/macro",
+     "global/overview",
+     "market/fundamental-heatmap",
+     "market/markets-watch"
+    ]
+   }
+  ],
+  "montreal-exchange": [
+   {
+    "pub": "Montr\u00e9al Exchange (TMX) delayed quotes page",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanks.cpp:44",
+    "strs": [
+     "montreal-exchange",
+     "Montr\u00e9al Exchange (TMX) delayed quotes page",
+     "www.m-x.ca",
+     "3-month CORRA futures (CRA) settlement prices",
+     "Public delayed quotes for personal display; one page per hour at most, cached",
+     "economy/rates",
+     "global/overview"
+    ]
+   }
+  ],
+  "polymarket": [
+   {
+    "pub": "Polymarket (Gamma API)",
+    "acc": "Keyless",
+    "at": "src/macro/CentralBanks.cpp:47",
+    "strs": [
+     "polymarket",
+     "Polymarket (Gamma API)",
+     "gamma-api.polymarket.com",
+     "clob.polymarket.com",
+     "Central-bank decision markets (probe only)",
+     "Public read API. On this network the TLS certificate is reported expired: never bypassed, the Rates page says so",
+     "economy/rates",
+     "global/overview"
+    ]
+   }
+  ],
+  "boc-valet": [
+   {
+    "pub": "Bank of Canada",
+    "acc": "Keyless",
+    "at": "src/news/History.cpp:23",
+    "strs": [
+     "boc-valet",
+     "Bank of Canada",
+     "www.bankofcanada.ca",
+     "Core CPI measures (CPI-trim, CPI-median, CPI-common)",
+     "Bank of Canada terms: data may be reproduced with attribution",
+     "news/calendar"
+    ]
+   }
+  ],
+  "bls": [
+   {
+    "pub": "US Bureau of Labor Statistics",
+    "acc": "Keyless",
+    "at": "src/news/History.cpp:26",
+    "strs": [
+     "bls",
+     "US Bureau of Labor Statistics",
+     "api.bls.gov",
+     "Nonfarm payrolls (CES0000000001)",
+     "US government work, public domain; keyless API v1 (25 queries a day)",
+     "news/calendar"
+    ]
+   }
+  ],
+  "myfxbook-calendar": [
+   {
+    "pub": "Myfxbook (economic calendar RSS)",
+    "acc": "Keyless",
+    "at": "src/news/Calendar.cpp:28",
+    "strs": [
+     "myfxbook-calendar",
+     "Myfxbook (economic calendar RSS)",
+     "www.myfxbook.com",
+     "Economic calendar RSS: actual values of recent releases",
+     "Public RSS feed published for readers; polled every 5 minutes at most. The calendar pages themselves are ",
+     "behind a Cloudflare challenge and are not used",
+     "news/calendar",
+     "news/squawk",
+     "global/session-recap",
+     "global/overview"
+    ]
+   }
+  ],
+  "investing-rss": [
+   {
+    "pub": "Investing.com",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:25",
+    "strs": [
+     "investing-rss",
+     "Investing.com",
+     "www.investing.com",
+     "News RSS (all news, economy, economic indicators, forex, stock market)",
+     "RSS feeds published by Investing.com for readers; headlines link back to the site; polled every 5 min",
+     "news/news-feed"
+    ]
+   }
+  ],
+  "yahoo-rss": [
+   {
+    "pub": "Yahoo Finance",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:31",
+    "strs": [
+     "yahoo-rss",
+     "Yahoo Finance",
+     "feeds.finance.yahoo.com",
+     "Headline RSS for S&P 500, Dow, Nasdaq, EUR/USD, gold, crude",
+     "Public RSS for personal use with attribution",
+     "news/news-feed"
+    ]
+   }
+  ],
+  "cnbc-rss": [
+   {
+    "pub": "CNBC",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:33",
+    "strs": [
+     "cnbc-rss",
+     "CNBC",
+     "www.cnbc.com",
+     "Top news, economy, finance and earnings RSS",
+     "Public RSS feeds for personal, non-commercial use with attribution",
+     "news/news-feed"
+    ]
+   }
+  ],
+  "marketwatch-rss": [
+   {
+    "pub": "MarketWatch (Dow Jones)",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:35",
+    "strs": [
+     "marketwatch-rss",
+     "MarketWatch (Dow Jones)",
+     "feeds.content.dowjones.io",
+     "Top stories, MarketPulse and real-time headline RSS",
+     "Public RSS feeds for personal, non-commercial use with attribution",
+     "news/news-feed"
+    ]
+   }
+  ],
+  "fed-rss": [
+   {
+    "pub": "Federal Reserve",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:41",
+    "strs": [
+     "fed-rss",
+     "Federal Reserve",
+     "www.federalreserve.gov",
+     "Press releases RSS",
+     "US government work, public domain",
+     "news/news-feed"
+    ]
+   }
+  ],
+  "ecb-rss": [
+   {
+    "pub": "European Central Bank",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:43",
+    "strs": [
+     "ecb-rss",
+     "European Central Bank",
+     "www.ecb.europa.eu",
+     "Press releases and speeches RSS",
+     "ECB website content may be reused with the source acknowledged",
+     "news/news-feed"
+    ]
+   }
+  ],
+  "boe-rss": [
+   {
+    "pub": "Bank of England",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:45",
+    "strs": [
+     "boe-rss",
+     "Bank of England",
+     "www.bankofengland.co.uk",
+     "News RSS",
+     "Bank of England website terms: reuse with attribution (Open Government Licence for most content)",
+     "news/news-feed"
+    ]
+   }
+  ],
+  "news-images": [
+   {
+    "pub": "Feed images (publishers' CDNs)",
+    "acc": "Keyless",
+    "at": "src/news/Feed.cpp:47",
+    "strs": [
+     "news-images",
+     "Feed images (publishers' CDNs)",
+     "content-media.investing.com",
+     "i-invdn-com.investing.com",
+     "images.mktw.net",
+     "s.yimg.com",
+     "media.zenfs.com",
+     "image.cnbcfm.com",
+     "investinglive.com",
+     "Story images referenced by the RSS feeds (enclosure / media:content)",
+     "Shown next to the story with its source, as an RSS reader does; cached 7 days",
+     "news/news-feed"
+    ]
+   }
+  ],
+  "huggingface": [
+   {
+    "pub": "Hugging Face Hub",
+    "acc": "Keyless",
+    "at": "src/ai/ModelHub.cpp:26",
+    "strs": [
+     "huggingface",
+     "Hugging Face Hub",
+     "huggingface.co",
+     "us.aws.cdn.hf.co",
+     "eu.aws.cdn.hf.co",
+     "cas-bridge.xethub.hf.co",
+     "cdn-lfs.hf.co",
+     "cdn-lfs-us-1.hf.co",
+     "cdn-lfs-eu-1.hf.co",
+     "cdn-lfs.huggingface.co",
+     "cdn-lfs-us-1.huggingface.co",
+     "Model search, model cards and files of local models (GGUF); downloads come from Hugging Face's CDN",
+     "Public Hub API (robots.txt allows all). Each model has its own licence, shown before download; gated models need the ",
+     "user's token and their acceptance of the model's terms on huggingface.co",
+     "ai/models",
+     "huggingface"
+    ]
+   }
+  ],
+  "youtube-embed": [
+   {
+    "pub": "YouTube (channels' own live streams)",
+    "acc": "Keyless",
+    "at": "src/pages/news/squawk/TvPane.cpp:16",
+    "strs": [
+     "youtube-embed",
+     "YouTube (channels' own live streams)",
+     "www.youtube.com",
+     "www.youtube-nocookie.com",
+     "Official embed player of the channels' live streams (Bloomberg Television, Yahoo Finance, CNBC Television)",
+     "YouTube Terms / API Services policies allow embedding public videos with the official player; nothing is ",
+     "downloaded or re-hosted by the app; loaded only while News \u203a Squawk is visible",
+     "news/squawk"
+    ]
+   }
+  ],
+  "sec-edgar": [
+   {
+    "pub": "U.S. Securities and Exchange Commission (EDGAR XBRL API)",
+    "acc": "Keyless",
+    "at": "src/banks/Registry.cpp:16",
+    "strs": [
+     "sec-edgar",
+     "U.S. Securities and Exchange Commission (EDGAR XBRL API)",
+     "data.sec.gov",
+     "Total assets of the systemic banks (companyconcept us-gaap/ifrs-full Assets, latest 10-K/10-Q/20-F/6-K fact)",
+     "Public domain (US government data). SEC fair-access policy: \u2264 10 requests/s and a descriptive User-Agent; ",
+     "the app sends its own UA (no e-mail). www.sec.gov answered 403 to that UA, data.sec.gov answers 200.",
+     "news/bank-research"
+    ]
+   }
+  ],
+  "bank-research-links": [
+   {
+    "pub": "Banks' research home pages (links only)",
+    "acc": "Keyless",
+    "at": "src/banks/Registry.cpp:24",
+    "strs": [
+     "bank-research-links",
+     "Banks' research home pages (links only)",
+     "Nothing downloaded: the pages show a link that opens the bank's site in the browser",
+     "Terms of 19 banks forbid reproduction or redistribution \u2192 links only; 9 more forbid automated access, deep ",
+     "links or citing \u2192 not linked (see banks::all(), checked 2026-11-14)",
+     "news/bank-research",
+     "positioning/bank-positioning"
+    ]
+   }
+  ],
+  "ing-think": [
+   {
+    "pub": "ING Bank N.V. (ING THINK economic research)",
+    "acc": "Keyless",
+    "at": "src/banks/Research.cpp:22",
+    "strs": [
+     "ing-think",
+     "ING Bank N.V. (ING THINK economic research)",
+     "think.ing.com",
+     "Research notes (RSS + article listings, PDF downloads) and the monthly forecast tables (FX, rates, bonds, commodities)",
+     "think.ing.com/about/terms-of-use: \\\"ING grants you the license to use, distribute, reproduce, modify, adapt, publicly ",
+     "perform and publicly display such Content by mentioning ING Bank N.V. as copyright owner\\\". robots.txt allows / ",
+     "(only /sign-up disallowed). Query-string links in its pages are crawler traps and are never followed.",
+     "news/bank-research",
+     "positioning/bank-positioning"
+    ]
+   }
+  ],
+  "bank-podcasts": [
+   {
+    "pub": "Podcast hosts of J.P. Morgan, Bank of America, Goldman Sachs and Morgan Stanley",
+    "acc": "Keyless",
+    "at": "src/banks/Research.cpp:34",
+    "strs": [
+     "bank-podcasts",
+     "Podcast hosts of J.P. Morgan, Bank of America, Goldman Sachs and Morgan Stanley",
+     "feed.podbean.com",
+     "feeds.megaphone.fm",
+     "rss.art19.com",
+     "Episode titles, dates, short summaries and links of the banks' market podcasts (At Any Rate, Global Data Pod, ",
+     "Global Research Unlocked, Exchanges, The Markets, Thoughts on the Market)",
+     "Public RSS feeds published for podcast apps; only what a podcast app lists is shown, the audio plays on the host",
+     "news/bank-research"
+    ]
+   }
+  ],
+  "bank-videos": [
+   {
+    "pub": "YouTube channels of J.P. Morgan AM, Merrill (BofA), Goldman Sachs, Morgan Stanley",
+    "acc": "Keyless",
+    "at": "src/banks/Research.cpp:40",
+    "strs": [
+     "bank-videos",
+     "YouTube channels of J.P. Morgan AM, Merrill (BofA), Goldman Sachs, Morgan Stanley",
+     "www.youtube.com",
+     "Video titles, dates and links (the channels' public Atom feeds, 15 newest; Shorts left out)",
+     "YouTube's public channel feeds; the videos play on YouTube",
+     "news/bank-research"
+    ]
+   }
+  ]
+ },
+ "C": {
+  "cftc": [
+   {
+    "pub": "CFTC Socrata",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/net/sources.rs:5"
+   },
+   {
+    "pub": "U.S. Commodity Futures Trading Commission (CFTC)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/cot.rs:27"
+   }
+  ],
+  "t-merge": [
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/net/sources.rs:248"
+   },
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/net/sources.rs:249"
+   }
+  ],
+  "github-releases": [
+   {
+    "pub": "GitHub (Deepwater's releases)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/updater.rs:176"
+   }
+  ],
+  "ntfy": [
+   {
+    "pub": "ntfy.sh",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/updater.rs:185"
+   }
+  ],
+  "youtube-embed": [
+   {
+    "pub": "YouTube (channels' own live streams)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/squawk_page.rs:17"
+   }
+  ],
+  "srcp-test-keyed": [
+   {
+    "pub": "Zz Sources page test",
+    "acc": "Key",
+    "key": "srcp-test",
+    "at": "src-tauri/src/services/sources_page.rs:236"
+   }
+  ],
+  "srcp-test-other": [
+   {
+    "pub": "aa sources page test",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/sources_page.rs:245"
+   }
+  ],
+  "sec-edgar": [
+   {
+    "pub": "U.S. Securities and Exchange Commission (EDGAR XBRL API)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/research.rs:37"
+   }
+  ],
+  "bank-research-links": [
+   {
+    "pub": "Banks' research home pages (links only)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/research.rs:50"
+   }
+  ],
+  "ing-think": [
+   {
+    "pub": "ING Bank N.V. (ING THINK economic research)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/research.rs:62"
+   },
+   {
+    "pub": "ING Bank N.V. (ING THINK economic research)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/forecasts.rs:50"
+   }
+  ],
+  "bank-podcasts": [
+   {
+    "pub": "Podcast hosts of J.P. Morgan, Bank of America, Goldman Sachs and Morgan Stanley",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/research.rs:79"
+   }
+  ],
+  "bank-videos": [
+   {
+    "pub": "YouTube channels of J.P. Morgan AM, Merrill (BofA), Goldman Sachs, Morgan Stanley",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/research.rs:91"
+   }
+  ],
+  "investing": [
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/news.rs:163"
+   }
+  ],
+  "investinglive": [
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/news.rs:176"
+   },
+   {
+    "pub": "investingLive (ex-ForexLive)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/wire.rs:55"
+   },
+   {
+    "pub": "investingLive (ex-ForexLive)",
+    "at": "services/news.rs:68"
+   }
+  ],
+  "yahoo": [
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/news.rs:177"
+   },
+   {
+    "pub": "Yahoo Finance",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/seasonality.rs:34"
+   },
+   {
+    "pub": "Yahoo Finance",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/quotes.rs:44"
+   },
+   {
+    "pub": "Yahoo Finance",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/risk.rs:25"
+   },
+   {
+    "pub": "Yahoo Finance",
+    "at": "services/banks.rs:612"
+   },
+   {
+    "pub": "Yahoo Finance",
+    "at": "services/charts/data/providers.rs:68"
+   }
+  ],
+  "cnbc": [
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/news.rs:184"
+   }
+  ],
+  "marketwatch": [
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/news.rs:196"
+   }
+  ],
+  "centralbanks": [
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/news.rs:207"
+   }
+  ],
+  "financialjuice": [
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/news.rs:218"
+   },
+   {
+    "pub": "FinancialJuice",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/wire.rs:44"
+   },
+   {
+    "pub": "FinancialJuice",
+    "at": "services/news.rs:104"
+   }
+  ],
+  "nasdaq": [
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/news.rs:225"
+   }
+  ],
+  "myfxbook": [
+   {
+    "pub": "Myfxbook community outlook",
+    "acc": "Account",
+    "key": "",
+    "at": "src-tauri/src/services/retail.rs:121"
+   }
+  ],
+  "binance": [
+   {
+    "pub": "Binance (spot market data API)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/technicaldata.rs:156"
+   },
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/ai_ml_tools/evaluation/tests.rs:256"
+   },
+   {
+    "pub": "Binance (spot market data API)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/charts/data/live.rs:30"
+   },
+   {
+    "pub": "Binance (spot market data API)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/charts/flow/feed.rs:559"
+   },
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/technicaldata/tests.rs:499"
+   },
+   {
+    "pub": "Binance (spot market data API)",
+    "at": "services/charts/data/providers.rs:36"
+   }
+  ],
+  "binance-vision": [
+   {
+    "pub": "Binance (public market-data mirror)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/technicaldata.rs:166"
+   },
+   {
+    "pub": "Binance (public market-data mirror)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/charts/data/live.rs:41"
+   },
+   {
+    "pub": "Binance (public market-data mirror)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/charts/flow/feed.rs:572"
+   },
+   {
+    "pub": "Binance (public market-data mirror)",
+    "at": "services/charts/data/providers.rs:41"
+   }
+  ],
+  "dukascopy": [
+   {
+    "pub": "Dukascopy Bank (historical data feed)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/technicaldata.rs:177"
+   },
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/technicaldata/tests.rs:500"
+   }
+  ],
+  "binance-archive": [
+   {
+    "pub": "Binance (public data archives)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/technicaldata.rs:189"
+   },
+   {
+    "pub": "",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/technicaldata/tests.rs:501"
+   }
+  ],
+  "forexfactory": [
+   {
+    "pub": "Forex Factory (Fair Economy)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/calendar.rs:49"
+   },
+   {
+    "pub": "Forex Factory (Fair Economy)",
+    "at": "services/charts/data/providers.rs:71"
+   }
+  ],
+  "myfxbook-calendar": [
+   {
+    "pub": "Myfxbook (economic calendar RSS)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/calendar.rs:61"
+   }
+  ],
+  "fed-press": [
+   {
+    "pub": "Federal Reserve Board",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/wire.rs:67"
+   }
+  ],
+  "ecb-press": [
+   {
+    "pub": "European Central Bank",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/wire.rs:78"
+   }
+  ],
+  "boe-news": [
+   {
+    "pub": "Bank of England",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/wire.rs:89"
+   }
+  ],
+  "oecd": [
+   {
+    "pub": "OECD",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/calendar/history.rs:20"
+   },
+   {
+    "pub": "OECD Data Explorer (SDMX API)",
+    "at": "services/macro.rs:779"
+   }
+  ],
+  "boc-valet": [
+   {
+    "pub": "Bank of Canada",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/calendar/history.rs:31"
+   }
+  ],
+  "bls": [
+   {
+    "pub": "US Bureau of Labor Statistics",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/calendar/history.rs:42"
+   }
+  ],
+  "discord-webhook": [
+   {
+    "pub": "Discord (incoming webhooks)",
+    "acc": "Account",
+    "key": "",
+    "at": "src-tauri/src/services/charts/api/alerts.rs:41"
+   }
+  ],
+  "slack-webhook": [
+   {
+    "pub": "Slack (incoming webhooks)",
+    "acc": "Account",
+    "key": "",
+    "at": "src-tauri/src/services/charts/api/alerts.rs:52"
+   }
+  ],
+  "telegram-bot": [
+   {
+    "pub": "Telegram (Bot API)",
+    "acc": "Account",
+    "key": "",
+    "at": "src-tauri/src/services/charts/api/alerts.rs:63"
+   }
+  ],
+  "webhook": [
+   {
+    "pub": "Your own webhook URLs (alerts)",
+    "acc": "Account",
+    "key": "",
+    "at": "src-tauri/src/services/charts/api/alerts.rs:80"
+   }
+  ],
+  "alpaca": [
+   {
+    "pub": "Alpaca Markets (market data API)",
+    "acc": "Key",
+    "key": "",
+    "at": "src-tauri/src/services/charts/data/feeds.rs:34"
+   }
+  ],
+  "polygon": [
+   {
+    "pub": "Massive (ex-Polygon.io)",
+    "acc": "Key",
+    "key": "",
+    "at": "src-tauri/src/services/charts/data/feeds.rs:46"
+   }
+  ],
+  "oanda": [
+   {
+    "pub": "OANDA v20 REST API",
+    "acc": "Key",
+    "key": "",
+    "at": "src-tauri/src/services/charts/data/feeds.rs:58"
+   }
+  ],
+  "binance-futures": [
+   {
+    "pub": "Binance USD-M futures (market data API)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/charts/data/live.rs:52"
+   },
+   {
+    "pub": "Binance USD-M futures (market data API)",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/charts/flow/feed.rs:584"
+   },
+   {
+    "pub": "Binance USD-M futures (market data API)",
+    "at": "services/charts/data/providers.rs:48"
+   }
+  ],
+  "nasdaq-api": [
+   {
+    "pub": "Nasdaq",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/charts/data/market_info.rs:18"
+   },
+   {
+    "pub": "Nasdaq (api.nasdaq.com, the data behind nasdaq.com)",
+    "at": "services/charts/data/providers.rs:62"
+   }
+  ],
+  "nasdaq-rss": [
+   {
+    "pub": "Nasdaq",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/charts/data/market_info.rs:32"
+   },
+   {
+    "pub": "Nasdaq",
+    "at": "services/news.rs:113"
+   }
+  ],
+  "cointelegraph-rss": [
+   {
+    "pub": "Cointelegraph",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/charts/data/market_info.rs:43"
+   }
+  ],
+  "decrypt-rss": [
+   {
+    "pub": "Decrypt",
+    "acc": "Keyless",
+    "key": "",
+    "at": "src-tauri/src/services/charts/data/market_info.rs:55"
+   }
+  ],
+  "huggingface": [
+   {
+    "pub": "Hugging Face Hub",
+    "acc": "Keyless",
+    "key": "huggingface",
+    "at": "src-tauri/src/services/ai/hub.rs:31"
+   }
+  ],
+  "investing-rss": [
+   {
+    "pub": "Investing.com",
+    "at": "services/news.rs:59"
+   }
+  ],
+  "yahoo-rss": [
+   {
+    "pub": "Yahoo Finance",
+    "at": "services/news.rs:77"
+   }
+  ],
+  "cnbc-rss": [
+   {
+    "pub": "CNBC",
+    "at": "services/news.rs:86"
+   }
+  ],
+  "marketwatch-rss": [
+   {
+    "pub": "MarketWatch (Dow Jones)",
+    "at": "services/news.rs:95"
+   }
+  ],
+  "fed-rss": [
+   {
+    "pub": "Federal Reserve",
+    "at": "services/news.rs:114"
+   }
+  ],
+  "ecb-rss": [
+   {
+    "pub": "European Central Bank",
+    "at": "services/news.rs:115"
+   }
+  ],
+  "boe-rss": [
+   {
+    "pub": "Bank of England",
+    "at": "services/news.rs:124"
+   }
+  ],
+  "news-images": [
+   {
+    "pub": "Feed images (publishers' CDNs)",
+    "at": "services/news.rs:133"
+   }
+  ],
+  "bis": [
+   {
+    "pub": "Bank for International Settlements (BIS Data Portal)",
+    "at": "services/macro.rs:775"
+   },
+   {
+    "pub": "Bank for International Settlements (BIS Data Portal)",
+    "at": "services/rates.rs:165"
+   },
+   {
+    "pub": "Bank for International Settlements (BIS Data Portal)",
+    "at": "services/banks.rs:608"
+   }
+  ],
+  "worldbank": [
+   {
+    "pub": "World Bank (World Development Indicators API)",
+    "at": "services/macro.rs:783"
+   }
+  ],
+  "eurostat": [
+   {
+    "pub": "Eurostat (dissemination API)",
+    "at": "services/macro.rs:786"
+   }
+  ],
+  "estat": [
+   {
+    "pub": "Statistics Bureau of Japan (e-Stat API)",
+    "at": "services/macro.rs:792"
+   }
+  ],
+  "ustreasury": [
+   {
+    "pub": "U.S. Department of the Treasury (daily interest rate data)",
+    "at": "services/macro.rs:798"
+   }
+  ],
+  "mof-japan": [
+   {
+    "pub": "Ministry of Finance Japan (JGB interest rates)",
+    "at": "services/macro.rs:800"
+   }
+  ],
+  "federalreserve": [
+   {
+    "pub": "Board of Governors of the Federal Reserve System",
+    "at": "services/rates.rs:160"
+   },
+   {
+    "pub": "Board of Governors of the Federal Reserve System",
+    "at": "services/banks.rs:576"
+   }
+  ],
+  "boe": [
+   {
+    "pub": "Bank of England (Interactive Database, website, RSS)",
+    "at": "services/rates.rs:162"
+   },
+   {
+    "pub": "Bank of England (Interactive Database, website, RSS)",
+    "at": "services/banks.rs:581"
+   }
+  ],
+  "nyfed": [
+   {
+    "pub": "Federal Reserve Bank of New York (Markets Data API)",
+    "at": "services/banks.rs:574"
+   }
+  ],
+  "ecb": [
+   {
+    "pub": "European Central Bank (Data Portal API, website)",
+    "at": "services/banks.rs:578"
+   }
+  ],
+  "boc": [
+   {
+    "pub": "Bank of Canada (Valet API, website)",
+    "at": "services/banks.rs:584"
+   }
+  ],
+  "snb": [
+   {
+    "pub": "Swiss National Bank (data portal)",
+    "at": "services/banks.rs:587"
+   }
+  ],
+  "boj": [
+   {
+    "pub": "Bank of Japan (website)",
+    "at": "services/banks.rs:589"
+   }
+  ],
+  "montreal-exchange": [
+   {
+    "pub": "Montr\u00e9al Exchange (TMX) delayed quotes page",
+    "at": "services/banks.rs:591"
+   }
+  ],
+  "polymarket": [
+   {
+    "pub": "Polymarket (Gamma API)",
+    "at": "services/banks.rs:594"
+   }
+  ],
+  "jpx": [
+   {
+    "pub": "Japan Exchange Group (JPX / OSE) daily settlement prices",
+    "at": "services/banks.rs:597"
+   }
+  ],
+  "boj-stat": [
+   {
+    "pub": "Bank of Japan Time-Series Data Search (API)",
+    "at": "services/banks.rs:601"
+   }
+  ],
+  "eurex": [
+   {
+    "pub": "Eurex (Deutsche B\u00f6rse) public product statistics",
+    "at": "services/banks.rs:603"
+   }
+  ],
+  "binance-us": [
+   {
+    "pub": "Binance.US (market data API)",
+    "at": "services/charts/data/providers.rs:45"
+   }
+  ],
+  "bybit": [
+   {
+    "pub": "Bybit (v5 market API)",
+    "at": "services/charts/data/providers.rs:53"
+   }
+  ],
+  "coinbase": [
+   {
+    "pub": "Coinbase Exchange (public API)",
+    "at": "services/charts/data/providers.rs:56"
+   }
+  ],
+  "kraken": [
+   {
+    "pub": "Kraken (public REST API)",
+    "at": "services/charts/data/providers.rs:59"
+   }
+  ],
+  "regularization": [
+   {
+    "pub": "Regularization",
+    "at": "services/ml/catalog.rs:68"
+   }
+  ],
+  "c": [
+   {
+    "pub": "C (strictness)",
+    "at": "services/ml/catalog.rs:80"
+   }
+  ],
+  "eps": [
+   {
+    "pub": "Radius (in standard deviations)",
+    "at": "services/ml/catalog.rs:92"
+   }
+  ],
+  "perplexity": [
+   {
+    "pub": "Perplexity",
+    "at": "services/ml/catalog.rs:100"
+   }
+  ],
+  "threshold": [
+   {
+    "pub": "Confidence to self-label",
+    "at": "services/ml/catalog.rs:104"
+   }
+  ],
+  "alpha": [
+   {
+    "pub": "Softness (0 = keep given labels)",
+    "at": "services/ml/catalog.rs:107"
+   }
+  ],
+  "mask_ratio": [
+   {
+    "pub": "Share hidden",
+    "at": "services/ml/catalog.rs:113"
+   }
+  ],
+  "noise": [
+   {
+    "pub": "Noise",
+    "at": "services/ml/catalog.rs:116"
+   }
+  ],
+  "temperature": [
+   {
+    "pub": "Temperature",
+    "at": "services/ml/catalog.rs:116"
+   }
+  ],
+  "entropy": [
+   {
+    "pub": "Exploration (entropy)",
+    "at": "services/ml/catalog.rs:128"
+   }
+  ]
+ }
+}

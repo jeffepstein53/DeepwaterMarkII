@@ -1,0 +1,10 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "deepwater",
+  "version": "2.5.0",
+  "description": "Lets Claude read the data of Deepwater (markets, news, calendar, economy, positioning), read only. Deepwater must be installed and open on this computer, with AI > LLM > INTEGRATION > Deepwater in Claude switched on.",
+  "author": {
+    "name": "Deepwater"
+  },
+  "license": "AGPL-3.0"
+}

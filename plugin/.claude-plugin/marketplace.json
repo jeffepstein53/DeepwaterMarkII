@@ -1,0 +1,16 @@
+{
+  "name": "deepwater-local",
+  "owner": {
+    "name": "Deepwater"
+  },
+  "metadata": {
+    "description": "Deepwater's plugin for Claude, installed from this folder."
+  },
+  "plugins": [
+    {
+      "name": "deepwater",
+      "source": "./deepwater",
+      "description": "Lets Claude read the data of Deepwater (read only): markets, news, calendar, economy, positioning."
+    }
+  ]
+}
