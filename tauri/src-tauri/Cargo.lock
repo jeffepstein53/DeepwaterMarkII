@@ -1213,12 +1213,19 @@ version = "2.5.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "chrono-tz",
  "dw-core",
  "dw-market",
+ "futures",
+ "hex",
  "log",
+ "parking_lot",
+ "regex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "url",
 ]
 
 [[package]]
