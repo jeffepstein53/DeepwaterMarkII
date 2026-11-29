@@ -21,3 +21,4 @@ regex = "1"
 sha1 = "0.10"
 # the live bridge folder's file events (the Qt app's QFileSystemWatcher)
 notify = "8"
+base64 = "0.22"

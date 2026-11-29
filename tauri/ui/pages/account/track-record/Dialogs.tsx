@@ -8,7 +8,7 @@ import { useQuotes, instruments, type Instrument } from '../../../core/quotes'
 import { useEvent } from '../../../core/page'
 import { openPath } from '../../../core/ipc'
 import * as api from '../../../api/account'
-import { Dialog, Field, ask, pickFile, pickFolder } from '../ui'
+import { Dialog, Field, ask, pickFile, pickFolder, isUri, readPicked } from '../ui'
 import { parseNumber, fxRate, fxSymbolsFor } from '../fx'
 import { longDate, unitLabel, localeMonth } from '../kit'
 
@@ -251,17 +251,24 @@ export function ImportDialog({ phone, onClose, openAccount }: { phone: boolean; 
   }
   useEffect(() => { fill(); api.bridgeStatus().then(setBridge).catch(() => {}) }, [])
   useEvent('account.bridge', () => { api.bridgeStatus().then(setBridge).catch(() => {}) })
+  // a mobile picker's URI (Android content://): its bytes and name, read once (the Qt app's QFile opened the URI)
+  const picked = useRef<{ uri: string; data: string; name: string } | null>(null)
   const parse = async (p: string, o: number) => {
     if (!p) return
     setBusy(true); setDone('')
-    try { setRes(await api.importParse(p, o)) } catch (e) { setRes({ ok: false, error: String((e as Error).message ?? e) } as api.Preview) }
+    try {
+      if (isUri(p)) {
+        if (picked.current?.uri !== p) picked.current = { uri: p, ...(await readPicked(p)) }
+        setRes(await api.importParseData(picked.current.data, picked.current.name, o))
+      } else setRes(await api.importParse(p, o))
+    } catch (e) { setRes({ ok: false, error: String((e as Error).message ?? e) } as api.Preview) }
     setBusy(false)
   }
   const choose = async () => {
     const start = getSetting<string>('account.import.lastDir', '')
     const f = await pickFile(t('account', 'Statement or history file'), t('account', 'Statements (*.htm *.html *.csv *.txt)'), ['htm', 'html', 'csv', 'txt'], start || undefined)
     if (!f) return
-    setSetting('account.import.lastDir', f.replace(/[\\/][^\\/]*$/, ''))
+    if (!isUri(f)) setSetting('account.import.lastDir', f.replace(/[\\/][^\\/]*$/, ''))
     setPath(f)
     parse(f, off)
   }
@@ -341,7 +348,7 @@ export function ImportDialog({ phone, onClose, openAccount }: { phone: boolean; 
       <div className="acct-note">{t('account', 'MetaTrader statements use the broker\'s server time (often UTC+2 in winter, UTC+3 in summer). cTrader exports say their zone in the column titles.')}</div>
       <div className="acct-row">
         <button className="acct-btn" onClick={choose}>{t('account', 'CHOOSE FILE…')}</button>
-        <span className="acct-note" style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>{path ? path.split(/[\\/]/).pop() : t('account', 'No file chosen.')}</span>
+        <span className="acct-note" style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>{path ? (isUri(path) && picked.current?.uri === path && picked.current.name ? picked.current.name : path.split(/[\\/]/).pop()) : t('account', 'No file chosen.')}</span>
       </div>
       {busy ? <div className="acct-note">…</div> : preview ? <div className={`acct-note ${previewOk ? 'ok' : 'error'}`}>{preview}</div> : null}
       {done ? <div className="acct-note ok">{done}</div> : null}

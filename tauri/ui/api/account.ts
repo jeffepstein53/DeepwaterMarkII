@@ -58,6 +58,8 @@ export const removeTrade = (id: string) => call('account.trade.remove', { id })
 export const strategies = () => call<string[]>('account.strategies')
 export const journalError = () => call<string>('account.journalError')
 export const importParse = (path: string, offsetMin: number) => call<Preview>('account.import.parse', { path, offsetMin })
+/** The same from a file's bytes (base64) and display name: a mobile picker's URI, read by the interface. */
+export const importParseData = (data: string, name: string, offsetMin: number) => call<Preview>('account.import.parseData', { data, name, offsetMin })
 export const importReoffset = (token: number, offsetMin: number) => call<Preview>('account.import.reoffset', { token, offsetMin })
 export const importCommit = (token: number, accountId: string, account?: AccountIn) => call<Committed>('account.import.commit', { token, accountId, account })
 export const bridgeStatus = () => call<BridgeStatus>('account.bridge.status')

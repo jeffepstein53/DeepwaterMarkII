@@ -38,7 +38,9 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
       if (r.published) detail += ' ' + utr('Published on %1.', new Intl.DateTimeFormat(locale(), { dateStyle: 'long' }).format(new Date(r.published)))
       // why it is offered the release page instead (the Qt app's UpdateDialog)
       if (!u.canInstallItself)
-        detail += '\n' + (u.os === 'ios' || u.os === 'android'
+        detail += '\n' + (u.os === 'android'
+          ? utr('Android does not let an app install itself: download the new .apk from its release page and open it.')
+          : u.os === 'ios'
           ? utr('iOS does not let an app install itself: install the new version from its release page (Sideloadly, AltStore, or TestFlight).')
           : u.os === 'windows'
             ? utr('This copy runs from the .zip, outside the installed Deepwater: download the new .zip from the release page, or use the installer once.')

@@ -282,11 +282,80 @@ pub fn complete_ml_references() -> i32 {
     0
 }
 
+/// Android: Deepwater's own Kotlin plugin (gen/android/app/src/main/java/com/deepwater_terminal/Deepwater/
+/// DeepwaterPlugin.kt), reached through rpc methods so the page needs no extra permission:
+///   platform.printPdf {path, name} → null   the system print dialog for a PDF file (printer or "Save as PDF"; the
+///                                           Qt app's print sheet on iOS, src/banks/Pdf.mm)
+///   platform.displayName {uri} → name       the name of a file the picker gave as a content:// URI
+#[cfg(target_os = "android")]
+mod android {
+    use std::sync::OnceLock;
+    static HANDLE: OnceLock<tauri::plugin::PluginHandle<tauri::Wry>> = OnceLock::new();
+
+    pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+        tauri::plugin::Builder::new("deepwater")
+            .setup(|_app, api| {
+                match api.register_android_plugin("com.deepwater_terminal.Deepwater", "DeepwaterPlugin") {
+                    Ok(h) => {
+                        let _ = HANDLE.set(h);
+                    }
+                    Err(e) => log::warn!("[android] DeepwaterPlugin not loaded: {e}"),
+                }
+                Ok(())
+            })
+            .build()
+    }
+
+    pub fn register(r: &mut dw_core::Registry) {
+        r.method("platform.printPdf", |a: serde_json::Value| async move {
+            let Some(h) = HANDLE.get() else { return Err(anyhow::anyhow!("no print service on this device")) };
+            h.run_mobile_plugin_async::<serde_json::Value>("printPdf", a).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(serde_json::Value::Null)
+        });
+        r.method("platform.displayName", |a: serde_json::Value| async move {
+            let Some(h) = HANDLE.get() else { return Ok(String::new()) };
+            let v = h.run_mobile_plugin_async::<serde_json::Value>("displayName", a).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            Ok(v.get("name").and_then(|n| n.as_str()).unwrap_or_default().to_string())
+        });
+    }
+
+    /// HTTPS certificates are checked by Android's own trust store (rustls-platform-verifier, under reqwest): it needs
+    /// the JVM and the app's context before the first request (its Kotlin part is in gen/android/app/build.gradle.kts).
+    pub fn init_tls() {
+        let ctx = ndk_context::android_context();
+        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) };
+        let r = vm.attach_current_thread(|env| -> Result<(), jni::errors::Error> {
+            let context = unsafe { jni::objects::JObject::from_raw(env, ctx.context().cast()) };
+            rustls_platform_verifier::android::init_with_env(env, context)
+        });
+        if let Err(e) = r {
+            log::error!("[android] the certificate verifier could not start: {e}");
+        }
+    }
+
+    /// The temporary folder: Rust's default on Android (/data/local/tmp) is not the app's to write.
+    pub fn set_temp_dir() {
+        if let Some(app) = dw_core::paths::android_app_dir() {
+            let tmp = app.join("cache").join("tmp");
+            let _ = std::fs::create_dir_all(&tmp);
+            std::env::set_var("TMPDIR", tmp);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_log();
+    #[cfg(target_os = "android")]
+    {
+        android::set_temp_dir();
+        android::init_tls();
+    }
     let args: Vec<String> = std::env::args().collect();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::plugin());
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -313,7 +382,16 @@ pub fn run() {
             let flags = read_flags(&args);
             // installed before the window exists: its first calls (settings, page hooks) find the registry, and the
             // dev flags' settings are in the snapshot it loads
-            tauri::async_runtime::block_on(async { dw_registry::install() });
+            tauri::async_runtime::block_on(async {
+                #[cfg(target_os = "android")]
+                {
+                    let mut r = dw_registry::build();
+                    android::register(&mut r);
+                    dw_core::rpc::install(r);
+                }
+                #[cfg(not(target_os = "android"))]
+                dw_registry::install();
+            });
             // the window, 1600x1042 (a 1600x966 page, the reference size) within the screen's usable area (the menu bar
             // and the Dock or taskbar left out, the Qt app's availableGeometry), or --size
             let small = |w: f64, h: f64| w < 640.0 || h < 480.0;

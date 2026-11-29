@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { inTauri, openPath, openWebLink } from '../../../core/ipc'
+import { call, inTauri, openPath, openWebLink } from '../../../core/ipc'
 import { hook } from '../../../core/page'
 import { isDefault, roles, map, useThemeRevision } from '../../../core/theme'
 import { research, typeLabel, type Bank, type Note } from '../../../api/banks'
@@ -221,11 +221,16 @@ export function PdfPanel({ note, bank, onClose, scrollHook }: { note: Note; bank
     if (inTauri) {
       try {
         const { save, message } = await import('@tauri-apps/plugin-dialog')
+        const android = /Android/.test(navigator.userAgent)
         let defaultPath = name
-        try { const { downloadDir, join } = await import('@tauri-apps/api/path'); defaultPath = await join(await downloadDir(), name) } catch { /* no downloads folder */ }
+        if (!android) try { const { downloadDir, join } = await import('@tauri-apps/api/path'); defaultPath = await join(await downloadDir(), name) } catch { /* no downloads folder */ }
         const dest = await save({ title: tb('Save PDF'), defaultPath, filters: [{ name: 'PDF', extensions: ['pdf'] }] })
         if (!dest) return
-        try { await research.savePdf(note.id, dest) }
+        try {
+          // Android's picker gives a content:// URI: written through plugin-fs (the file itself cannot be named by path)
+          if (/^content:\/\//.test(dest)) await (await import('@tauri-apps/plugin-fs')).writeFile(dest, dataRef.current)
+          else await research.savePdf(note.id, dest)
+        }
         catch { await message(tb('The PDF could not be saved to %1.', dest), { title: tb('Save PDF'), kind: 'warning' }) }
       } catch (e) { console.error('[pdf] save', e) }
       return
@@ -239,6 +244,15 @@ export function PdfPanel({ note, bank, onClose, scrollHook }: { note: Note; bank
     if (!doc) return
     // iOS: the webview's print does nothing there; the system print sheet (AirPrint, Save to Files), as the Qt app
     if (isIOS) { research.print(note.id).catch((e) => console.error('[pdf] print', e)); return }
+    // Android: window.print() does nothing in its webview; the system print dialog takes the PDF file itself (a
+    // printer, or Save as PDF), as the Qt app's print sheet on iOS (src/banks/Pdf.mm)
+    if (inTauri && /Android/.test(navigator.userAgent)) {
+      try {
+        const r = await research.fetchPdf(note.id)
+        if (r.file) await call('platform.printPdf', { path: r.file, name: fileName(note.pdfUrl) })
+      } catch (e) { console.error('[pdf] print', e) }
+      return
+    }
     const layer = document.createElement('div')
     layer.id = 'nw-print'
     for (let i = 1; i <= doc.numPages; i++) {

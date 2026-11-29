@@ -204,6 +204,9 @@ fn initial_state() -> State {
     if cfg!(target_os = "ios") {
         return State::Starting;
     }
+    if cfg!(target_os = "android") {
+        return State::Unsupported;
+    }
     if !cfg!(target_os = "macos") || dw_translate_helper::path().is_none() {
         return State::NoHelper;
     }
@@ -403,6 +406,10 @@ fn state_text(s: State) -> String {
             "news",
             "French language pack not installed: System Settings › General › Language & Region › Translation Languages. Showing the original English.",
         ),
+        // Android: no on-device translator Deepwater can use (no Apple Translation)
+        State::Unsupported if cfg!(target_os = "android") => {
+            tr("news", "English → French translation is not available on this device. Showing the original English.")
+        }
         State::Unsupported => tr("news", "English → French translation is not available on this Mac. Showing the original English."),
         State::NoHelper => tr("news", "Translation helper (dw-translate) missing from the app. Showing the original English."),
         State::Failed => tr("news", "The on-device translator stopped. Showing the original English."),

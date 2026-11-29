@@ -59,6 +59,8 @@ pub fn status() -> Value {
 /// under Q_OS_IOS), where Options shows no BACKUP section: a daily copy of the whole data folder, 14 days kept, would
 /// fill the phone's storage without the user ever seeing it.
 pub fn start() {
+    // not on a phone (the Qt app's 2.5.0, iOS; Android is the same phone app): Options shows no BACKUP section there,
+    // and a daily copy of the whole data folder, 14 days kept, would fill the phone's storage unseen
     if cfg!(any(target_os = "ios", target_os = "android")) {
         return;
     }

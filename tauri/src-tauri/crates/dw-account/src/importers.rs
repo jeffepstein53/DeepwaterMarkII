@@ -40,7 +40,7 @@ pub struct ImportResult {
     pub times_verified: bool,
 }
 impl ImportResult {
-    fn new() -> Self {
+    pub fn new() -> Self {
         ImportResult { deposits: f64::NAN, ..Default::default() }
     }
     pub fn ok(&self) -> bool {
@@ -959,6 +959,24 @@ pub fn import_data(data: &[u8], file_name: &str, off: i64) -> ImportResult {
     r
 }
 
+const MAX_FILE: u64 = 64 * 1024 * 1024;
+
+/// A file's bytes and display name (a mobile picker's URI, read by the interface): import_file's checks, then
+/// import_data. With no name (or no extension), an Excel (zip) or PDF file is told apart by its first bytes.
+pub fn import_bytes(data: &[u8], file_name: &str, off: i64) -> ImportResult {
+    let mut r = ImportResult::new();
+    if data.len() as u64 > MAX_FILE {
+        r.error = tr("account", "File too large (over 64 MB).");
+        return r;
+    }
+    let lf = file_name.to_lowercase();
+    if lf.ends_with(".xlsx") || lf.ends_with(".pdf") || data.starts_with(b"PK\x03\x04") || data.starts_with(b"%PDF") {
+        r.error = tr("account", "Excel and PDF reports are not read: save the report as HTML (MT4/MT5) or CSV (cTrader).");
+        return r;
+    }
+    import_data(data, file_name, off)
+}
+
 pub fn import_file(path: &std::path::Path, off: i64) -> ImportResult {
     let mut r = ImportResult::new();
     let meta = match std::fs::metadata(path) {
@@ -968,7 +986,7 @@ pub fn import_file(path: &std::path::Path, off: i64) -> ImportResult {
             return r;
         }
     };
-    if meta.len() > 64 * 1024 * 1024 {
+    if meta.len() > MAX_FILE {
         r.error = tr("account", "File too large (over 64 MB).");
         return r;
     }
@@ -989,6 +1007,18 @@ pub fn import_file(path: &std::path::Path, off: i64) -> ImportResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bytes_from_a_picker() {
+        crate::test_profile();
+        // an Excel or PDF report with no name (an Android content:// URI) is told by its first bytes
+        let refused = tr("account", "Excel and PDF reports are not read: save the report as HTML (MT4/MT5) or CSV (cTrader).");
+        assert_eq!(import_bytes(b"PK\x03\x04rest", "", 0).error, refused);
+        assert_eq!(import_bytes(b"%PDF-1.7", "", 0).error, refused);
+        assert_eq!(import_bytes(b"a,b\n", "report.xlsx", 0).error, refused);
+        // the rest reads as import_data does
+        let csv = b"Symbol,Direction,Opening time,Closing time,Entry price,Closing price,Quantity,Net USD\n";
+        assert_eq!(import_bytes(csv, "", 0).error, import_data(csv, "", 0).error);
+    }
     #[test]
     fn numbers() {
         crate::test_profile();

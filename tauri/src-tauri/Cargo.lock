@@ -1023,6 +1023,7 @@ dependencies = [
 name = "deepwater"
 version = "2.5.0"
 dependencies = [
+ "anyhow",
  "dw-ai",
  "dw-core",
  "dw-llm-helper",
@@ -1030,7 +1031,10 @@ dependencies = [
  "dw-registry",
  "dw-translate-helper",
  "env_logger",
+ "jni 0.22.4",
  "log",
+ "ndk-context",
+ "rustls-platform-verifier",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -1242,6 +1246,7 @@ name = "dw-account"
 version = "2.5.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "chrono",
  "dirs 6.0.0",
  "dw-core",

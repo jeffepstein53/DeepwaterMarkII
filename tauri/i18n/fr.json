@@ -1260,7 +1260,8 @@
   "served while Deepwater is open · %n call(s) since launch\u0005one": "servi tant que Deepwater est ouvert · %n appel depuis le lancement",
   "TRAINING\u0004": "ENTRAÎN.",
   "Cancel": "Annuler",
-  "Yes": "Oui"
+  "Yes": "Oui",
+  "Local models run on the Mac and on Windows: Android does not let Deepwater start the program that runs them, so they are not downloaded on this device.": "Les modèles locaux tournent sur Mac et sous Windows : Android ne permet pas à Deepwater de lancer le programme qui les fait tourner, ils ne sont donc pas téléchargés sur cet appareil."
 },
 "alerts": {
   "Forecast %1": "Attendu %1",
@@ -4161,7 +4162,8 @@
   "BLS · average hourly earnings, m/m (computed)": "BLS · salaire horaire moyen, sur un mois (calculé)",
   "BLS · CPI-U, y/y": "BLS · CPI-U, sur un an",
   "BLS · core CPI-U, y/y": "BLS · CPI-U sous-jacent, sur un an",
-  "Same figure from a second source: %1.": "Même chiffre chez une deuxième source : %1."
+  "Same figure from a second source: %1.": "Même chiffre chez une deuxième source : %1.",
+  "English → French translation is not available on this device. Showing the original English.": "Traduction anglais → français indisponible sur cet appareil. Texte anglais d'origine affiché."
 },
 "options": {
   "Settings…": "Réglages…",
@@ -5226,7 +5228,8 @@
   "The update was only partly installed: Deepwater.exe was still in use and kept its old version. Close every Deepwater window and Claude Desktop, then install it again.": "La mise à jour n'a été installée qu'en partie : Deepwater.exe était encore utilisé et a gardé son ancienne version. Fermez toutes les fenêtres de Deepwater et Claude Desktop, puis installez-la de nouveau.",
   "The update was not installed: the installer stopped with code %1.": "La mise à jour n'a pas été installée : l'installateur s'est arrêté avec le code %1.",
   "The update was not installed.": "La mise à jour n'a pas été installée.",
-  "This copy does not run from the AppImage: install the new version from its release page.": "Cette copie ne tourne pas depuis l'AppImage : installez la nouvelle version depuis sa page de publication."
+  "This copy does not run from the AppImage: install the new version from its release page.": "Cette copie ne tourne pas depuis l'AppImage : installez la nouvelle version depuis sa page de publication.",
+  "Android does not let an app install itself: download the new .apk from its release page and open it.": "Android ne permet pas à une app de s'installer elle-même : téléchargez le nouvel .apk depuis sa page de publication et ouvrez-le."
 },
 "watch": {
   "1D\u0004timeframe: one day": "1J",

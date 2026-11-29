@@ -1,122 +1,128 @@
-// The app icons from the Deepwater logo (src-tauri/icons/deepwater.svg, drawn on the macOS icon grid: a rounded 824 px
-// tile inside 100 px margins). The Qt app's tools/app_icons, for the Tauri app (renders in WebKit, through Playwright):
-//   mac   the logo as it is (the grid is Apple's), every size of an .iconset, joined by iconutil (macOS only)
-//                                                                         → src-tauri/icons/icon.icns
-//   win   the tile alone (viewBox 100 100 824 824: Windows icons fill their square), its rounded corners left
-//         transparent, 16 … 256 px as PNG images in one .ico (the exe, the taskbar, the shortcuts, the installer)
-//                                                                         → src-tauri/icons/icon.ico
-//         and the PNG sizes tauri.conf.json lists (Linux)                 → src-tauri/icons/{32x32,64x64,128x128,128x128@2x,icon}.png
-//   ios   a full square, opaque, no rounded corners (iOS applies its own mask): the tile's square kept, its gradient
-//         filled to the corners, its hairline edge left out, 1024 x 1024 without alpha
-//                                                                         → src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
-//   node tools/app-icons.mjs [mac|win|ios …]   (all three by default)
-import { webkit } from 'playwright'
+// Makes the app icons from the Deepwater logo (src-tauri/icons/deepwater.svg, drawn on the macOS icon grid: a rounded
+// 824 px tile inside 100 px margins), as the Qt app's tools/app_icons did, rendered by WebKit (Playwright):
+//   mac       the logo as it is (Apple's grid: margins, rounded tile) → icons/icon.icns (every size of an .iconset,
+//             joined by iconutil on macOS; elsewhere by `tauri icon`)
+//   win       the tile alone (viewBox 100 100 824 824), its rounded corners transparent → icons/icon.ico (16, 20, 24, 32,
+//             40, 48, 64, 96, 128, 256 px PNG images in one .ico, the Qt app's windows/Deepwater.ico) and the PNGs of
+//             the window and of Linux (32x32, 64x64, 128x128, 128x128@2x, icon.png) and of the Windows Store logos
+//   full      the tile's square to the corners, no hairline edge, opaque (iOS applies its own mask: the Qt app's
+//             AppIcon-1024.png) → gen/apple/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png when that project exists
+//   android   adaptive launcher icon (gen/android/app/src/main/res): the globe alone as the foreground (inside the
+//             66 dp safe circle of the 108 dp canvas), the tile's gradient as the background; ic_launcher.png and
+//             ic_launcher_round.png (before Android 8, and launchers without adaptive icons) from `full`
+//   node tools/app-icons.mjs [mac] [win] [full] [android]     (no argument: all of them)
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync, writeFileSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
-import zlib from 'node:zlib'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const icons = join(root, 'src-tauri/icons')
+const icons = join(root, 'src-tauri', 'icons')
 const svg = readFileSync(join(icons, 'deepwater.svg'), 'utf8')
-const want = process.argv.slice(2).length ? process.argv.slice(2) : ['mac', 'win', 'ios']
+const want = new Set(process.argv.slice(2).length ? process.argv.slice(2) : ['mac', 'win', 'full', 'android'])
 
-// ---- PNG encoding (RGBA, or RGB without alpha for iOS)
-const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })
-const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
-function chunk(type, data) {
-  const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
-  const td = Buffer.concat([Buffer.from(type, 'ascii'), data])
-  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td))
-  return Buffer.concat([len, td, crc])
-}
-function png(rgba, w, h, alpha = true) {
-  const ch = alpha ? 4 : 3
-  const raw = Buffer.alloc((w * ch + 1) * h)
-  for (let y = 0; y < h; y++) {
-    raw[y * (w * ch + 1)] = 0
-    for (let x = 0; x < w; x++) for (let c = 0; c < ch; c++) raw[y * (w * ch + 1) + 1 + x * ch + c] = rgba[(y * w + x) * 4 + c]
-  }
-  const ihdr = Buffer.alloc(13)
-  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = alpha ? 6 : 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))])
+const crop = (s) => s.replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"')
+const noHairline = (s) => s.replace(/<rect x="101.5"[^>]*stroke-opacity[^>]*\/>/, '')
+const variants = {
+  mac: svg,
+  win: crop(svg),
+  full: crop(noHairline(svg.replace(/<rect x="100" y="100" width="824" height="824" rx="[0-9.]+" fill="url\(#tile\)"\/>/,
+    '<rect x="0" y="0" width="1024" height="1024" fill="url(#tile)"/>'))),
+  // the globe and its glow (r 330) inside the safe circle: 660 px of 1080 ≈ 66 dp of 108 dp
+  foreground: noHairline(svg.replace(/<rect x="100" y="100" width="824" height="824" rx="[0-9.]+" fill="url\(#tile\)"\/>/, ''))
+    .replace('viewBox="0 0 1024 1024"', 'viewBox="-28 -28 1080 1080"'),
 }
 
+const { webkit } = await import('playwright')
 const browser = await webkit.launch()
-const page = await browser.newPage()
-/** RGBA pixels of the SVG drawn at px x px (background: a CSS colour, or transparent). */
-async function render(text, px, background = '') {
-  const b64 = await page.evaluate(async ({ text, px, background }) => {
-    const img = new Image()
-    img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(text)))
-    await img.decode()
-    const c = document.createElement('canvas'); c.width = px; c.height = px
-    const g = c.getContext('2d')
-    if (background) { g.fillStyle = background; g.fillRect(0, 0, px, px) }
-    g.imageSmoothingQuality = 'high'
-    g.drawImage(img, 0, 0, px, px)
-    const d = g.getImageData(0, 0, px, px).data
-    // unpremultiplied RGBA, as PNG stores it
-    let s = ''; const chunkLen = 0x8000
-    for (let i = 0; i < d.length; i += chunkLen) s += String.fromCharCode.apply(null, d.subarray(i, i + chunkLen))
-    return btoa(s)
-  }, { text, px, background })
-  return Buffer.from(b64, 'base64')
+const page = await browser.newPage({ deviceScaleFactor: 1 })
+/** PNG bytes of `src` at px x px; `opaque`: on the tile's darkest colour; `round`: a circle (launcher round icon). */
+async function render(src, px, { opaque = false, round = false } = {}) {
+  await page.setViewportSize({ width: px, height: px })
+  const sized = src.replace(/width="1024" height="1024"/, `width="${px}" height="${px}"`)
+  await page.setContent(`<html><body style="margin:0;background:${opaque ? '#0a0702' : 'transparent'}">
+    <div style="width:${px}px;height:${px}px;overflow:hidden;${round ? 'border-radius:50%;' : ''}">${sized}</div></body></html>`)
+  return page.screenshot({ omitBackground: !opaque, clip: { x: 0, y: 0, width: px, height: px } })
+}
+const write = (p, bytes) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, bytes); console.log('wrote', p.replace(root + '/', '')) }
+
+/** .ico: a 6-byte header, one 16-byte entry per image, then the PNG files themselves (read by Windows since Vista). */
+function ico(pngs) {
+  const head = Buffer.alloc(6 + 16 * pngs.length)
+  head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(pngs.length, 4)
+  let offset = head.length
+  pngs.forEach(([px, png], i) => {
+    const e = 6 + 16 * i
+    head.writeUInt8(px >= 256 ? 0 : px, e); head.writeUInt8(px >= 256 ? 0 : px, e + 1)   // 0 means 256
+    head.writeUInt8(0, e + 2); head.writeUInt8(0, e + 3)                                 // no palette, reserved
+    head.writeUInt16LE(1, e + 4); head.writeUInt16LE(32, e + 6)                          // planes, bits per pixel
+    head.writeUInt32LE(png.length, e + 8); head.writeUInt32LE(offset, e + 12)
+    offset += png.length
+  })
+  return Buffer.concat([head, ...pngs.map(([, p]) => p)])
 }
 
-if (want.includes('mac')) {
-  if (process.platform !== 'darwin') console.warn('mac: iconutil exists on macOS only; skipped')
-  else {
-    const dir = join(mkdtempSync(join(tmpdir(), 'dw-icons-')), 'Deepwater.iconset')
-    mkdirSync(dir, { recursive: true })
-    for (const pt of [16, 32, 128, 256, 512]) for (const scale of [1, 2]) {
-      const px = pt * scale
-      writeFileSync(join(dir, `icon_${pt}x${pt}${scale === 2 ? '@2x' : ''}.png`), png(await render(svg, px), px, px))
-    }
-    execFileSync('iconutil', ['-c', 'icns', dir, '-o', join(icons, 'icon.icns')])
-    rmSync(dirname(dir), { recursive: true, force: true })
-    console.log('icon.icns')
-  }
-}
-
-if (want.includes('win')) {
-  const tile = svg.replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"')
+if (want.has('win')) {
   const sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
   const pngs = []
-  for (const px of sizes) pngs.push(png(await render(tile, px), px, px))
-  // .ico: a 6-byte header, one 16-byte entry per image, then the PNG files themselves (read by Windows since Vista)
-  const head = Buffer.alloc(6 + 16 * sizes.length)
-  head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(sizes.length, 4)
-  let offset = head.length
-  sizes.forEach((px, i) => {
-    const e = 6 + 16 * i
-    head[e] = px >= 256 ? 0 : px; head[e + 1] = px >= 256 ? 0 : px   // 0 means 256
-    head[e + 2] = 0; head[e + 3] = 0                                // no palette, reserved
-    head.writeUInt16LE(1, e + 4); head.writeUInt16LE(32, e + 6)      // planes, bits per pixel
-    head.writeUInt32LE(pngs[i].length, e + 8); head.writeUInt32LE(offset, e + 12)
-    offset += pngs[i].length
-  })
-  writeFileSync(join(icons, 'icon.ico'), Buffer.concat([head, ...pngs]))
-  for (const [name, px] of [['32x32.png', 32], ['64x64.png', 64], ['128x128.png', 128], ['128x128@2x.png', 256], ['icon.png', 512]])
-    writeFileSync(join(icons, name), png(await render(tile, px), px, px))
-  console.log('icon.ico + PNG sizes')
+  for (const px of sizes) pngs.push([px, await render(variants.win, px)])
+  write(join(icons, 'icon.ico'), ico(pngs))
+  for (const [name, px] of [['32x32.png', 32], ['64x64.png', 64], ['128x128.png', 128], ['128x128@2x.png', 256], ['icon.png', 512],
+    ['Square30x30Logo.png', 30], ['Square44x44Logo.png', 44], ['Square71x71Logo.png', 71], ['Square89x89Logo.png', 89],
+    ['Square107x107Logo.png', 107], ['Square142x142Logo.png', 142], ['Square150x150Logo.png', 150], ['Square284x284Logo.png', 284],
+    ['Square310x310Logo.png', 310], ['StoreLogo.png', 50]])
+    write(join(icons, name), await render(variants.win, px))
 }
 
-if (want.includes('ios')) {
-  // the tile: square, to the corners; its hairline edge: gone
-  const full = svg
-    .replace(/<rect x="100" y="100" width="824" height="824" rx="[0-9.]+" fill="url\(#tile\)"\/>/, '<rect x="0" y="0" width="1024" height="1024" fill="url(#tile)"/>')
-    .replace(/<rect x="101.5"[^>]*stroke-opacity[^>]*\/>/, '')
-    .replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"')
-  const out = join(root, 'src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset')
-  mkdirSync(out, { recursive: true })
-  writeFileSync(join(out, 'AppIcon-1024.png'), png(await render(full, 1024, '#0a0702'), 1024, 1024, false))
-  writeFileSync(join(out, 'Contents.json'), JSON.stringify({
-    images: [{ filename: 'AppIcon-1024.png', idiom: 'universal', platform: 'ios', size: '1024x1024' }],
-    info: { author: 'xcode', version: 1 },
-  }, null, 2) + '\n')
-  console.log('AppIcon-1024.png')
+if (want.has('mac')) {
+  const tmp = mkdtempSync(join(tmpdir(), 'dw-icons-'))
+  const set = join(tmp, 'Deepwater.iconset')
+  mkdirSync(set)
+  for (const pt of [16, 32, 128, 256, 512])
+    for (const scale of [1, 2])
+      writeFileSync(join(set, `icon_${pt}x${pt}${scale === 2 ? '@2x' : ''}.png`), await render(variants.mac, pt * scale))
+  if (process.platform === 'darwin') execFileSync('iconutil', ['-c', 'icns', set, '-o', join(icons, 'icon.icns')])
+  else {
+    writeFileSync(join(tmp, 'mac.png'), await render(variants.mac, 1024))
+    execFileSync('npx', ['tauri', 'icon', join(tmp, 'mac.png'), '-o', join(tmp, 'out')], { cwd: root, stdio: 'inherit' })
+    writeFileSync(join(icons, 'icon.icns'), readFileSync(join(tmp, 'out', 'icon.icns')))
+  }
+  console.log('wrote src-tauri/icons/icon.icns')
+  rmSync(tmp, { recursive: true, force: true })
+}
+
+if (want.has('full')) {
+  const set = join(root, 'src-tauri', 'gen', 'apple', 'Assets.xcassets', 'AppIcon.appiconset')
+  if (existsSync(set)) write(join(set, 'AppIcon-1024.png'), await render(variants.full, 1024, { opaque: true }))
+  else console.log('no gen/apple project: the iOS icon is not written')
+}
+
+if (want.has('android')) {
+  const res = join(root, 'src-tauri', 'gen', 'android', 'app', 'src', 'main', 'res')
+  if (!existsSync(res)) console.log('no gen/android project: the Android icons are not written')
+  else {
+    for (const [d, s] of [['mdpi', 1], ['hdpi', 1.5], ['xhdpi', 2], ['xxhdpi', 3], ['xxxhdpi', 4]]) {
+      write(join(res, `mipmap-${d}`, 'ic_launcher.png'), await render(variants.full, Math.round(48 * s), { opaque: true }))
+      write(join(res, `mipmap-${d}`, 'ic_launcher_round.png'), await render(variants.full, Math.round(48 * s), { round: true }))
+      write(join(res, `mipmap-${d}`, 'ic_launcher_foreground.png'), await render(variants.foreground, Math.round(108 * s)))
+    }
+    const adaptive = `<?xml version="1.0" encoding="utf-8"?>
+<!-- made by tools/app-icons.mjs: the globe on the tile's gradient (src-tauri/icons/deepwater.svg) -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_tile"/>
+    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+    <monochrome android:drawable="@mipmap/ic_launcher_foreground"/>
+</adaptive-icon>
+`
+    write(join(res, 'mipmap-anydpi-v26', 'ic_launcher.xml'), adaptive)
+    write(join(res, 'mipmap-anydpi-v26', 'ic_launcher_round.xml'), adaptive)
+    write(join(res, 'drawable', 'ic_launcher_tile.xml'), `<?xml version="1.0" encoding="utf-8"?>
+<!-- made by tools/app-icons.mjs: the tile's gradient of src-tauri/icons/deepwater.svg (#2a2205 at the top, #0a0702 below) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270" android:startColor="#2a2205" android:endColor="#0a0702"/>
+</shape>
+`)
+  }
 }
 await browser.close()
