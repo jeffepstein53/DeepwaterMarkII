@@ -326,7 +326,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let dir_s = dir.to_string_lossy().to_string();
         set_folder(&dir_s);
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        // the folder's own creation can still reach the watcher just after it starts (FSEvents delivers late): its
+        // scan, 700 ms later, must be over before the timed change
+        let t = std::time::Instant::now();
+        while (state().lock().armed || t.elapsed() < std::time::Duration::from_millis(300)) && t.elapsed() < std::time::Duration::from_secs(3) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        assert!(!state().lock().armed, "no scan pending before the change");
         assert!(state().lock().watcher.is_some(), "the folder has a watcher");
         assert_eq!(state().lock().st, St::Watching);
         let txt = "# Deepwater bridge\n#platform=MT5;login=7654321;currency=eur;broker=Demo;deposits=5000;times=verified\nticket;symbol;side;lots;open_utc;open_price;close_utc;close_price;sl;tp;commission;swap;profit;comment\n\
