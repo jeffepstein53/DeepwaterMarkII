@@ -67,24 +67,27 @@ export function elide(g: CanvasRenderingContext2D, s: string, f: Font, w: number
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (tw(g, s.slice(0, m) + tail, f) <= w) lo = m; else hi = m - 1 }
   return lo > 0 ? s.slice(0, lo) + tail : ''
 }
-/** QTextLayout line breaking at word boundaries (long words broken); lines trimmed */
+/** QTextLayout line breaking: at spaces and after a hyphen inside a word ("third-|quarter"); a word longer than the
+ *  line is broken; lines trimmed */
 export function wrapLines(g: CanvasRenderingContext2D, text: string, f: Font, width: number): string[] {
   const out: string[] = []
+  const L = 'A-Za-z\u00C0-\u024F'
+  const hy = new RegExp(`(?<=[${L}]-)(?=[${L}])`)
   for (const para of text.split('\n')) {
+    const toks: { t: string; sp: boolean }[] = []
+    for (const word of para.split(/\s+/).filter(Boolean)) word.split(hy).forEach((t, i) => toks.push({ t, sp: i === 0 }))
     let line = ''
-    for (const word of para.split(/\s+/).filter(Boolean)) {
-      const cand = line ? line + ' ' + word : word
-      if (tw(g, cand, f) <= width || !line) {
-        if (!line && tw(g, word, f) > width) {   // a word longer than the line: broken
-          let rest = word
-          while (tw(g, rest, f) > width && rest.length > 1) {
-            let n = rest.length
-            while (n > 1 && tw(g, rest.slice(0, n), f) > width) n--
-            out.push(rest.slice(0, n)); rest = rest.slice(n)
-          }
-          line = rest
-        } else line = cand
-      } else { out.push(line); line = word }
+    for (const { t, sp } of toks) {
+      const cand = line ? line + (sp ? ' ' : '') + t : t
+      if (tw(g, cand, f) <= width) { line = cand; continue }
+      if (line) { out.push(line); line = '' }
+      let rest = t
+      while (tw(g, rest, f) > width && rest.length > 1) {   // longer than the line: broken
+        let n = rest.length
+        while (n > 1 && tw(g, rest.slice(0, n), f) > width) n--
+        out.push(rest.slice(0, n)); rest = rest.slice(n)
+      }
+      line = rest
     }
     out.push(line)
   }

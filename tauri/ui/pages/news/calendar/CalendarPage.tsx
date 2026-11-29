@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../../../core/i18n'
 import { hook, useEvent, usePageActive } from '../../../core/page'
-import { map, useThemeRevision } from '../../../core/theme'
+import { map, useThemeRevision, alpha } from '../../../core/theme'
 import { calendarCached, calendarWeek, type CalEvent, type CalWeek } from '../../../api/calendar'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
 import { Canvas, useWidget, useSize, compact } from '../kit/painted'
@@ -26,7 +26,7 @@ export default function CalendarPage() {
   const table = useWidget(() => new Table())
   const footer = useWidget(() => new NewsFooter())
   const panel = useWidget(() => new RangePanel())
-  const [week, setWeek] = useState('')
+  const [, setWeek] = useState('')
   const weekRef = useRef('')
   const all = useRef<CalEvent[]>([])
   const data = useRef<CalWeek | null>(null)
@@ -207,7 +207,7 @@ export default function CalendarPage() {
 
   const inputStyle = {
     left: 36, top: 9, width: Math.max(0, lw - 56), height: 25, color: map('#d3d2cb'),
-    '--ph': map('#4a453b'), '--sel': map('#4a3f10'),
+    '--ph': alpha(map('#d3d2cb'), 128), '--sel': map('#4a3f10'),
   } as React.CSSProperties
   const filtersEl = (
     <div ref={filtersBox} style={{ position: 'relative', height: fh, flex: 'none' }}>
@@ -226,7 +226,6 @@ export default function CalendarPage() {
       <Canvas widget={panel} style={{ width: '100%', height: '100%' }} />
     </div>
   ) : null
-  void week
 
   return (
     <div ref={root} className="nw-page" style={{ background: map('#0f0a02') }} tabIndex={-1}>

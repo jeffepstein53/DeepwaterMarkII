@@ -164,6 +164,8 @@ export default function BankResearchPage() {
       strip.badge = tb('%1 INSTITUTIONS · %2 REGIONS · SEC EDGAR', sys.length, new Set(sys.map((b) => b.region)).size); strip.update()
     }).catch(() => {})
   }, [registry, globe, strip])
+  // what a first visit needs, also when the page is built hidden ahead of it (the Qt page's preload())
+  useEffect(() => { research.refresh().catch(() => {}); loadNotes(); loadAssets() }, [loadNotes, loadAssets])
   useEffect(() => {
     if (!active) return
     research.refresh().catch(() => {})

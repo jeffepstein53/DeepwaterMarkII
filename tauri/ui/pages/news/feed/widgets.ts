@@ -3,7 +3,7 @@
 import { isDark } from '../../../core/theme'
 import type { Story } from '../../../api/news'
 import { Painted, Smooth, compact } from '../kit/painted'
-import { M, rgba, mono, cond, sans, W, textIn, tw, fill, frame, dot, line, elide, wrapMax, measureCtx, qdate, hit, type Rect } from '../kit/qt'
+import { M, rgba, mono, cond, sans, W, textIn, tw, fill, frame, dot, line, wrapMax, measureCtx, qdate, hit, type Rect } from '../kit/qt'
 import { FeedState, tn, sourceLabel, topicName, primaryTopic, timeOf, ageUpper, ageLower, ageCompact, drawStoryImage, TOPIC_BITS } from './state'
 
 function brackets(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string, len: number, tl: boolean, tr: boolean, bl: boolean, br: boolean) {
@@ -598,4 +598,3 @@ export class Column extends Painted {
   }
   leave() { if (this.pinCard) return; this.hoverLead = false; this.hoverChip = -1; this.hoverCard = -1; this.hoverPlus = false; this.hoverHl = -1; this.update() }
 }
-void elide

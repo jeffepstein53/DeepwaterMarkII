@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { openWebLink } from '../../../core/ipc'
 import { useInterval, usePageActive } from '../../../core/page'
 import { useQuotes, instruments, type Instrument, type Quote } from '../../../core/quotes'
-import { isDefault, onAccent, isDark, map, useThemeRevision } from '../../../core/theme'
+import { isDefault, onAccent, isDark, map, useThemeRevision, alpha } from '../../../core/theme'
 import { pct, price } from '../../../core/format'
 import { autoRead, type AutoRead, type Story } from '../../../api/news'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
@@ -382,7 +382,7 @@ class ReaderBar extends Painted {
 // ================================================================================================ the reader view
 export function ReaderView({ st, story, onBack, onOpen, hooks }: { st: FeedState; story: Story; onBack: () => void; onOpen: (id: string) => void; hooks: { scroll?: number; find?: string } }) {
   useThemeRevision()
-  const active = usePageActive()
+  usePageActive()
   const [root, Wd, H] = useSize<HTMLDivElement>()
   const bar = useWidget(() => new ReaderBar(st))
   const panel = useWidget(() => new AutoReadPanel(st))
@@ -436,7 +436,6 @@ export function ReaderView({ st, story, onBack, onOpen, hooks }: { st: FeedState
   const phH = Math.max(220, Math.min(340, Math.round(H * 0.36)))
   const artW = phone ? Wd : divider
   const pr = phone ? { x: 6, y: H - phH - 6, w: Wd - 12, h: phH } : { x: Wd - pw - 8, y: 55, w: pw, h: H - 55 - 8 }
-  void active
   return (
     <div ref={root} className="nw-page" style={{ background: map('#000000') }}>
       {Wd > 0 ? <>
@@ -448,7 +447,7 @@ export function ReaderView({ st, story, onBack, onOpen, hooks }: { st: FeedState
         <div style={{ position: 'absolute', left: pr.x, top: pr.y, width: pr.w, height: pr.h }}>
           <Canvas widget={panel} style={{ width: '100%', height: '100%' }} />
           <input className="nw-find" value={find} placeholder={tn('Find in this article...')} spellCheck={false} onChange={(e) => setFind(e.target.value)}
-            style={{ left: 7, top: pr.h - 34, width: pr.w - 46, height: 27, background: map('#0a0805'), borderColor: map('#272215'), color: map('#e8e3d6'), '--ph': map('#413c33'), '--focus': map('#5e4f1c') } as React.CSSProperties} />
+            style={{ left: 7, top: pr.h - 34, width: pr.w - 46, height: 27, background: map('#0a0805'), borderColor: map('#272215'), color: map('#e8e3d6'), '--ph': alpha(map('#e8e3d6'), 128), '--focus': map('#5e4f1c') } as React.CSSProperties} />
         </div>
       </> : null}
       {menu ? <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}

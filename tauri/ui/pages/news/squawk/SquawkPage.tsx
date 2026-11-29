@@ -7,7 +7,7 @@ import { lang } from '../../../core/i18n'
 import { get, set } from '../../../core/settings'
 import { hook, useAnimationFrame, useEvent, useInterval, usePageActive } from '../../../core/page'
 import { instruments } from '../../../core/quotes'
-import { map, useThemeRevision } from '../../../core/theme'
+import { map, useThemeRevision, alpha } from '../../../core/theme'
 import { wireItems, wireMovers, wireStatus, wireSetActive, type WireFilter, type WireStatus } from '../../../api/wire'
 import { calendarEvents, calendarWeek } from '../../../api/calendar'
 import { translateState, translateTexts } from '../../../api/news'
@@ -128,7 +128,7 @@ function CalendarPane({ w, h, rowsRef }: { w: number; h: number; rowsRef: React.
       <Canvas widget={filters} style={{ position: 'absolute', left: 0, top: 0, width: w, height: ROWS_TOP }} />
       <input className="nw-calsearch" value={search} placeholder={tw_('Search event, country, or currency...')} spellCheck={false}
         onChange={(e) => { setSearch(e.target.value); searchRef.current = e.target.value; scrolled.current = true; rebuild() }}
-        style={{ left: 10, top: SEARCH_TOP, width: w - 20, height: 30, background: map('#120d06'), borderColor: map('#2c2218'), color: map('#d8d4c8'), '--ph': map('#3d382d'), '--focus': map('#5a4a1c') } as React.CSSProperties} />
+        style={{ left: 10, top: SEARCH_TOP, width: w - 20, height: 30, background: map('#120d06'), borderColor: map('#2c2218'), color: map('#d8d4c8'), '--ph': alpha(map('#d8d4c8'), 128), '--focus': map('#5a4a1c') } as React.CSSProperties} />
       {search ? <button className="nw-clear" style={{ left: w - 36, top: SEARCH_TOP + 7, color: map('#6a6355') }} onClick={() => { setSearch(''); searchRef.current = ''; rebuild() }}>×</button> : null}
       <Canvas widget={rows} style={{ position: 'absolute', left: 0, top: ROWS_TOP, width: w, height: Math.max(0, h - ROWS_TOP - 28) }} />
       <Canvas widget={footer} style={{ position: 'absolute', left: 0, top: h - 28, width: w, height: 28 }} />
@@ -282,4 +282,3 @@ export default function SquawkPage() {
     </div>
   )
 }
-void PopupMenu

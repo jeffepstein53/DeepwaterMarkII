@@ -5,7 +5,7 @@ import { get, set } from '../../../core/settings'
 import { flagImage } from '../../../kit/Flag'
 import type { CalEvent } from '../../../api/calendar'
 import { Painted, Smooth } from '../kit/painted'
-import { M, rgba, mono, cond, sans, W, textIn, textAt, tw, fill, dot, rrect, elide, wrapLines, measureCtx, qdate, dayKey, isoDay, addDays, todayKey, hit, type Rect } from '../kit/qt'
+import { M, mono, cond, sans, W, textIn, textAt, tw, fill, dot, rrect, elide, wrapLines, measureCtx, qdate, dayKey, isoDay, addDays, todayKey, hit, type Rect } from '../kit/qt'
 import { L } from './widgets'
 
 const tw_ = (s: string, ...a: unknown[]) => t('wire', s, ...a)
@@ -389,7 +389,6 @@ export class CalendarFilters extends Painted {
     textIn(g, tw_('ACTUAL'), c.actual - 100, HEAD_TOP, 100, HEAD_H + 5, hf, hc, 'right')
     textIn(g, tw_('FORECAST'), c.forecast - 100, HEAD_TOP, 100, HEAD_H + 5, hf, hc, 'right')
     if (c.previous > 0) textIn(g, tw_('PREVIOUS'), c.previous - 100, HEAD_TOP, 100, HEAD_H + 5, hf, hc, 'right')
-    void rgba
   }
   mouseMove(x: number, y: number) {
     let h = -1

@@ -2,7 +2,7 @@
 // value, avg / low / high of the visible range, BARS / LINE, 5Y / 10Y / 20Y / MAX, drag to zoom, double-click to reset.
 // Not a widget: the table owns the geometry, forwards the mouse and repaints when a call returns true.
 import { t } from '../../../core/i18n'
-import { isDefault, onAccent, isDark, mix } from '../../../core/theme'
+import { isDefault, onAccent, mix } from '../../../core/theme'
 import { niceTicks } from '../../positioning/kit/draw'
 import type { CalHistory } from '../../../api/calendar'
 import { M, rgba, mono, cond, W, textIn, tw, fill, frame, elide, qday, numF, hit, type Rect } from '../kit/qt'
@@ -246,7 +246,6 @@ export class HistoryCard {
       fill(g, bx + 12, by + 33, 7, 7, M('#fdd913'))
       textIn(g, this.title + '  ' + v, bx + 25, by + 28, w, 16, f2, M('#fefdf8'))
     }
-    void isDark
     g.restore()
   }
 

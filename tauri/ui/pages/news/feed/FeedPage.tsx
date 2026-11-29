@@ -5,7 +5,7 @@
 // DW_FEED_FIND=<word>.
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { hook, useAnimationFrame, useEvent, useInterval, usePageActive } from '../../../core/page'
-import { map, useThemeRevision } from '../../../core/theme'
+import { map, useThemeRevision, alpha } from '../../../core/theme'
 import { feedStories, feedSetActive, translateState, type Story } from '../../../api/news'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
 import { Canvas, useWidget, useSize, compact } from '../kit/painted'
@@ -168,7 +168,7 @@ export default function FeedPage() {
         <Canvas widget={ticker} style={{ position: 'absolute', left: 0, top: headH, width: W, height: 37 }} />
         <div style={{ position: 'absolute', left: colRect.x, top: colRect.y, width: colRect.w, height: colRect.h, overflow: 'hidden' }}>
           <Canvas widget={column} style={{ width: '100%', height: '100%' }} />
-          {searchVisible ? <input className="nw-search cond" style={{ left: sr.x, top: sr.y, width: sr.w, height: sr.h, color: map('#e8e3d6'), '--ph': map('#4a463d'), '--sel': map('#4a3f10') } as React.CSSProperties}
+          {searchVisible ? <input className="nw-search cond" style={{ left: sr.x, top: sr.y, width: sr.w, height: sr.h, color: map('#e8e3d6'), '--ph': alpha(map('#e8e3d6'), 128), '--sel': map('#4a3f10') } as React.CSSProperties}
             placeholder={tn('Search headlines...')} value={search} spellCheck={false}
             onChange={(e) => { setSearch(e.target.value); st.search = e.target.value.trim(); st.emit('changed') }} /> : null}
         </div>
