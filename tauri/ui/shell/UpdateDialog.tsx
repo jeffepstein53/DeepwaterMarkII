@@ -36,6 +36,13 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
     case 'available':
       status = utr('Version %1 is available.', r.version); detail = utr('Installed: version %1.', u.current)
       if (r.published) detail += ' ' + utr('Published on %1.', new Intl.DateTimeFormat(locale(), { dateStyle: 'long' }).format(new Date(r.published)))
+      // why it is offered the release page instead (the Qt app's UpdateDialog)
+      if (!u.canInstallItself)
+        detail += '\n' + (u.os === 'ios' || u.os === 'android'
+          ? utr('iOS does not let an app install itself: install the new version from its release page (Sideloadly, AltStore, or TestFlight).')
+          : u.os === 'windows'
+            ? utr('This copy runs from the .zip, outside the installed Deepwater: download the new .zip from the release page, or use the installer once.')
+            : utr('This copy does not run from the AppImage: install the new version from its release page.'))
       notes = primary = true
       break
     case 'downloading': status = utr('Downloading version %1… %2 %', r.version, Math.round(u.progress * 100)); detail = utr('Deepwater starts again by itself once it is installed.'); notes = bar = true; secondary = false; break
@@ -49,7 +56,7 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
   return (
     <div className="dw-dlg-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="dw-dlg" style={{ width: w, height: h, background: map('#0b0804') }}>
-        <i className="br tl" /><i className="br tr" /><i className="br bl" /><i className="br br2" />
+        <i className="br tl" /><i className="br br2" />
         <div className="dw-dlg-title" style={{ margin: `0 ${pad}px`, padding: '0 0 0 0' }}>
           <i className="dot" /><span className="t" style={{ marginLeft: 6 }}>{utr('UPDATE')}</span><span style={{ flex: 1 }} />
           <button className="help-x" onClick={onClose}><svg width="14" height="14" viewBox="-7 -7 14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><line x1={-6} y1={-6} x2={6} y2={6} /><line x1={6} y1={-6} x2={-6} y2={6} /></svg></button>

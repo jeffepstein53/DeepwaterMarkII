@@ -191,7 +191,7 @@ export function HelpWindow({ chapter, section, search, onClose }: { chapter: str
   return (
     <div className="help-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="help-win" style={{ left: m, top: m, width: W, height: H, background: body, borderColor: c.borderHi }}>
-        <i className="br tl" /><i className="br tr" /><i className="br bl" /><i className="br br2" />
+        <i className="br tl" /><i className="br br2" />
         <div className="help-title">
           {leftPanel ? btn(pane === 1, true, () => setPane(pane === 1 ? 0 : 1)) : null}
           {compact ? <span className="chap" style={{ color: c.accentText, font: '700 13px var(--mono)', letterSpacing: 2 }}>{ch?.title.toUpperCase()}</span> : <>

@@ -5163,7 +5163,8 @@
   "The update was not installed: Windows' administrator consent was refused, or the installer could not start.": "La mise à jour n'a pas été installée : l'accord administrateur de Windows a été refusé, ou l'installateur n'a pas pu démarrer.",
   "The update was only partly installed: Deepwater.exe was still in use and kept its old version. Close every Deepwater window and Claude Desktop, then install it again.": "La mise à jour n'a été installée qu'en partie : Deepwater.exe était encore utilisé et a gardé son ancienne version. Fermez toutes les fenêtres de Deepwater et Claude Desktop, puis installez-la de nouveau.",
   "The update was not installed: the installer stopped with code %1.": "La mise à jour n'a pas été installée : l'installateur s'est arrêté avec le code %1.",
-  "The update was not installed.": "La mise à jour n'a pas été installée."
+  "The update was not installed.": "La mise à jour n'a pas été installée.",
+  "This copy does not run from the AppImage: install the new version from its release page.": "Cette copie ne tourne pas depuis l'AppImage : installez la nouvelle version depuis sa page de publication."
 },
 "watch": {
   "1D": "1J",
