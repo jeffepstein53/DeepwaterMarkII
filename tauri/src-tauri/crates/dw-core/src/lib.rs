@@ -6,6 +6,7 @@
 //! - [`events`]: pushes from Rust to the interface (`events::emit("quotes", payload)`).
 //! - [`sources`]: the registry of every outside source (hosts, pace, access, terms) and their health.
 //! - [`net`]: the one HTTP client (per-host pacing, disk cache with TTL, stale fallback, health records).
+//! - [`tools`]: the AI models' tools, declared by any domain (`r.tool(ToolDef::new(…))`).
 //! - [`i18n`]: interface language and the French translations shared with the interface.
 pub mod events;
 pub mod i18n;
@@ -14,6 +15,7 @@ pub mod paths;
 pub mod rpc;
 pub mod settings;
 pub mod sources;
+pub mod tools;
 mod core_methods;
 
 pub use rpc::Registry;

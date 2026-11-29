@@ -1,3 +1,3 @@
-// Pages of the "ai" tab: registerPage('ai/<sub>', () => import('./<sub>/<Page>'))
-import { registerPage } from '../../shell/registry'
-void registerPage
+// Pages of the "ai" tab. AI › LLM and Agents register in ./llm.ts, AI › ML in ./ml.ts (two owners).
+import './llm'
+import './ml'

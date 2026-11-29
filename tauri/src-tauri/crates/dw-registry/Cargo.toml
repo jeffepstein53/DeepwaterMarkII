@@ -17,5 +17,6 @@ dw-charts = { path = "../dw-charts" }
 dw-account = { path = "../dw-account" }
 dw-data = { path = "../dw-data" }
 dw-ai = { path = "../dw-ai" }
+dw-ml = { path = "../dw-ml" }
 dw-sources = { path = "../dw-sources" }
 dw-app = { path = "../dw-app" }

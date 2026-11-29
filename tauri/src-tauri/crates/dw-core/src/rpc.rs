@@ -11,6 +11,7 @@
 //! The interface calls `call("cot.report", {market: "EUR"})`; arguments are deserialized into the method's type (an
 //! absent argument object reads as `{}`), the result is serialized back. Errors reach the interface as text.
 use crate::sources::Source;
+use crate::tools::ToolDef;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -25,6 +26,7 @@ pub type Handler = Arc<dyn Fn(Value) -> BoxFut + Send + Sync>;
 pub struct Registry {
     methods: HashMap<String, Handler>,
     sources: Vec<Source>,
+    tools: Vec<ToolDef>,
     starts: Vec<Box<dyn FnOnce() + Send>>,
 }
 
@@ -72,6 +74,11 @@ impl Registry {
         self.sources.push(s);
     }
 
+    /// Declares a tool for the AI models (see [`crate::tools`]). A name registered twice panics at startup.
+    pub fn tool(&mut self, t: ToolDef) {
+        self.tools.push(t);
+    }
+
     /// Runs once the registry is installed, inside the async runtime (background services, archives that record
     /// from launch). Keep it quick: spawn tasks for long work.
     pub fn on_start(&mut self, f: impl FnOnce() + Send + 'static) {
@@ -90,8 +97,9 @@ static INSTALLED: OnceLock<Installed> = OnceLock::new();
 
 /// Installs the registry (once, at startup, inside the runtime) and runs the start hooks.
 pub fn install(r: Registry) {
-    let Registry { methods, sources, starts } = r;
+    let Registry { methods, sources, tools, starts } = r;
     crate::sources::install(sources);
+    crate::tools::install(tools);
     if INSTALLED.set(Installed { methods }).is_err() {
         panic!("rpc registry installed twice");
     }

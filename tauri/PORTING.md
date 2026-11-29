@@ -54,6 +54,9 @@ Pushes: `dw_core::events::emit("wire", item)` → `useEvent('wire', cb)` / `on('
   source first (`r.source`) with its terms; respect robots/terms; never bypass a block (403, challenge, captcha).
 - Settings: `dw_core::settings::{string,bool,f64,string_list,set_value}`; keys with dots, **the Qt app's keys**
   (`<tab>.<page>.<name>`), so preferences carry over. API keys: `settings::api_key("fred")`; never log or return a key.
+- Tools for the AI models (the Qt app's ai::ToolDef): any domain declares them in its own crate with
+  `r.tool(ToolDef::new("ml_runs", "ml", "description for the model", json!({schema}), |args, caller| async { … })
+  .clock(Clock::AsOf))` (dw_core::tools); the AI engine and the MCP server list and run them from there.
 - Texts produced in Rust (AUTOMATED READ, verdicts…): `dw_core::i18n::tr("<qt context>", "English")` / `trf(…, &[args])`.
 
 ## Interface rules

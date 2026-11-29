@@ -13,6 +13,7 @@ pub fn build() -> Registry {
     dw_charts::register(&mut r);
     dw_account::register(&mut r);
     dw_data::register(&mut r);
+    dw_ml::register(&mut r);
     dw_ai::register(&mut r);
     dw_sources::register(&mut r);
     dw_app::register(&mut r);

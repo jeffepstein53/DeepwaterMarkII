@@ -1416,6 +1416,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "dw-ml"
+version = "2.5.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dw-core",
+ "dw-market",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "dw-news"
 version = "2.5.0"
 dependencies = [
@@ -1472,6 +1486,7 @@ dependencies = [
  "dw-global",
  "dw-market",
  "dw-market-tab",
+ "dw-ml",
  "dw-news",
  "dw-positioning",
  "dw-sources",
