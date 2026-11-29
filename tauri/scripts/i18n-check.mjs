@@ -109,9 +109,27 @@ function add(ctx, text, file, src, at) {
 const ident = (c) => c !== undefined && /[\w$.]/.test(c)
 
 // ---- TypeScript
-for (const file of walk(join(root, 'ui'), ['.ts', '.tsx'])) {
+// translators a module exports (`export const tr = (text, …) => … t('charts', text …)`): other modules import them
+const BINDER = /export\s+(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*\(\s*([A-Za-z_$][\w$]*)[^)]*\)\s*(?::\s*\w+\s*)?=>[^\n]{0,240}?\bt\(\s*(['"])([\w-]+)\3\s*,\s*\2\b/g
+const uiFiles = walk(join(root, 'ui'), ['.ts', '.tsx'])
+const exported = new Map()   // module path without extension → Map(name → context)
+for (const file of uiFiles) {
+  const m = new Map()
+  for (const b of readFileSync(file, 'utf8').matchAll(BINDER)) m.set(b[1], b[4])
+  if (m.size) exported.set(file.replace(/\.tsx?$/, ''), m)
+}
+for (const file of uiFiles) {
   const src = readFileSync(file, 'utf8')
   const bound = new Map()   // name → context
+  for (const im of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/g)) {
+    const mod = exported.get(join(dirname(file), im[2]).replace(/\.tsx?$/, ''))
+    if (!mod) continue
+    for (const part of im[1].split(',')) {
+      const [name, alias] = part.trim().split(/\s+as\s+/)
+      if (mod.has(name)) bound.set(alias ?? name, mod.get(name))
+    }
+  }
+  for (const [n, c] of exported.get(file.replace(/\.tsx?$/, '')) ?? []) bound.set(n, c)
   for (const m of src.matchAll(/(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:\(\s*([A-Za-z_$][\w$]*)\s*(?::[^,)=]+)?(?:,[^)]*)?\)\s*(?::\s*\w+\s*)?=>\s*t\(\s*(['"])([\w-]+)\3\s*,\s*\2\b|ctx\(\s*(['"])([\w-]+)\5\s*\))/g))
     bound.set(m[1], m[4] ?? m[6])
   for (const m of src.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(\s*([A-Za-z_$][\w$]*)[^)]*\)[^{]*\{\s*return\s+t\(\s*(['"])([\w-]+)\3\s*,\s*\2\b/g))

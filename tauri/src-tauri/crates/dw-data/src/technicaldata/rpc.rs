@@ -490,8 +490,29 @@ pub fn register(r: &mut Registry) {
     r.method("technicaldata.depthDay", |a: DayArg| blocking(move || depth_day(a)));
     r.method("technicaldata.oiDay", |a: DayArg| blocking(move || oi_day(a)));
     r.method("technicaldata.liveBook", |a: DayArg| async move {
-        // the live order book bands need Charts' DepthStream, which dw-charts has not ported yet
-        let kept = super::live::live().pairs().contains(&a.market);
-        Ok(json!({ "available": false, "started": super::live::live().started(), "kept": kept, "rows": [] }))
+        // the live order book: Charts' depth stream of the kept market (Qt LiveBook::stream → DepthStream::bands/status);
+        // rows [ms, band 0 … 11, mid, cover bid %, cover ask %], the last 10 minutes (24 h stay in memory)
+        let live = super::live::live();
+        let started = live.started();
+        let Some(sym) = live.book_symbol(&a.market, if a.venue.is_empty() { "perp" } else { &a.venue }) else {
+            return Ok(json!({ "available": false, "started": started, "kept": false, "rows": [] }));
+        };
+        let st = dw_charts::data::depth::book_status(&sym);
+        if !st["kept"].as_bool().unwrap_or(false) {
+            return Ok(json!({ "available": false, "started": started, "kept": false, "rows": [] }));
+        }
+        let rows: Vec<Value> = dw_charts::data::depth::bands_since(&sym, 0, 1, 600)
+            .unwrap_or_default()
+            .iter()
+            .map(|b| {
+                let mut r = vec![json!(b.time_ms)];
+                r.extend(b.depth.iter().map(|d| if d.is_finite() { json!(d) } else { Value::Null }));
+                r.extend([json!(b.mid), json!(b.cover_bid), json!(b.cover_ask)]);
+                Value::Array(r)
+            })
+            .collect();
+        Ok(json!({ "available": true, "started": started, "kept": true, "rows": rows,
+                   "synced": st["synced"], "feed": st["feed"], "bookLevels": st["bookLevels"],
+                   "bestBid": st["bestBid"], "bestAsk": st["bestAsk"], "seconds": st["bands"] }))
     });
 }

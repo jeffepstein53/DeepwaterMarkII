@@ -249,8 +249,21 @@ impl LiveBook {
             }
         }
         let mut b = self.book.lock();
-        b.markets.retain(|k, _| keep.iter().any(|(x, _)| x == k)); // the ones no longer wanted are let go
+        // the ones no longer wanted are let go, with their order book (Charts' depth stream, memory only)
+        b.markets.retain(|k, _| {
+            let wanted = keep.iter().any(|(x, _)| x == k);
+            if !wanted {
+                dw_charts::data::depth::release(&book_owner(k));
+            }
+            wanted
+        });
         for (k, m) in keep {
+            if !b.markets.contains_key(&k) {
+                // the live book: the Qt LiveBook holds a DepthStream per kept market, never recorded (bands in memory, 24 h)
+                if let Err(e) = dw_charts::data::depth::hold(&book_owner(&k), &m.chart_symbol(), false, 1) {
+                    log::warn!("technicaldata live book {k}: {e}");
+                }
+            }
             b.markets.entry(k).or_insert_with(|| Market {
                 stream: cflow::acquire(&m, cflow::DEFAULT_BUDGET),
                 chart_symbol: m.chart_symbol(),
@@ -262,6 +275,10 @@ impl LiveBook {
         }
         drop(b);
         dw_core::events::emit("technicaldata", serde_json::json!({ "kind": "live" }));
+    }
+    /// The chart symbol of the order book kept for `pair` on `venue` ("spot" | "perp"), when the live book keeps it.
+    pub fn book_symbol(&self, pair: &str, venue: &str) -> Option<String> {
+        self.book.lock().markets.get(&format!("{pair}|{venue}")).map(|m| m.chart_symbol.clone())
     }
     /// pulls the new trades of each stream into its tape, then folds the whole minutes
     async fn fold_all(&self) {
@@ -331,3 +348,6 @@ pub async fn live_minutes(pair: &str, venue: &str, from: i64, to: i64) -> Vec<Mi
 pub fn venue_ok(v: &str) -> bool {
     fp::venue_from_id(v).is_some()
 }
+
+/// The owner name of a kept market's order book in Charts' depth streams.
+fn book_owner(key: &str) -> String { format!("technicaldata-live:{key}") }

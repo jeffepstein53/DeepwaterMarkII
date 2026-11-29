@@ -202,8 +202,7 @@ export function FootprintPanel({ market, spec, rev, phone, liveStarted, style, t
     } else if (live) {
       if (!live.available) {
         info = !live.started ? tr('The live book starts with the collection, 20 s after Deepwater opens (never in a test profile).')
-          : !live.kept ? tr('The live book of this market is not kept now (the pair is paused).')
-            : tr('The live order book needs Charts\' depth stream, which this version does not keep yet.')
+          : tr('The live book of this market is not kept now (the pair is paused).')
       } else {
         const state = live.synced ? tr('synced') : live.feed === 'open' ? tr('syncing') : tr('connecting')
         info = tr('%1 · %2 · %3 levels in the book · bid %4 / ask %5 · %6 seconds of bands in memory (24 h kept), never on disk', venueName(venue), state,

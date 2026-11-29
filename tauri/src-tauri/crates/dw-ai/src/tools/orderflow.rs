@@ -373,21 +373,70 @@ fn footprint_text(a: &Value, pair: String, venue: String, tf_name: String, tf: i
 // ------------------------------------------------------------------------------------------------ order book
 type Bands = [f32; perp::BANDS]; // −5 … −0.2, +0.2 … +5
 #[derive(Clone, Copy)]
+#[derive(Default)]
 struct BandsAt {
     t: i64,
     depth: Bands,
+    mid: f64,
+    best_bid: f64,
+    best_ask: f64,
+    cover_bid: f32,
+    cover_ask: f32,
+}
+impl BandsAt {
+    fn live(b: &dw_charts::core::flow::bands::BookBands) -> Self {
+        BandsAt { t: b.time_ms / 1000, depth: b.depth, mid: b.mid, best_bid: b.best_bid, best_ask: b.best_ask, cover_bid: b.cover_bid, cover_ask: b.cover_ask }
+    }
 }
 fn share(b: &Bands, ask_band: usize) -> f64 {
     // bids' share out to ±p, %
     let (bid, ask) = (b[11 - ask_band] as f64, b[ask_band] as f64);
     if bid.is_finite() && ask.is_finite() && bid + ask > 0.0 { bid / (bid + ask) * 100.0 } else { f64::NAN }
 }
-fn bands_table(now: &BandsAt) -> String {
-    let mut out = "band | bids (base) | asks (base) | bids' share %\n".to_string();
+fn bands_table(now: &BandsAt, live: bool) -> String {
+    let mut out = format!("band | bids (base) | asks (base) | bids' share %{}\n", if live { " | note" } else { "" });
     let pc = perp::band_percents();
     for k in 6..12 {
         let p = pc[k];
-        out += &format!("±{} % | {} | {} | {}\n", num(p, if p < 1.0 { 1 } else { 0 }), num(now.depth[11 - k] as f64, 2), num(now.depth[k] as f64, 2), num(share(&now.depth, k), 1));
+        let note = if live && ((now.cover_bid > 0.0 && p > now.cover_bid as f64 + 1e-9) || (now.cover_ask > 0.0 && p > now.cover_ask as f64 + 1e-9)) {
+            format!(" | partial: beyond what the book snapshot reached (bids ±{} %, asks ±{} %), may be short", num(now.cover_bid as f64, 2), num(now.cover_ask as f64, 2))
+        } else if live {
+            " | ".into()
+        } else {
+            String::new()
+        };
+        out += &format!("±{} % | {} | {} | {}{note}\n", num(p, if p < 1.0 { 1 } else { 0 }), num(now.depth[11 - k] as f64, 2), num(now.depth[k] as f64, 2), num(share(&now.depth, k), 1));
+    }
+    out
+}
+fn changes_table(now: &BandsAt, at: impl Fn(i64) -> Option<BandsAt>) -> String {
+    let mut out = "since | bids −1 % change | asks +1 % change | bids' share ±1 % then → now | mid change\n".to_string();
+    for s in [60i64, 300, 900, 3600] {
+        let Some(then) = at(now.t - s).filter(|x| now.t - s - x.t <= 60.max(s / 5)) else {
+            out += &format!("{} | not covered\n", ago(s));
+            continue;
+        };
+        let chg = |x: f64, y: f64| if x.is_finite() && y.is_finite() && y > 0.0 { format!("{} %", signed((x / y - 1.0) * 100.0, 1)) } else { "n/a".into() };
+        let mid = if then.mid > 0.0 && now.mid > 0.0 { format!("{} %", signed((now.mid / then.mid - 1.0) * 100.0, 3)) } else { "n/a".into() };
+        out += &format!("{} | {} | {} | {} → {} | {mid}\n", ago(s), chg(now.depth[4] as f64, then.depth[4] as f64), chg(now.depth[7] as f64, then.depth[7] as f64),
+            num(share(&then.depth, 7), 1), num(share(&now.depth, 7), 1));
+    }
+    out
+}
+/// The Qt wallsOf text, from Charts' depth::walls (the newest heatmap column and how long each row stood).
+fn walls_text(symbol: &str) -> String {
+    let w = dw_charts::data::depth::walls(symbol);
+    if !w["ok"].as_bool().unwrap_or(false) {
+        return format!("walls: {}\n", w["error"].as_str().unwrap_or("not available"));
+    }
+    let mid = w["mid"].as_f64().unwrap_or(0.0);
+    let dec = price_dec(mid);
+    let mut out = format!("largest resting orders within the heatmap's window (±0.5 % around the price), rows of {}, in base asset; stood = share of the last {} where that row held at least half of it\n",
+        num(w["rowPrice"].as_f64().unwrap_or(f64::NAN), dec), ago(w["spanS"].as_i64().unwrap_or(0)));
+    out += "side | price | distance % | quantity | stood %\n";
+    for r in w["walls"].as_array().into_iter().flatten() {
+        let f = |k: &str| r[k].as_f64().unwrap_or(f64::NAN);
+        out += &format!("{} | {} | {} | {} | {}\n", r["side"].as_str().unwrap_or(""), num(f("price"), dec), signed(f("distancePct"), 3), num(f("qty"), 3), num(f("stoodPct"), 0));
     }
     out
 }
@@ -414,10 +463,38 @@ async fn order_book_tool(a: Value, c: ToolCaller) -> ToolResult {
                 if sp.live_book { "the collection has not started yet (it starts 20 s after launch)" }
                 else { "turn on \"Live book (memory)\" in the pair's settings, Data › Technical data" }));
         }
-        // kept, but its bands need Charts' DepthStream (the full book kept live and cut into bands), which dw-charts does not
-        // offer yet: said so instead of an answer without them
-        return fail(format!("error: the live book of {pair} is not available in this version of Deepwater yet (its bands are not ported); a past time (end) reads the perpetual's stored snapshots{}.",
-            if sp.depth { "" } else { " (book depth is not recorded for this pair: the pair's settings, Order flow › Depth)" }));
+        // the live book: Charts' depth stream of each kept market (Qt LiveBook::stream → DepthStream bands / live / status)
+        let venue = venue_arg(&a, "both", true).unwrap_or_else(|_| "both".into());
+        let now = chrono::Utc::now().timestamp();
+        let mut out = format!("{pair} live order book (Binance, kept in memory by Deepwater, never stored), now {} UTC; depth cumulative from the mid price, base asset\n",
+            utc_s(now, "%Y-%m-%d %H:%M:%S"));
+        let venues: Vec<&str> = if venue == "both" { vec!["spot", "perp"] } else { vec![venue.as_str()] };
+        for v in venues {
+            out += &format!("\n== {}\n", venue_name(v));
+            let Some(sym) = td::live::live().book_symbol(&pair, v) else {
+                out += "not kept\n";
+                continue;
+            };
+            let st = dw_charts::data::depth::book_status(&sym);
+            let d = dw_charts::data::depth::bands_since(&sym, 0, 1, 0).unwrap_or_default();
+            if !st["kept"].as_bool().unwrap_or(false) || !st["ready"].as_bool().unwrap_or(false) || !st["synced"].as_bool().unwrap_or(false) || d.is_empty() {
+                let e = st["error"].as_str().unwrap_or("");
+                out += &format!("not synced yet{}\n", if e.is_empty() { String::new() } else { format!(" ({e})") });
+                continue;
+            }
+            let b = BandsAt::live(d.last().unwrap());
+            let dec = price_dec(b.mid);
+            out += &format!("best bid {} | best ask {} | spread {} ({} bp) | as of {} ago | memory holds {} of bands\n",
+                num(b.best_bid, dec), num(b.best_ask, dec), num(b.best_ask - b.best_bid, dec), num((b.best_ask - b.best_bid) / b.mid * 1e4, 3),
+                ago((now - b.t).max(0)), ago((d.last().unwrap().time_ms - d[0].time_ms) / 1000));
+            out += &bands_table(&b, true);
+            out += &changes_table(&b, |t| {
+                let k = d.partition_point(|x| x.time_ms <= t * 1000);
+                (k > 0 && d[k - 1].ok()).then(|| BandsAt::live(&d[k - 1]))
+            });
+            out += &walls_text(&sym);
+        }
+        return ok_text(out);
     }
     let Some(e) = time_arg(&end_arg) else { return fail("error: end must be a UTC date or time like 2026-11-18 14:00") };
     if as_of > 0 && e > as_of {
@@ -435,7 +512,7 @@ async fn order_book_tool(a: Value, c: ToolCaller) -> ToolResult {
                 let v = days.entry(day).or_insert_with(|| perp::decode_depth(&st.depth_data(&pair, day), day).unwrap_or_default());
                 let p = v.partition_point(|s| s.t <= t);
                 if p > 0 {
-                    return Some(BandsAt { t: v[p - 1].t, depth: v[p - 1].depth });
+                    return Some(BandsAt { t: v[p - 1].t, depth: v[p - 1].depth, ..Default::default() });
                 }
             }
             None
@@ -446,7 +523,7 @@ async fn order_book_tool(a: Value, c: ToolCaller) -> ToolResult {
                 if sp.depth { " (stored days: Data › Technical data, Order flow › Depth)" } else { " (book depth is not recorded for this pair)" }));
         };
         let mut out = format!("{pair} USD-M perpetual order book at {} UTC (Binance's bookDepth archive, a snapshot about every 30 s; cumulative depth from the mid price; the spot book is never stored)\n{}",
-            utc_s(b.t, "%Y-%m-%d %H:%M:%S"), bands_table(&b));
+            utc_s(b.t, "%Y-%m-%d %H:%M:%S"), bands_table(&b, false));
         if as_of > 0 {
             out = format!("EVALUATION MODE: as of {} (the live book is off; the perpetual's stored snapshots).\n{out}", as_of_stamp(as_of));
         }

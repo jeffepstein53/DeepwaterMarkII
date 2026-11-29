@@ -1256,7 +1256,9 @@
   "ADD": "AJOUTER",
   "Added but switched off: the client will say Deepwater is not reachable.": "Ajouté mais désactivé : le client dira que Deepwater est injoignable.",
   "served while Deepwater is open · %n call(s) since launch": "servi tant que Deepwater est ouvert · %n appels depuis le lancement",
-  "TRAINING\u0004": "ENTRAÎN."
+  "TRAINING\u0004": "ENTRAÎN.",
+  "Cancel": "Annuler",
+  "Yes": "Oui"
 },
 "alerts": {
   "Forecast %1": "Attendu %1",
@@ -2722,7 +2724,10 @@
   "Exit\u0004": "Quitter",
   "Stop\u0004": "Stop",
   "Trigger\u0004": "Déclencheur",
-  "All\u0004": "Tous"
+  "All\u0004": "Tous",
+  "Charts drawn with TradingView Lightweight Charts™": "Graphiques dessinés avec TradingView Lightweight Charts™",
+  "OK": "OK",
+  "The local server is not responding. Is it still running?": "Le serveur local ne répond pas. Est-il toujours lancé ?"
 },
 "checks": {
   "earlier estimate": "estimation précédente",

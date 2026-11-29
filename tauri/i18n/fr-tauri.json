@@ -2,8 +2,17 @@
  "account": {
   "Statements (*.htm *.html *.csv *.txt)": "Relevés (*.htm *.html *.csv *.txt)"
  },
+ "ai": {
+  "Cancel": "Annuler",
+  "Yes": "Oui"
+ },
  "backup": {
   "To put them back: 1. quit Deepwater; 2. copy reglages.json into %1 under the name settings.json (the settings); 3. copy what is in the folder donnees into %1.": "Pour les remettre : 1. quitter Deepwater ; 2. copier reglages.json dans %1 sous le nom settings.json (les réglages) ; 3. copier le contenu du dossier donnees dans %1."
+ },
+ "charts": {
+  "Charts drawn with TradingView Lightweight Charts™": "Graphiques dessinés avec TradingView Lightweight Charts™",
+  "OK": "OK",
+  "The local server is not responding. Is it still running?": "Le serveur local ne répond pas. Est-il toujours lancé ?"
  },
  "economy": {
   "mean": "moyenne"
