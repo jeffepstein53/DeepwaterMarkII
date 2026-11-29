@@ -10,7 +10,7 @@ import { instruments } from '../../../core/quotes'
 import { map, useThemeRevision, alpha } from '../../../core/theme'
 import { wireItems, wireMovers, wireStatus, wireSetActive, type WireFilter, type WireStatus } from '../../../api/wire'
 import { calendarEvents, calendarWeek } from '../../../api/calendar'
-import { translateState, translateTexts } from '../../../api/news'
+import { translateState, translateTexts, type TranslateState } from '../../../api/news'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
 import { Canvas, useWidget, useSize, compact } from '../kit/painted'
 import { addDays, dayKey, todayKey } from '../kit/qt'
@@ -198,6 +198,11 @@ export default function SquawkPage() {
     list.setTranslations(s.lang === 'FR' ? fr.current : null)
   }, [header, list, translateVisible])
   useEffect(() => { refresh(); translateState().then((t) => { langState.current.avail = t.usable && t.available; updateLanguage() }).catch(() => updateLanguage()) }, [refresh, updateLanguage])
+  // Qt wire::Hooks::translatorChanged: the helper became ready, failed or has no French pack
+  useEvent<TranslateState>('translate', (t) => {
+    const avail = t.usable && t.available
+    if (avail !== langState.current.avail) { langState.current.avail = avail; updateLanguage() }
+  })
   useEffect(() => { instruments().then((l) => { list.inst = new Map(l.map((i) => [i.symbol.toUpperCase(), i])); list.update() }).catch(() => {}) }, [list])
   useEvent('wire', () => { if (active) refresh() })
   useEvent('wire.movers', () => { if (active) wireMovers().then((m) => ticker.setMoves(m)).catch(() => {}) })

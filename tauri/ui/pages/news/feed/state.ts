@@ -28,6 +28,8 @@ export class FeedState {
   tr: TranslateState | null = null
   trans = new Map<string, string>()
   pending = 0
+  /** texts handed to the translator and not answered yet (pulled from its cache as translations arrive) */
+  private asked = new Set<string>()
   private subs = { changed: new Set<Fn>(), text: new Set<Fn>(), queue: new Set<Fn>() }
   onOpen: (id: string) => void = () => {}
   on(k: 'changed' | 'text' | 'queue', f: Fn) { this.subs[k].add(f); return () => { this.subs[k].delete(f) } }
@@ -88,12 +90,25 @@ export class FeedState {
       want.forEach((x, i) => { if (c[i]) this.trans.set(x, c[i]); else missing.push(x) })
       if (c.some(Boolean)) { this.emit('text'); done?.() }
       for (let k = 0; k < missing.length; k += 50) {
-        const part = missing.slice(k, k + 50)
+        const part = missing.slice(k, k + 50).filter((x) => !this.asked.has(x))
+        if (!part.length) continue
+        part.forEach((x) => this.asked.add(x))
         this.pending += part.length
         translateTexts(part, 'fr').then((out) => {
           part.forEach((x, i) => { if (out[i] && out[i] !== x) this.trans.set(x, out[i]) })
-        }).catch(() => {}).finally(() => { this.pending -= part.length; this.emit('text'); done?.() })
+        }).catch(() => {}).finally(() => { part.forEach((x) => this.asked.delete(x)); this.pending -= part.length; this.emit('text'); done?.() })
       }
+    }).catch(() => {})
+  }
+  /** Translations arrived (event 'translate', Qt Translate::progressed): show the ones in hand without waiting for the
+   *  rest of their batch. */
+  pull() {
+    if (!this.fr || !this.asked.size) return
+    const list = [...this.asked]
+    translateCached(list).then((c) => {
+      let any = false
+      list.forEach((x, i) => { if (c[i] && !this.trans.has(x)) { this.trans.set(x, c[i]); any = true } })
+      if (any) this.emit('text')
     }).catch(() => {})
   }
 }

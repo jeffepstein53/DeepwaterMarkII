@@ -44,6 +44,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 # builds the deepwater-llm sidecar (bundle.externalBin) before tauri-build checks it
 dw-llm-helper = { path = "crates/dw-llm-helper" }
+# builds the dw-translate sidecar on macOS (tauri.macos.conf.json bundle.externalBin)
+dw-translate-helper = { path = "crates/dw-translate-helper" }
 
 [dependencies]
 tauri = { version = "2", features = [] }

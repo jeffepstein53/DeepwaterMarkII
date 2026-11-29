@@ -142,7 +142,7 @@ function Article({ st, story, find, scrollRef, width }: { st: FeedState; story: 
   return (
     <div className="nw-article" style={{ width: colW, marginLeft: (width - colW) / 2, '--body': map('#e4e3e0'), '--link': map('#e8c998'), '--head': map('#ffffff'), '--mark-bg': map('#6b5a10'), '--mark-fg': map('#fff4c2') } as React.CSSProperties}>
       <div style={{ position: 'relative', height: 54 }}>
-        <span style={{ position: 'absolute', top: 19, height: 18, font: '700 11px var(--mono)', lineHeight: '18px', letterSpacing: 0.8, color: map('#e8c998'), whiteSpace: 'nowrap' }}>{sourceLabel(story.source)}
+        <span style={{ position: 'absolute', top: 17, height: 18, font: '700 11px var(--mono)', lineHeight: '18px', letterSpacing: 0.8, color: map('#e8c998'), whiteSpace: 'pre' }}>{sourceLabel(story.source)}
           <span style={{ marginLeft: 8, fontWeight: 400, color: map('#727169') }}>{meta}</span></span>
         <button className="nw-langchip" style={{ left: colW - 153, background: hoverChip ? map('#4a3d03') : map('#382f01'), borderColor: map('#5a4a12'), color: map('#f2d37a') }}
           onMouseEnter={() => setHoverChip(true)} onMouseLeave={() => setHoverChip(false)} onClick={toggle}>
@@ -156,7 +156,7 @@ function Article({ st, story, find, scrollRef, width }: { st: FeedState; story: 
       <div style={{ height: 18 }} />
       {imgH ? <Canvas widget={img} style={{ width: colW, height: imgH, marginBottom: 28 }} /> : <div style={{ height: 6 }} />}
       <div ref={body} className="nw-body" onClick={onBody} style={{ marginTop: 3 }} />
-      <div style={{ height: 6 }} />
+      <div style={{ height: 3 }} />
       <div style={{ display: 'flex', flexDirection: width < 520 ? 'column' : 'row', alignItems: width < 520 ? 'flex-start' : 'center', gap: width < 520 ? 8 : 14 }}>
         <button className="nw-readon" style={{ background: map('#120e03'), borderColor: map('#6b5d1a'), color: map('#f3e4a5'), '--hov': map('#2e2604') } as React.CSSProperties}
           onClick={() => openWebLink(story.link)}>{tn('READ ON %1  ↗', host(story.link).toUpperCase())}</button>

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { hook, useAnimationFrame, useEvent, useInterval, usePageActive } from '../../../core/page'
 import { map, useThemeRevision, alpha } from '../../../core/theme'
-import { feedStories, feedSetActive, translateState, type Story } from '../../../api/news'
+import { feedStories, feedSetActive, translateState, type Story, type TranslateState } from '../../../api/news'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
 import { Canvas, useWidget, useSize, compact } from '../kit/painted'
 import { NewsFooter } from '../kit/footer'
@@ -90,7 +90,15 @@ export default function FeedPage() {
   const load = useCallback(() => { feedStories().then((s) => { st.setSnapshot(s); dirty.current = true; refresh() }).catch(() => {}) }, [st, refresh])
   const coalesce = useRef(0)
   useEvent('feed', () => { clearTimeout(coalesce.current); coalesce.current = window.setTimeout(load, 120) })
-  useEffect(() => { load(); translateState().then((t) => { st.tr = t; st.emit('text') }).catch(() => {}) }, [load, st])
+  useEffect(() => { load(); translateState().then((t) => { st.tr = t; st.emit('text'); refresh() }).catch(() => {}) }, [load, st, refresh])
+  // the translator started, failed or has no French pack (Qt Translate::stateChanged), or translations arrived
+  useEvent<TranslateState>('translate', (t) => {
+    const was = st.usable()
+    st.tr = t
+    st.emit('text')
+    st.pull()
+    if (!was && st.usable()) refresh()
+  })
   useEffect(() => { feedSetActive(owner, active).catch(() => {}); if (active) load() }, [active, owner, load])
   useEffect(() => () => { feedSetActive(owner, false).catch(() => {}) }, [owner])
 
