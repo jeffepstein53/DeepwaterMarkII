@@ -7,6 +7,7 @@ pub mod curves;
 pub mod fundamental;
 pub mod keyfigures;
 pub mod national;
+pub mod ocr;
 pub mod ratetables;
 pub mod registry;
 pub mod solver;

@@ -20,3 +20,11 @@ regex = "1"
 fancy-regex = "0.14"
 quick-xml = "0.37"
 flate2 = "1"
+# Polymarket probe: the certificate a blocked address answers with (handshake only, as the Qt app's QSslSocket)
+rustls = "0.23"
+tokio-rustls = "0.26"
+webpki = { package = "rustls-webpki", version = "0.103" }
+
+[build-dependencies]
+# src/ocr.m (Apple Vision) on macOS / iOS
+cc = "1"

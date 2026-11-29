@@ -1,7 +1,6 @@
 //! Published tables of what the market prices for the next policy meetings, read where no futures feed is open to the
 //! app (the Qt app's macro/RateTables): Trading Economics' implied-rates page, investingLive's weekly article, and which
-//! bank a calendar event's decision belongs to. FinancialJuice's probability pictures need OCR (Apple Vision in the Qt
-//! app): not read here (see banks.rs).
+//! bank a calendar event's decision belongs to, and FinancialJuice's probability pictures once read by OCR (ocr.rs).
 use chrono::NaiveDate;
 use fancy_regex::Regex as FRegex;
 use regex::Regex;
@@ -216,9 +215,256 @@ pub fn read_weekly(html: &[u8]) -> HashMap<String, Weekly> {
     out
 }
 
+// ------------------------------------------------------------------------------------------------ FinancialJuice pictures
+/// One meeting of a FinancialJuice "<bank> Interest Rate Probabilities" picture. month: its first day; move, total in bp.
+#[derive(Clone, Copy, Debug)]
+pub struct Row {
+    pub month: NaiveDate,
+    pub implied: f64,
+    pub mv: f64,
+    pub total: f64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    None,
+    NotATable,
+    OtherBank,
+    Inconsistent,
+}
+#[derive(Clone, Debug)]
+pub struct Table {
+    pub effective: f64,
+    pub rows: Vec<Row>,
+    pub fault: Fault,
+}
+impl Table {
+    pub fn ok(&self) -> bool {
+        !self.rows.is_empty()
+    }
+}
+
+struct Token {
+    text: String,
+    x: f64,
+    y: f64,
+    h: f64,
+}
+// A recognised line can hold several cells ("Implied Move (bps) Total (bps)"): its words, placed in proportion.
+fn tokens(lines: &[crate::ocr::Line]) -> Vec<Token> {
+    let mut out = vec![];
+    for l in lines {
+        let t: Vec<char> = dw_news::util::simplified(&l.text).chars().collect();
+        if t.is_empty() {
+            continue;
+        }
+        let per = l.w / t.len() as f64;
+        let mut from = 0usize;
+        while from < t.len() {
+            let to = (from..t.len()).find(|&i| t[i] == ' ').unwrap_or(t.len());
+            out.push(Token { text: t[from..to].iter().collect(), x: l.x + per * (from + to) as f64 / 2.0, y: l.y + l.h / 2.0, h: l.h });
+            from = to + 1;
+        }
+    }
+    out
+}
+// "20.8", "-0.3", "(5.9)": the number, if the token is one.
+fn number(t: &str) -> Option<f64> {
+    static RX: OnceLock<Regex> = OnceLock::new();
+    let rx = RX.get_or_init(|| Regex::new(r"^\(?([-+]?\d{1,3}(?:\.\d{1,3})?)\)?$").unwrap());
+    rx.captures(&plain(t)).and_then(|m| m[1].parse().ok())
+}
+// "2.958%", "4.7480/0" (the percent sign misread): three decimals are printed.
+fn rate_cell(t: &str) -> Option<f64> {
+    static RX: OnceLock<Regex> = OnceLock::new();
+    let rx = RX.get_or_init(|| Regex::new(r"^(-?\d{1,2}\.\d{3})").unwrap());
+    rx.captures(&plain(t)).and_then(|m| m[1].parse().ok())
+}
+fn agree(x: f64, y: f64, tol: f64) -> bool {
+    x.is_finite() && y.is_finite() && (x - y).abs() <= tol
+}
+
+/// FinancialJuice's picture, read by OCR: one row per meeting (month). A row is kept when two of its three readings agree:
+/// the total, the previous total plus the move, the implied rate less the effective rate. The table stops at the first
+/// row that does not hold together (the Qt app's ratetables::readPicture).
+pub fn read_picture(lines: &[crate::ocr::Line], bank: &str, policy: f64) -> Table {
+    let mut t = Table { effective: f64::NAN, rows: vec![], fault: Fault::NotATable };
+    const BANKS: [&str; 8] = ["FED", "ECB", "BOE", "BOJ", "BOC", "RBA", "RBNZ", "SNB"];
+    static EFF: OnceLock<Regex> = OnceLock::new();
+    let eff_rx = EFF.get_or_init(|| Regex::new(r"(?i)Effective\s+Rate:?\s*(-?\d{1,2}[.,]\d{1,3})").unwrap());
+    let mut header = f64::NAN;
+    for l in lines {
+        let s = dw_news::util::simplified(&l.text);
+        let up = s.to_uppercase();
+        if BANKS.contains(&up.as_str()) && up != bank.to_uppercase() {
+            t.fault = Fault::OtherBank;
+            return t;
+        }
+        if let Some(m) = eff_rx.captures(&s) {
+            header = plain(&m[1]).parse().unwrap_or(f64::NAN);
+        }
+    }
+    let all = tokens(lines);
+    // the rows: a month at the left edge ("Dec-26")
+    static MON: OnceLock<Regex> = OnceLock::new();
+    let month_rx = MON.get_or_init(|| Regex::new(r"^([A-Za-z]{3})[-.\x{2013}\x{2014}]?(\d{2})$").unwrap());
+    struct Found {
+        month: NaiveDate,
+        y: f64,
+        h: f64,
+    }
+    let mut rows: Vec<Found> = vec![];
+    for k in &all {
+        if k.x > 0.15 {
+            continue;
+        }
+        let Some(m) = month_rx.captures(&k.text) else { continue };
+        let mo = month_of(&m[1]);
+        if mo > 0 {
+            if let Some(d) = NaiveDate::from_ymd_opt(2000 + m[2].parse::<i32>().unwrap_or(0), mo, 1) {
+                rows.push(Found { month: d, y: k.y, h: k.h });
+            }
+        }
+    }
+    if rows.is_empty() {
+        return t;
+    }
+    rows.sort_by(|a, b| a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal));
+    let mut gap = rows[0].h; // half the smallest distance between two rows
+    for i in 1..rows.len() {
+        let g = (rows[i].y - rows[i - 1].y) / 2.0;
+        gap = if i == 1 { g } else { gap.min(g) };
+    }
+    let mut eff = header;
+    let mut total = 0.0;
+    let (mut read, mut agreed) = (0usize, 0usize); // implied rates read, and those that go with the totals
+    let mut level: Vec<f64> = vec![]; // the rate each row starts from (implied less total)
+    let mut printed: Vec<f64> = vec![]; // the implied rates as printed
+    let mut last: Option<NaiveDate> = None;
+    for r in &rows {
+        if last.map(|l| r.month <= l).unwrap_or(false) {
+            break; // a misread month
+        }
+        let mut cells: Vec<&Token> = all.iter().filter(|k| (k.y - r.y).abs() < gap && k.x > 0.55).collect();
+        cells.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
+        let mut implied = f64::NAN;
+        let mut bp: Vec<f64> = vec![];
+        for c in cells {
+            if c.x < 0.76 {
+                if let Some(v) = rate_cell(&c.text) {
+                    implied = v;
+                }
+            } else if let Some(v) = number(&c.text) {
+                bp.push(v);
+            }
+        }
+        let (mv, sum) = if bp.len() == 2 { (bp[0], bp[1]) } else { (f64::NAN, f64::NAN) };
+        if !eff.is_finite() && t.rows.is_empty() && implied.is_finite() && agree(mv, sum, 0.05) {
+            eff = implied - sum / 100.0; // no header
+        }
+        let (a, b, c) = (sum, total + mv, (implied - eff) * 100.0);
+        let mut kept = f64::NAN;
+        if agree(a, b, 0.25) || agree(a, c, 0.6) {
+            kept = a; // the implied rate has three decimals, the effective rate two
+        } else if agree(b, c, 0.6) {
+            kept = b;
+        }
+        if !kept.is_finite() {
+            break;
+        }
+        let row = Row { month: r.month, total: kept, mv: kept - total, implied: if agree(kept, c, 0.6) { implied } else { eff + kept / 100.0 } };
+        if implied.is_finite() {
+            read += 1;
+            if agree(kept, c, 0.6) {
+                agreed += 1;
+            }
+            level.push(implied - kept / 100.0);
+            printed.push(implied);
+        } else {
+            printed.push(f64::NAN);
+        }
+        t.rows.push(row);
+        total = kept;
+        last = Some(r.month);
+    }
+    // the rate in the title can be a day behind the table's own: when every row starts from one same rate close to it, that one
+    if read >= 2 && agreed * 2 < read && eff.is_finite() {
+        level.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let mid = level[level.len() / 2];
+        if level[level.len() - 1] - level[0] <= 0.012 && (mid - eff).abs() <= 0.025 {
+            eff = mid;
+            agreed = read;
+            for (i, row) in t.rows.iter_mut().enumerate() {
+                row.implied = if printed[i].is_finite() { printed[i] } else { eff + row.total / 100.0 };
+            }
+        }
+    }
+    t.effective = eff;
+    if t.rows.is_empty() || !eff.is_finite() || (read >= 2 && agreed * 2 < read) || (policy.is_finite() && (eff - policy).abs() > 0.35) {
+        t.rows.clear();
+        t.fault = Fault::Inconsistent;
+        return t;
+    }
+    t.fault = Fault::None;
+    t
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ocr::Line;
+    // a FinancialJuice RBA table as Vision returns it: title, header, then month / implied / move / total per row
+    fn rba_lines() -> Vec<Line> {
+        let mut l = vec![Line::new("RBA", 0.05, 0.02, 0.08, 0.04), Line::new("Interest Rate Probabilities", 0.15, 0.02, 0.5, 0.04),
+            Line::new("Effective Rate: 3.60", 0.05, 0.08, 0.3, 0.03), Line::new("Implied Move (bps) Total (bps)", 0.56, 0.15, 0.42, 0.03)];
+        let rows = [("Dec-26", "3.612%", "1.2", "1.2"), ("Feb-27", "3.689%", "7.7", "8.9"), ("Mar-27", "3.735%", "4.6", "13.5"), ("May-27", "3.802%", "6.7", "20.2")];
+        for (i, (m, imp, mv, tot)) in rows.iter().enumerate() {
+            let y = 0.22 + i as f64 * 0.1;
+            l.push(Line::new(m, 0.03, y, 0.08, 0.03));
+            l.push(Line::new(imp, 0.62, y, 0.1, 0.03));
+            l.push(Line::new(mv, 0.80, y, 0.05, 0.03));
+            l.push(Line::new(tot, 0.92, y, 0.05, 0.03));
+        }
+        l
+    }
+    #[test]
+    fn picture_reads_and_validates() {
+        let t = read_picture(&rba_lines(), "RBA", 3.60);
+        assert_eq!(t.fault, Fault::None);
+        assert_eq!(t.rows.len(), 4);
+        assert!((t.effective - 3.60).abs() < 1e-9);
+        assert_eq!(t.rows[1].month, NaiveDate::from_ymd_opt(2027, 2, 1).unwrap());
+        assert!((t.rows[3].total - 20.2).abs() < 1e-9 && (t.rows[3].mv - 6.7).abs() < 1e-9 && (t.rows[3].implied - 3.802).abs() < 1e-9);
+        // another bank's table, a page that is no table
+        assert_eq!(read_picture(&rba_lines(), "RBNZ", f64::NAN).fault, Fault::OtherBank);
+        assert_eq!(read_picture(&[Line::new("Hello", 0.1, 0.1, 0.2, 0.05)], "RBA", f64::NAN).fault, Fault::NotATable);
+        // a row whose three readings disagree: the table stops there
+        let mut bad = rba_lines();
+        for l in bad.iter_mut() {
+            if l.text == "8.9" {
+                l.text = "18.9".into()
+            }
+            if l.text == "3.689%" {
+                l.text = "3.650%".into()
+            }
+        }
+        assert_eq!(read_picture(&bad, "RBA", f64::NAN).rows.len(), 1);
+        // the policy rate too far from the effective rate
+        assert_eq!(read_picture(&rba_lines(), "RBA", 4.1).fault, Fault::Inconsistent);
+        // no header: the effective rate from the first row
+        let nohead: Vec<Line> = rba_lines().into_iter().filter(|l| !l.text.starts_with("Effective")).collect();
+        let t = read_picture(&nohead, "RBA", f64::NAN);
+        assert_eq!(t.rows.len(), 4);
+        assert!((t.effective - 3.60).abs() < 0.002);
+    }
+    #[test]
+    fn picture_words_split_in_proportion() {
+        let t = tokens(&[Line::new("Implied Move", 0.5, 0.1, 0.24, 0.02)]);
+        assert_eq!(t.len(), 2);
+        assert!((t[0].x - (0.5 + 0.02 * 3.5)).abs() < 1e-9 && (t[1].x - (0.5 + 0.02 * 10.0)).abs() < 1e-9);
+        assert_eq!(number("(5.9)"), Some(5.9));
+        assert_eq!(number("\u{2212}0.3"), Some(-0.3));
+        assert_eq!(rate_cell("4.7480/0"), Some(4.748));
+    }
     #[test]
     fn decisions_and_weekly() {
         assert_eq!(decision_of("AUD", "Cash Rate"), "RBA");

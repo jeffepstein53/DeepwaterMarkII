@@ -5,8 +5,8 @@
 //! Odds are computed by Deepwater from futures (piecewise-constant expected overnight rate between meetings fitted to
 //! each contract's average; 25 bp steps; meetings independent): Fed — CME 30-day fed funds (Yahoo ZQ…CBT); ECB — CME
 //! 3-month €STR (Yahoo ESR…CME); BoC — Montréal Exchange CORRA (CRA); BoE — the Bank of England's OIS forward curve;
-//! BoJ — JPX 3-month TONA; SNB — Eurex 3M SARON. RBA / RBNZ: FinancialJuice's probability pictures need OCR (Apple
-//! Vision in the Qt app, not ported: a picture is "rejected"), so the next meeting comes from investingLive's weekly
+//! BoJ — JPX 3-month TONA; SNB — Eurex 3M SARON. RBA / RBNZ: FinancialJuice's probability pictures read by OCR (Apple
+//! Vision, ocr.rs, on macOS / iOS; elsewhere a picture is "rejected"), else the next meeting from investingLive's weekly
 //! article or (RBA, opt-in) Trading Economics, and from tables the Qt app recorded in `macro/fj-tables.json`.
 //! Pushes `centralbanks` = `{}` when anything changed.
 use crate::ratetables;
@@ -217,6 +217,14 @@ struct Gather {
     hourly: HashMap<String, Vec<(i64, f64)>>,
 }
 
+#[derive(Default, Clone, Copy)]
+struct PictureTry {
+    tries: i32,
+    last: i64,
+    busy: bool,
+    done: bool,
+}
+
 #[derive(Default)]
 struct State {
     banks: Vec<Bank>,
@@ -232,6 +240,11 @@ struct State {
     fed_waits: i32,
     boe_no_sonia: bool,
     weekly_tried: HashMap<String, i32>,
+    /// FinancialJuice item id → its reading (the Qt app's m_pictures)
+    pictures: HashMap<String, PictureTry>,
+    /// banks whose picture is to be read, one at a time (FED ECB BOE BOJ BOC SNB)
+    picture_queue: Vec<String>,
+    picture_timer: bool,
     watching: bool,
     timer: bool,
 }
@@ -1750,20 +1763,220 @@ async fn load_fj_pricing() {
         let Some(b) = get(id) else { continue };
         if !b.priced && !have {
             let note = match mine.first() {
-                None => trf("economy", "No FinancialJuice \"%1 Interest Rate Probabilities\" picture on the wire in the last 7 days (ASX and the RBA/RBNZ sites forbid programs).", &[&b.shown_code()]),
-                // No OCR in this build (the Qt app reads the picture with Apple Vision): the picture is rejected as on
-                // the Qt app's platforms without it, without downloading it.
-                Some(p) => trf("economy", "Latest FinancialJuice picture (%1) rejected: %2.", &[&shown_time(&p.time), &tr("economy", "the picture is not a table")]),
+                None => Some(trf("economy", "No FinancialJuice \"%1 Interest Rate Probabilities\" picture on the wire in the last 7 days (ASX and the RBA/RBNZ sites forbid programs).", &[&b.shown_code()])),
+                // without OCR (other than Apple platforms) the picture is rejected without being downloaded
+                Some(p) if !crate::ocr::AVAILABLE => Some(trf("economy", "Latest FinancialJuice picture (%1) rejected: %2.", &[&shown_time(&p.time), &tr("economy", "the picture is not a table")])),
+                Some(p) if !st().lock().pictures.contains_key(&p.id) => Some(trf("economy", "Reading the FinancialJuice picture of %1…", &[&shown_time(&p.time)])),
+                _ => None,
             };
-            mutate(id, |b| b.pricing_note = note);
+            if let Some(note) = note {
+                mutate(id, |b| b.pricing_note = note);
+            }
+        }
+        if crate::ocr::AVAILABLE {
+            let mine: Vec<dw_news::wire::Item> = mine.into_iter().cloned().collect();
+            let id = id.to_string();
+            tokio::spawn(async move { read_pictures(&id, &mine).await });
         }
     }
     changed();
+    // the six other banks' pictures, behind everything else and one at a time: their host also carries the wire
+    if crate::ocr::AVAILABLE {
+        let start = {
+            let mut s = st().lock();
+            for id in ["FED", "ECB", "BOE", "BOJ", "BOC", "SNB"] {
+                if !s.picture_queue.iter().any(|x| x == id) {
+                    s.picture_queue.push(id.into());
+                }
+            }
+            !std::mem::replace(&mut s.picture_timer, true)
+        };
+        if start {
+            tokio::spawn(async {
+                let mut wait = 60u64;
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                    match next_picture().await {
+                        true => wait = 4 * 60,
+                        false => break,
+                    }
+                }
+                st().lock().picture_timer = false;
+            });
+        }
+    }
     // the weekly article (all eight banks), one reading per article
     if let Some(week) = items.iter().filter(|it| is_weekly(&it.source, &it.text, &it.url)).max_by_key(|it| it.time) {
         load_weekly_article(&week.url, week.time).await;
     }
     load_trading_economics().await;
+}
+
+/// The next of the six other banks' pictures (one every four minutes); false when the queue is done.
+async fn next_picture() -> bool {
+    let now = Utc::now();
+    let items = tokio::task::spawn_blocking(move || dw_news::wire::between(now - Duration::days(4), now + Duration::seconds(60))).await.unwrap_or_default();
+    loop {
+        let Some(id) = ({
+            let mut s = st().lock();
+            if s.picture_queue.is_empty() { None } else { Some(s.picture_queue.remove(0)) }
+        }) else {
+            return false;
+        };
+        let Some(newest) = items.iter().filter(|it| is_picture(&it.source, &it.text, &it.url) && picture_bank(&it.text) == id).max_by_key(|it| it.time) else { continue };
+        if picture_at(&id).map(|have| newest.time <= have).unwrap_or(false) {
+            continue;
+        }
+        let t = st().lock().pictures.get(&newest.id).copied().unwrap_or_default();
+        if t.busy || t.done || (t.tries > 0 && Utc::now().timestamp_millis() - t.last < 20 * 60 * 1000) {
+            continue;
+        }
+        read_pictures(&id, std::slice::from_ref(newest)).await;
+        return true;
+    }
+}
+
+/// The newest picture not yet read; an older one only while it is newer than the table in hand.
+async fn read_pictures(id: &str, items: &[dw_news::wire::Item]) {
+    loop {
+        let have = picture_at(id);
+        let now_ms = Utc::now().timestamp_millis();
+        let mut pick = None;
+        {
+            let mut s = st().lock();
+            for it in items.iter().take(4) {
+                if have.map(|h| it.time <= h).unwrap_or(false) {
+                    return;
+                }
+                let t = s.pictures.entry(it.id.clone()).or_default();
+                if t.busy {
+                    return;
+                }
+                if t.done {
+                    continue;
+                }
+                if t.tries > 0 && now_ms - t.last < 20 * 60 * 1000 {
+                    continue; // asked again in 20 min; meanwhile the one before it
+                }
+                t.busy = true;
+                t.last = now_ms;
+                t.tries += 1;
+                pick = Some((it.clone(), t.tries > 1));
+                break;
+            }
+        }
+        let Some((it, retry)) = pick else { return };
+        read_picture(id, &it, retry).await;
+    }
+}
+
+/// One picture: downloaded (its address holds the item's number; the item's page names it otherwise), read by OCR,
+/// validated, and kept in fj-tables.json (the newest valid table per bank, older ones one a day for 45 entries).
+async fn read_picture(id: &str, it: &dw_news::wire::Item, retry: bool) {
+    let failed = |why: String, last: bool| {
+        {
+            let mut s = st().lock();
+            let t = s.pictures.entry(it.id.clone()).or_default();
+            t.busy = false;
+            if last || t.tries >= 4 {
+                t.done = true;
+            }
+        }
+        log::warn!("[macro] {id} picture of {} not read: {why}", dw_news::util::iso(&it.time));
+        mutate(id, |b| {
+            if !b.priced {
+                b.pricing_note = trf("economy", "Latest FinancialJuice picture (%1) rejected: %2.", &[&shown_time(&it.time), &why]);
+            }
+        });
+        changed();
+    };
+    // the picture's bytes: its address first (not for RBA / RBNZ, whose odds wait for it: their page always names the
+    // right picture), the item's page (og:image) when that fails
+    static NUM: OnceLock<Regex> = OnceLock::new();
+    let num = NUM.get_or_init(|| Regex::new(r"/News/(\d+)/").unwrap()).captures(&it.url).map(|m| m[1].to_string());
+    let mut picture: Option<std::sync::Arc<Vec<u8>>> = None;
+    if let (false, Some(n)) = (id == "RBA" || id == "RBNZ", num) {
+        let r = net::fetch(net::Request::get(format!("https://www.financialjuice.com/images/{n}.png")).ttl(30 * 24 * 3600)).await;
+        if r.ok() && (r.body.starts_with(b"\x89PNG") || r.body.starts_with(b"\xff\xd8")) {
+            picture = Some(r.body);
+        }
+    }
+    if picture.is_none() {
+        let page = net::fetch(net::Request::get(&it.url).ttl(if retry { 600 } else { 30 * 24 * 3600 })).await;
+        if !page.ok() {
+            return failed(tr("economy", "its page did not answer"), false);
+        }
+        let html = String::from_utf8_lossy(&page.body);
+        static OG1: OnceLock<Regex> = OnceLock::new();
+        static OG2: OnceLock<Regex> = OnceLock::new();
+        let m = OG1.get_or_init(|| Regex::new(r#"property="og:image"\s+content="([^"]+)""#).unwrap()).captures(&html)
+            .or_else(|| OG2.get_or_init(|| Regex::new(r#"content="([^"]+)"\s+property="og:image""#).unwrap()).captures(&html));
+        let Some(m) = m else { return failed(tr("economy", "its page shows no picture yet"), false) };
+        let im = net::fetch(net::Request::get(&m[1]).ttl(30 * 24 * 3600)).await;
+        if !im.ok() {
+            return failed(tr("economy", "the picture did not load"), false);
+        }
+        picture = Some(im.body);
+    }
+    let bank_id = id.to_string();
+    let bytes = picture.unwrap_or_default();
+    let t = tokio::task::spawn_blocking(move || ratetables::read_picture(&crate::ocr::recognize(bytes.as_slice()), &bank_id, f64::NAN)).await;
+    let Ok(t) = t else { return failed(tr("economy", "the picture is not a table"), false) };
+    let rate = get(id).map(|b| b.rate).unwrap_or(f64::NAN);
+    let off = t.ok() && rate.is_finite() && (t.effective - rate).abs() > 0.35;
+    if !t.ok() || off {
+        let why = if off || t.fault == ratetables::Fault::Inconsistent {
+            tr("economy", "the recognised table did not validate (moves do not add up to the totals or rates are inconsistent)")
+        } else if t.fault == ratetables::Fault::OtherBank {
+            tr("economy", "the picture is another bank's table")
+        } else {
+            tr("economy", "the picture is not a table")
+        };
+        return failed(why, false);
+    }
+    {
+        let mut s = st().lock();
+        let tr = s.pictures.entry(it.id.clone()).or_default();
+        tr.busy = false;
+        tr.done = true;
+    }
+    let (mut all, ok) = tables();
+    if !ok {
+        return; // the file can't be read: never overwrite it
+    }
+    let prev = all.get(id).cloned().unwrap_or(J::Null);
+    if when(&prev).map(|p| p >= it.time).unwrap_or(false) {
+        return; // keep the newest valid table
+    }
+    let rows: Vec<J> = t.rows.iter().map(|r| json!({"month": r.month.format("%Y-%m").to_string(), "implied": r.implied, "move": r.mv, "total": r.total})).collect();
+    let mut older: Vec<J> = prev["older"].as_array().cloned().unwrap_or_default();
+    if let Some(pw) = when(&prev) {
+        let mut p = prev.as_object().cloned().unwrap_or_default();
+        p.remove("older");
+        p.remove("url");
+        if older.last().and_then(when).map(|l| l.date_naive() == pw.date_naive()).unwrap_or(false) {
+            older.pop(); // one a day
+        }
+        older.push(J::Object(p));
+    }
+    while older.len() > 45 {
+        older.remove(0);
+    }
+    all.insert(id.into(), json!({"published": dw_news::util::iso(&it.time), "url": it.url, "effective": t.effective, "rows": rows, "older": older}));
+    write_json(&tables_file(), &J::Object(all));
+    if id == "RBA" || id == "RBNZ" {
+        apply_fj_table(id);
+    } else {
+        // how it shares a 3-month contract between two meetings: the odds are computed again, from the cache
+        match id {
+            "ECB" => again("ecbpricing"),
+            "BOC" => again("bocpricing"),
+            "BOJ" => again("bojpricing"),
+            "SNB" => again("snbpricing"),
+            _ => {}
+        }
+    }
+    changed();
 }
 
 async fn load_weekly_article(url: &str, published: DateTime<Utc>) {
@@ -2052,6 +2265,54 @@ async fn probe_polymarket() {
         };
     }
     changed();
+    if rep.ok() || rep.status != 0 {
+        return;
+    }
+    // no answer at all: the certificate the address shows tells a network that blocks the site (in France the ANJ's
+    // block page, *.anj.fr) from Polymarket's failing; read from the handshake, which is then refused (nothing is sent)
+    if let Some(who) = tokio::time::timeout(std::time::Duration::from_secs(15), foreign_certificate("gamma-api.polymarket.com")).await.ok().flatten() {
+        st().lock().poly_status = trf("economy", "Polymarket is blocked on this network: its address answers with the certificate of %1 (a block page, as the ANJ's in France). The connection is not forced; odds above are computed from futures.", &[&who]);
+        changed();
+    }
+}
+
+/// The (last) name of the certificate `host`:443 shows when it is not valid for `host` (None when it is, or on no answer).
+async fn foreign_certificate(host: &str) -> Option<String> {
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+    #[derive(Debug)]
+    struct Peek(std::sync::Arc<Mutex<Option<Vec<u8>>>>, std::sync::Arc<rustls::crypto::CryptoProvider>);
+    impl ServerCertVerifier for Peek {
+        fn verify_server_cert(&self, ee: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
+            *self.0.lock() = Some(ee.to_vec());
+            Err(rustls::Error::General("certificate read, handshake refused".into()))
+        }
+        fn verify_tls12_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Err(rustls::Error::General("refused".into()))
+        }
+        fn verify_tls13_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Err(rustls::Error::General("refused".into()))
+        }
+        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+            self.1.signature_verification_algorithms.supported_schemes()
+        }
+    }
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let seen = std::sync::Arc::new(Mutex::new(None));
+    let cfg = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().ok()?
+        .dangerous().with_custom_certificate_verifier(std::sync::Arc::new(Peek(seen.clone(), provider))).with_no_client_auth();
+    let tcp = tokio::net::TcpStream::connect((host, 443)).await.ok()?;
+    let name = ServerName::try_from(host.to_string()).ok()?;
+    let _ = tokio_rustls::TlsConnector::from(std::sync::Arc::new(cfg)).connect(name.clone(), tcp).await;
+    let der = seen.lock().take()?;
+    let der = CertificateDer::from(der);
+    let cert = webpki::EndEntityCert::try_from(&der).ok()?;
+    if cert.verify_is_valid_for_subject_name(&name).is_ok() {
+        return None;
+    }
+    // the name Qt shows: QMultiMap::values lists the last inserted first
+    let first = cert.valid_dns_names().last().map(|s| s.to_string());
+    first
 }
 
 // ------------------------------------------------------------------------------------------------ views
