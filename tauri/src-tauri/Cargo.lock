@@ -1299,9 +1299,13 @@ version = "2.5.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "chrono-tz",
  "dw-core",
  "dw-market",
+ "futures",
+ "iana-time-zone",
  "log",
+ "parking_lot",
  "serde",
  "serde_json",
  "tokio",
@@ -1329,9 +1333,12 @@ version = "2.5.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "chrono-tz",
  "dw-core",
  "dw-market",
+ "futures",
  "log",
+ "parking_lot",
  "serde",
  "serde_json",
  "tokio",
@@ -1362,13 +1369,22 @@ name = "dw-positioning"
 version = "2.5.0"
 dependencies = [
  "anyhow",
+ "base64 0.21.7",
  "chrono",
+ "chrono-tz",
  "dw-core",
  "dw-market",
+ "futures",
+ "hex",
  "log",
+ "parking_lot",
+ "quick-xml",
+ "regex",
  "serde",
  "serde_json",
+ "sha1",
  "tokio",
+ "url",
 ]
 
 [[package]]
@@ -4350,6 +4366,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4eceb519ec34d8290aaf6e46f435102f2bfa63f22b05a144fb16ab266d3b198"
 dependencies = [
  "stable_deref_trait",
+]
+
+[[package]]
+name = "sha1"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest 0.10.7",
 ]
 
 [[package]]
