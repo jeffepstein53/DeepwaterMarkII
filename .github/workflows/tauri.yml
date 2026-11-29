@@ -1,5 +1,4 @@
-# Deepwater (Tauri 2): builds, tests and releases the app for macOS, Windows, Linux, iOS and Android. It replaces the Qt
-# app's release.yml once the Qt app is gone.
+# Deepwater (Tauri 2): builds, tests and releases the app for macOS, Windows, Linux, iOS and Android.
 #
 #   git tag -a v2.6.0 -m "<what's new, Markdown>"   (the version of tauri/package.json, tauri.conf.json and the Cargo
 #   git push origin v2.6.0                            workspace, all three the same; the tag's message = the notes)
@@ -8,8 +7,8 @@
 # release vX.Y.Z published with Deepwater-X.Y.Z-macos.dmg, -win64-setup.exe (NSIS), -linux.AppImage, -ios.ipa,
 # -android.apk (+ the .app.tar.gz and .deb Tauri also makes, and the portable -win64.zip) and one SHA256SUMS.txt over them all; then a message
 # on the ntfy topic the running apps hold a stream on, so they look at once (the message itself is not trusted: it only
-# makes them ask GitHub; crates/dw-app/src/updater.rs). Pushes to the tauri branch and manual runs build and test
-# without publishing.
+# makes them ask GitHub; crates/dw-app/src/updater.rs). Pushes to main, pull requests to main and manual runs
+# build and test without publishing.
 #
 # Each desktop system builds for its own processor (macOS: Apple silicon, as the Qt app's release; Windows and Linux:
 # x86-64). The deepwater-llm sidecar (bundle.externalBin "binaries/deepwater-llm") is built by crates/dw-llm-helper's
@@ -20,8 +19,9 @@ name: Tauri
 on:
   push:
     tags: ['v*']
-    # the port's branch, while Tauri is not on main yet (workflow_dispatch only sees workflows of the default branch)
-    branches: [tauri]
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
