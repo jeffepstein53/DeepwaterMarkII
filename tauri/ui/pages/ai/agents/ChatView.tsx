@@ -183,7 +183,7 @@ export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: n
   const chatHost = (
     <div className="ch-left" style={web || phone ? { minWidth: 0 } : undefined}>
       <div ref={scroller} className="ch-view" onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollTop >= el.scrollHeight - el.clientHeight - 8 }}>
-        {empty ? <p style={{ color: p.textMute, marginTop: 18 }}>{empty}</p> : null}
+        {empty ? <p style={{ color: p.textMute, marginTop: 0 }}>{empty}</p> : null}
         {transcript}
         {msgs.length && msgs[msgs.length - 1].role === 'user' && st === 'Starting' ? <p style={{ color: p.textMute, marginTop: 14 }}>{tr('Loading the model in memory…')}</p> : null}
       </div>
@@ -211,12 +211,12 @@ export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: n
     </Tip>
   )
   const stateEl = <span className="ch-state" style={{ color: sc, background: alpha(sc, 30), borderColor: alpha(sc, 130) }}>{'● ' + (view?.stateLabel ?? '')}</span>
-  const clearBtn = <Tip text={tr("Empty this environment's conversation")}><button className="ai-btn" style={phone ? { minHeight: 34 } : undefined} disabled={st === 'Busy' || !msgs.length} onClick={() => ai.clear(env)}>{tr('CLEAR')}</button></Tip>
+  const clearBtn = <Tip text={tr("Empty this environment's conversation")}><button className="ai-btn" style={phone ? { minHeight: 34, padding: '4px 12px' } : { padding: '4px 12px' }} disabled={st === 'Busy' || !msgs.length} onClick={() => ai.clear(env)}>{tr('CLEAR')}</button></Tip>
   const skillRow = <div className="ch-skills" style={phone ? { flexDirection: 'column', gap: 4 } : undefined}>{skills.map((sk) => <SkillBox key={sk.id} env={env} skill={sk} on={slot?.skills.includes(sk.id) ?? false} />)}</div>
   return (
     <div ref={root} className="ch-root">
-      <div className="ch-head">
-        <button className="ai-btn" style={phone ? { minHeight: 34 } : undefined} onClick={onBack}>{tr('← ENVIRONMENTS')}</button>
+      <div className="ch-head" style={phone ? undefined : { padding: "6px 0 9px" }}>
+        <button className="ai-btn" style={phone ? { minHeight: 34, padding: '4px 12px' } : { padding: '4px 12px' }} onClick={onBack}>{tr('← ENVIRONMENTS')}</button>
         <MiniCube on={!!slot && !slot.empty} state={st} />
         <div className="ch-titles">
           <span className="t">{tr('ENVIRONMENT %1', env + 1)}</span>

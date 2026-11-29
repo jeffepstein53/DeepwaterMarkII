@@ -408,6 +408,14 @@ async fn order_book_tool(a: Value, c: ToolCaller) -> ToolResult {
         end_arg = utc_s(as_of, "%Y-%m-%d %H:%M:%S");
     }
     if end_arg.is_empty() {
+        // the Qt app's first answer when the live book is not kept (the pair's setting off, or the collection not started)
+        if !sp.live_book || !td::live::live().started() {
+            return fail(format!("error: the live book of {pair} is not kept: {}. A past time (end) reads the perpetual's stored snapshots.",
+                if sp.live_book { "the collection has not started yet (it starts 20 s after launch)" }
+                else { "turn on \"Live book (memory)\" in the pair's settings, Data › Technical data" }));
+        }
+        // kept, but its bands need Charts' DepthStream (the full book kept live and cut into bands), which dw-charts does not
+        // offer yet: said so instead of an answer without them
         return fail(format!("error: the live book of {pair} is not available in this version of Deepwater yet (its bands are not ported); a past time (end) reads the perpetual's stored snapshots{}.",
             if sp.depth { "" } else { " (book depth is not recorded for this pair: the pair's settings, Order flow › Depth)" }));
     }

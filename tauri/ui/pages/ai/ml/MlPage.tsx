@@ -20,7 +20,7 @@ import {
   mlAlgos, mlBuild, mlCancelInstall, mlCompare, mlEnvironment, mlInstall, mlRefreshEnvironment, mlRemove, mlRun, mlRuns, mlSimilar, mlSources, mlStart, mlStop,
   type Algo, type Dataset, type EnvView, type MlEvent, type Report, type Run, type Sources, type SourceId,
 } from '../../../api/ml'
-import { Btn, FAMILIES, Micro, Select, Spin, T, transforms } from './common'
+import { Btn, comboWidth, FAMILIES, Micro, Select, Spin, T, transforms } from './common'
 import { RunList } from './RunList'
 import { RunView } from './RunView'
 import { CompareView } from './CompareView'
@@ -506,17 +506,17 @@ export default function MlPage() {
           </div>
         ) : <div style={{ height: 0 }} />}
         <div className="ml-t mono10" style={{ color: dataInfo.color }} title={dataInfo.tip}>{dataInfo.text}</div>
-        <div style={{ height: 6 }} />
+        <div style={{ height: 0 }} />{/* Qt: addSpacing(6) beside the layout's own 6 px */}
         <Micro>{family === 0 ? T('TARGET: WHAT TO PREDICT') : family === 1 ? T('OUTCOME (OPTIONAL): WHAT FOLLOWED EACH GROUP') : family === 2 ? T('TARGET: THE CLASSES TO LEARN, FROM FEW LABELS')
           : family === 4 ? T('PRICE: WHAT THE AGENT TRADES') : T('PROBE (OPTIONAL): A TARGET TO TEST WHAT IT LEARNED')}</Micro>
         <div className="ml-row">
-          {family !== 4 ? <Select value={transform} options={transforms().map((x) => ({ value: x.id, label: x.label }))} onChange={setTransform} disabled={!target} style={{ flex: '0 1 190px', minWidth: 110 }} className="touch" /> : null}
+          {family !== 4 ? <Select value={transform} options={transforms().map((x) => ({ value: x.id, label: x.label }))} onChange={setTransform} disabled={!target} style={{ flex: `0 1 ${comboWidth(transforms().map((x) => x.label))}px`, minWidth: 110 }} className="touch" /> : null}
           {family !== 4 ? <span className="ml-t mono11" style={{ color: p.textDim }}>{T('of')}</span> : null}
           <Select value={target} options={(targetOptional ? [{ value: '', label: T('— none —') }] : []).concat((data?.numeric ?? []).map((c) => ({ value: c, label: c })))} onChange={setTarget} style={{ flex: 1, minWidth: 80 }} className="touch" />
         </div>
         {family !== 4 ? <Spin value={horizon} min={0} max={250} suffix={' ' + T('row(s) ahead')} onChange={setHorizon} disabled={!target} /> : null}
         {hint ? <div className="ml-t sans11" style={{ color: p.textMute }}>{hint}</div> : null}
-        <div style={{ height: 6 }} />
+        <div style={{ height: 0 }} />
         <div className="ml-row" style={{ gap: 6 }}>
           <Micro style={{ flex: 1 }}>{T('FEATURES: WHAT IT LEARNS FROM')}</Micro>
           <Btn text={T('ALL')} onClick={() => setAll(true)} />

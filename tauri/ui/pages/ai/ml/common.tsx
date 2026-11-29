@@ -113,6 +113,15 @@ export function Select<V extends string | number>({ value, options, onChange, di
     </span>
   )
 }
+/** The width Qt gives a QComboBox (AdjustToContentsOnFirstShow): its longest item in the field's font, plus the frame and the
+ *  arrow. */
+export function comboWidth(labels: string[], px = 12): number {
+  const g = document.createElement('canvas').getContext('2d')
+  if (!g) return 0
+  const mono = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || 'monospace'
+  g.font = `${px}px ${mono}`
+  return Math.ceil(Math.max(0, ...labels.map((l) => g.measureText(l).width))) + 36
+}
 /** QSpinBox / QDoubleSpinBox: a number kept in [min, max], with a suffix */
 export function Spin({ value, min, max, step = 1, decimals = 0, suffix = '', onChange, disabled, style }: {
   value: number; min: number; max: number; step?: number; decimals?: number; suffix?: string; onChange: (v: number) => void; disabled?: boolean; style?: CSSProperties

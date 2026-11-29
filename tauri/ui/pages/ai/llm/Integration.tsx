@@ -8,6 +8,10 @@ import { Panel, PillBar, Tip } from '../../../kit'
 import * as ai from '../../../api/ai'
 import { tr, trn, useSize, compactWidth } from '../common'
 
+// Qt's QBoxLayout::addSpacing(n): n more than the layout's own spacing once (the panel body's 6 px gap stands on both
+// sides of an element here)
+const Spacing = ({ px }: { px: number }) => <div style={{ height: Math.max(0, px - 6), marginTop: Math.min(0, px - 6) }} />
+
 export default function Integration({ shown }: { shown: boolean }) {
   const [root, W, H] = useSize<HTMLDivElement>()
   const phone = compactWidth(W, 1100) || (H > 0 && H < 420)
@@ -73,16 +77,16 @@ export default function Integration({ shown }: { shown: boolean }) {
             dangerouslySetInnerHTML={{ __html: install === 'install'
               ? tr("Install Claude Code (<a href='https://claude.com/claude-code' style='color:%1;'>claude.com/claude-code</a>), sign in once by typing <b>claude</b> in Terminal, then RECHECK.", 'var(--accent-text)')
               : tr('Sign in once by typing <b>claude auth login</b> in Terminal, then RECHECK.') }} /> : null}
-          <div style={{ height: 8 }} />
+          <Spacing px={8} />
           <span className="ai-micro">{tr('MODEL')}</span>
           {choice(models, mi, setModel)}
-          <div style={{ height: 4 }} />
+          <Spacing px={4} />
           <span className="ai-micro">{tr('EFFORT')}</span>
           {choice(efforts, ei, setEffort)}
           <div className="ai-note">{tr("DEFAULT keeps Claude Code's own choice. A change applies from the next question.")}</div>
         </Panel>
         <Panel title={tr('Load into an environment')}>
-          <div className="ig-grid">
+          <div className="ig-grid" style={{ rowGap: 0 }}>
             {(slots?.slots ?? []).map((s) => {
               const mine = s.repo === ai.INTEGRATION.repo && s.file === ai.INTEGRATION.file
               const label = mine ? tr('EJECT') : s.empty ? tr('LOAD') : tr('REPLACE')
@@ -95,7 +99,7 @@ export default function Integration({ shown }: { shown: boolean }) {
             })}
           </div>
           <div className="ai-note">{tr("Or drag Claude Code from the list of AI › Agents onto a cube. Its skill boxes and its chat are on the cube.")}</div>
-          <div style={{ height: 10 }} />
+          <Spacing px={10} />
           <span className="ai-micro">{tr('WHAT IT CAN DO IN A CUBE')}</span>
           <p className="ig-p">{tr("It answers in the cube's chat. Its own tools are switched off: no shell, no access to your files, no web search. It reads Deepwater's data only when a skill box of the cube is ticked, through Deepwater's tools served on this computer (127.0.0.1, a key per cube): each call is shown in the chat and written to the cube's journal.")}</p>
           <p className="ig-p ai-warn">{tr("Unlike a local model, it runs on Anthropic's servers with your own Claude sign-in: your questions and what its tools read are sent to Anthropic, and count against your Claude plan or API usage.")}</p>
@@ -107,8 +111,8 @@ export default function Integration({ shown }: { shown: boolean }) {
             <span style={{ font: '11px var(--mono)', color: ext ? 'var(--up)' : 'var(--text-mute)', flex: 1 }}>
               {ext ? trn('served while Deepwater is open · %n call(s) since launch', mcp?.calls ?? 0) : tr('off: no Claude outside Deepwater can read its data')}</span>
           </div>
-          <div style={{ height: 6 }} />
-          <div className="ig-grid">
+          <Spacing px={6} />
+          <div className="ig-grid" style={{ rowGap: 0 }}>
             <span className="ig-k">CLAUDE CODE</span>
             <span style={{ font: '11px var(--mono)', color: mcp?.inClaudeCode ? 'var(--up)' : 'var(--text-mute)' }}>{!mcp?.claudeInstalled ? tr('not installed') : mcp.inClaudeCode ? tr('added') : tr('not added')}</span>
             {mcp?.claudeInstalled ? <button className="ai-btn" style={{ ...big, justifySelf: 'end' }} disabled={ccBusy} onClick={() => {
@@ -128,10 +132,10 @@ export default function Integration({ shown }: { shown: boolean }) {
             }}>{mcp.inClaudeDesktop ? tr('REMOVE') : tr('ADD')}</button> : <span />}
           </div>
           {notes.length ? <div className="ai-note ai-warn" style={{ whiteSpace: 'pre-wrap' }}>{notes.join('\n')}</div> : null}
-          <div style={{ height: 6 }} />
+          <Spacing px={6} />
           <div className="ai-note" style={{ overflowWrap: 'anywhere' }}>{tr('The clients start Deepwater\'s bridge (%1 --mcp-stdio), which talks to this open app on 127.0.0.1 with a key it reads from a private file: no key is written into their settings. At most %2 calls a minute; each one is noted in the journal (%3), not the data. ML and backtests stay with the cubes.',
             mcp?.programName ?? 'Deepwater', mcp?.perMinute ?? 30, journalDir)}</div>
-          <div style={{ height: 4 }} />
+          <Spacing px={4} />
           <p className="ig-p ai-warn">{tr('What the tools read is sent to Anthropic with your questions, as with any Claude conversation.')}</p>
         </Panel>
       </div>

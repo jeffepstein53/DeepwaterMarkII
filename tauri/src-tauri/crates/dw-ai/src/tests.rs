@@ -89,3 +89,47 @@ async fn as_of_tools_ignore_a_random_future() {
     let late = run("get_technical_data", json!({ "end": "2026-12-01" }), caller.clone()).await;
     assert!(late.starts_with("refused: this environment is in evaluation mode"), "{late}");
 }
+
+// ------------------------------------------------------------------------------------------------ blind trials
+// Port of tests/trials/blind_tests.cpp (the Qt app's ai::blind), with its exact texts and figures.
+mod blind_qt {
+    use crate::blind::{input, make, out, shift_date, Mask};
+    use serde_json::json;
+
+    #[test]
+    fn dates_shifted_names_masked_price_level_scaled_rest_left_alone() {
+        let m = Mask { on: true, years: 11, factor: 0.01, ref_price: 66000.0, market: "BINANCE:BTCUSDT".into() };
+        let t = out(
+            &m,
+            "BINANCE:BTCUSDT 1h bars, as of 2026-11-14 13:20 UTC (Binance spot)\n\
+             2026-11-14 12:00 | 67272.79 | 66998.18 | 620.591 | 46.4 | rsi 32.19 | stored 2026-08 to 2026-11\n\
+             Bitcoin's open: 6.45 % · BTC/USDT · BTCUSD · ref 4500-12",
+        );
+        assert!(t.contains("MARKET:ASSET1 1h bars, as of 2037-11-14 13:20 UTC (the exchange spot)"), "{t}");
+        assert!(t.contains("2037-11-14 12:00 | 672.73 | 669.98 | 620.591 | 46.4 | rsi 32.19 | stored 2037-08 to 2037-11"), "{t}");
+        assert!(t.contains("the asset's open: 6.45 % · ASSET1 · ASSET1 · ref 4500-12"), "{t}");
+        assert!(!t.contains("BTC") && !t.contains("2026") && !t.contains("Binance"), "{t}");
+    }
+
+    #[test]
+    fn arguments_go_back_to_the_real_market_and_dates() {
+        let m = Mask { on: true, years: 11, market: "BINANCE:BTCUSDT".into(), ..Default::default() };
+        let a = input(&m, &json!({ "market": "ASSET1", "end": "2037-11-14 13:20", "bars": 12, "strategy": { "from": "2037-01-02" } }));
+        assert_eq!(a["market"], "BTCUSDT");
+        assert_eq!(a["end"], "2026-11-14 13:20");
+        assert_eq!(a["bars"], 12);
+        assert_eq!(a["strategy"]["from"], "2026-01-02");
+        assert_eq!(input(&m, &json!({ "key": "MARKET:ASSET1" }))["key"], "BINANCE:BTCUSDT");
+        assert_eq!(shift_date(&m, 1794662400), "2037-11-14 13:20");
+    }
+
+    #[test]
+    fn seed_sets_shift_and_factor_within_bounds() {
+        for s in [1u32, 7, 12345, 4_000_000_000] {
+            let m = make(s, "BINANCE:BTCUSDT", 66000.0);
+            assert!((9..=13).contains(&m.years));
+            assert!(m.factor >= 0.005 && m.factor <= 0.05);
+        }
+        assert_ne!(make(1, "BINANCE:BTCUSDT", 1.0).factor, make(2, "BINANCE:BTCUSDT", 1.0).factor);
+    }
+}
