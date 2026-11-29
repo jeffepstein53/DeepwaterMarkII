@@ -122,6 +122,12 @@ export async function runSelfTest() {
   r.menuItems = env.DW_SELFTEST_MENU ?? null
   r.window = env.DW_SELFTEST_WINDOW ?? null
   r.childPid = env.DW_SELFTEST_CHILD ?? null
+  // the on-device EN→FR translator (macOS: the dw-translate helper; iOS: the Swift library inside the app): one headline
+  // (up to 20 s), then its state (MissingPack where the French pack is not downloaded). Reported, not a check: a build
+  // machine without the French pack is not a failure
+  r.translate = await Promise.race([call<string[]>('translate.texts', { texts: ['The Fed holds rates'], lang: 'fr' }), new Promise((res) => setTimeout(() => res(null), 20_000))])
+    .then(async (out) => ({ out, state: await call('translate.state') }), (e) => ({ error: String((e as Error)?.message ?? e) }))
+  r.touch = { maxTouchPoints: navigator.maxTouchPoints, inner: `${innerWidth}x${innerHeight}` }
   r.checks = checks
   r.ok = checks.every((c) => c.ok)
   // the earlier report's fields, for tools that read them

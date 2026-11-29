@@ -5,6 +5,8 @@
 //! - macOS: `~/Library/Application Support/deepwater-terminal/Deepwater`
 //! - Windows: `%APPDATA%\deepwater-terminal\Deepwater`
 //! - Linux: `~/.local/share/deepwater-terminal/Deepwater`
+//! - iOS: `<app container>/Library/Application Support/deepwater-terminal/Deepwater` (dirs reads $HOME, which iOS sets to
+//!   the app's container; the Qt iOS app's AppDataLocation too, so installing over it keeps the data)
 //!
 //! `DW_PROFILE=<dir>` moves user data under `<dir>/data` (tests: never touch the user's files).
 //! `DW_CACHE_DIR=<dir>` overrides the HTTP cache folder (tests may share one cache to spare the sources).

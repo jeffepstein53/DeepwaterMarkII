@@ -17,6 +17,9 @@ import { runSelfTest } from './selftest'
 import { runAudits } from './audit'
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
+// iOS / iPadOS (an iPad's webview says Mac, but has a touch screen) and Android: the Qt app's Q_OS_IOS branches
+const isIOS = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)
+const isTouch = isIOS || /Android/.test(navigator.userAgent)
 let launchHandled = false
 
 export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: number; onNavigate: (m: number, s: number) => void }) {
@@ -57,6 +60,16 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
     else if (id === 'zoom-reset') zoomStep(0)
     else if (id === 'help') openHelp()
   }
+  // touch (a phone, a tablet, DW_TOUCH_SIM=1): a page's first text field could take the focus as it shows, and on iOS
+  // that opens the keyboard over the page; nothing is focused until the user taps a field (the Qt app's MainWindow::open)
+  useEffect(() => {
+    if (!isTouch && hook('DW_TOUCH_SIM') !== '1') return
+    const h = setTimeout(() => {
+      const f = document.activeElement as HTMLElement | null
+      if (f && (f.tagName === 'INPUT' || f.tagName === 'TEXTAREA' || f.isContentEditable)) f.blur()
+    }, 0)
+    return () => clearTimeout(h)
+  }, [main, sub])
   useEvent<{ id: string }>('app.menu', (p) => menu(p.id))
   useEvent<{ title: string; body: string; page: string; sound: boolean; warning: boolean }>('app.notify', (p) => notify(p.title, p.body, p.page, { sound: p.sound, warning: p.warning }))
   // a notification clicked: the window came forward (src-tauri), its page opens (the Qt app's Alerts::openRequested)
@@ -74,15 +87,16 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop) }
   }, [])
   // keyboard: Cmd/Ctrl+1..9 the main tabs, Cmd+[ / Cmd+] the sub-tabs, F1 / Cmd+? the documentation, Cmd+, the options,
-  // Cmd+= / Cmd+- / Cmd+0 the zoom (on macOS inside Tauri the menu's accelerators do the last ones)
+  // Cmd+= / Cmd+- / Cmd+0 the zoom (on macOS inside Tauri the menu's accelerators do the last ones). iOS (a keyboard on
+  // an iPad) has no zoom keys: Cmd+0 opens the 10th tab there, as in the Qt app.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const mod = isMac ? e.metaKey : e.ctrlKey
-      const menuDoes = inTauri && isMac
+      const menuDoes = inTauri && isMac && !isIOS   // the macOS menu bar (none on iOS)
       if (e.key === 'F1' && !menuDoes) { e.preventDefault(); openHelp(); return }
       if (!mod || e.altKey) return
-      if (/^[1-9]$/.test(e.key) && !e.shiftKey) {
-        const i = Number(e.key) - 1
+      if ((/^[1-9]$/.test(e.key) || (isIOS && e.key === '0')) && !e.shiftKey) {
+        const i = e.key === '0' ? 9 : Number(e.key) - 1
         if (i < TABS.length) { e.preventDefault(); onNavigate(i, 0) }
         return
       }
@@ -95,6 +109,7 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
       // Cmd+? (QKeySequence::HelpContents): the menu's Help item has F1 only
       if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); openHelp(); return }
       if (menuDoes) return
+      if (isIOS) { if (e.key === ',') { e.preventDefault(); shellHooks.openOptions() } return }
       if (e.key === ',') { e.preventDefault(); shellHooks.openOptions() }
       else if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomStep(1) }
       else if (e.key === '-') { e.preventDefault(); zoomStep(-1) }

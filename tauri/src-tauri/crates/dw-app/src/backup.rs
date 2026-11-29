@@ -55,8 +55,13 @@ pub fn status() -> Value {
     json!({ "running": s.running, "error": s.error, "last": last().map(|t| t.timestamp_millis()), "folder": folder().display().to_string() })
 }
 
-/// Once: a first look two minutes after it starts, then every hour.
+/// Once: a first look two minutes after it starts, then every hour. Not on iOS and Android (the Qt app's Backup::start
+/// under Q_OS_IOS), where Options shows no BACKUP section: a daily copy of the whole data folder, 14 days kept, would
+/// fill the phone's storage without the user ever seeing it.
 pub fn start() {
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        return;
+    }
     {
         let mut s = state().lock();
         if s.started {

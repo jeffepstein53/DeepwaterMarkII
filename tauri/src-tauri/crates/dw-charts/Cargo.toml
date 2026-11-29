@@ -31,3 +31,8 @@ base64 = "0.22"
 [dev-dependencies]
 # the fake network of the tests (dw_core::net::testing)
 dw-core = { path = "../dw-core", features = ["test-net"] }
+
+# iOS and Android: rquickjs-sys ships no prebuilt bindings for these targets; bindgen makes them (needs libclang: Xcode on
+# macOS, the NDK's on Android)
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+rquickjs-sys = { version = "0.14", features = ["bindgen"] }

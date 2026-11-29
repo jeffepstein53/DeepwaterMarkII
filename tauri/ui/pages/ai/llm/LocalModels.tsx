@@ -90,7 +90,7 @@ export default function LocalModels({ shown }: { shown: boolean }) {
       setOpenRepo((cur) => { if (cur === repo) setDetail(d); return cur })
       // hook: start downloading that file once its details arrive
       const want = hook('DW_AI_DOWNLOAD')
-      if (want && !hookUsed.current) {
+      if (want && !hookUsed.current) { // (iOS: the download is refused in Rust, as the Qt hook is off there)
         const f = d.files.find((x) => x.path === want)
         if (f) { hookUsed.current = true; ai.hubDownload(d.model.id, f, d.model.license).then(setHub) }
       }
@@ -139,6 +139,7 @@ export default function LocalModels({ shown }: { shown: boolean }) {
       </div>
       {d.model.gated ? <div className="ai-text12 ai-warn">{tr('Gated model: accept its terms on huggingface.co with your account, then save your token above.')}</div> : null}
       <div className="ai-note">{tr('Read the licence before use: some models forbid commercial use or require attribution.')}</div>
+      {hub?.noRunner ? <div className="ai-text12 ai-warn">{tr('Local models run on the Mac and on Windows: iOS does not let Deepwater start the program that runs them, so they are not downloaded on this device.')}</div> : null}
       {(() => {
         const files = d.files.filter((f) => f.gguf || gguf !== 0 || f.size >= 1_000_000) // GGUF view: skip README, config…
         if (!files.length) return <div className="ai-text12" style={{ color: 'var(--text-mute)' }}>{tr('No GGUF file in this repository: switch to ALL FORMATS to see every file.')}</div>
@@ -148,7 +149,7 @@ export default function LocalModels({ shown }: { shown: boolean }) {
             {f.quant ? <span className="q">{f.quant}</span> : null}
             <span className="s">{bytes(f.size)}</span>
             {isInstalled(d.model.id, f.path) ? <span className="ok">{tr('✓ INSTALLED')}</span>
-              : <button className="ai-btn primary" onClick={() => downloadFile(d.model.id, f, d.model.license)}>{tr('DOWNLOAD')}</button>}
+              : hub?.noRunner ? null : <button className="ai-btn primary" onClick={() => downloadFile(d.model.id, f, d.model.license)}>{tr('DOWNLOAD')}</button>}
           </div>
         ))
       })()}

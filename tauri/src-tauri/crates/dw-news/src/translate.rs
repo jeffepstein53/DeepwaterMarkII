@@ -163,6 +163,7 @@ impl Inner {
         }
     }
     /// The helper ended (or could not start).
+    #[cfg_attr(target_os = "ios", allow(dead_code))] // (iOS: the translator is part of the app, it does not end)
     fn ended(&mut self) {
         if self.usable() {
             self.state = Some(State::Failed);
@@ -199,6 +200,10 @@ fn macos_major() -> u32 {
 
 /// Before any request: what can run here (the Qt app found out on its first request; the answer is the same).
 fn initial_state() -> State {
+    // iOS: the translator is part of the app; it tells iOS 26 (or a missing pack) apart once started
+    if cfg!(target_os = "ios") {
+        return State::Starting;
+    }
     if !cfg!(target_os = "macos") || dw_translate_helper::path().is_none() {
         return State::NoHelper;
     }
@@ -283,6 +288,48 @@ fn start() {
         }
         i.started = true;
     }
+    #[cfg(target_os = "ios")]
+    start_in_app();
+    #[cfg(not(target_os = "ios"))]
+    start_helper();
+}
+
+/// One line from the translator: the status, or an answer; the next texts go out.
+fn on_line(line: &str) {
+    let (st, got) = inner().lock().consume(line);
+    if got {
+        schedule_save();
+    }
+    let next = inner().lock().pump();
+    send(next);
+    changed(st, got || st);
+}
+
+/// iOS: the translator runs inside the app (the Qt app's DWTranslateIOS.swift, linked by dw-translate-helper), with the
+/// helper's line protocol: its lines come from its own threads and are handled on the runtime.
+#[cfg(target_os = "ios")]
+fn start_in_app() {
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    inner().lock().tx = Some(tx);
+    tokio::spawn(async move {
+        while let Some(line) = rx.recv().await {
+            dw_translate_helper::ios::request(&line);
+        }
+    });
+    let (ltx, mut lrx) = mpsc::unbounded_channel::<String>();
+    dw_translate_helper::ios::start(move |l| {
+        let _ = ltx.send(l);
+    });
+    tokio::spawn(async move {
+        while let Some(line) = lrx.recv().await {
+            on_line(&line);
+        }
+    });
+}
+
+/// The dw-translate helper process (macOS).
+#[cfg(not(target_os = "ios"))]
+fn start_helper() {
     let Some(exe) = dw_translate_helper::path() else {
         inner().lock().state = Some(State::NoHelper);
         changed(true, false);
@@ -326,13 +373,7 @@ fn start() {
         if let Some(out) = stdout {
             let mut lines = tokio::io::BufReader::new(out).lines();
             while let Ok(Some(line)) = lines.next_line().await {
-                let (st, got) = inner().lock().consume(&line);
-                if got {
-                    schedule_save();
-                }
-                let next = inner().lock().pump();
-                send(next);
-                changed(st, got || st);
+                on_line(&line);
             }
         }
         let _ = child.kill().await;
@@ -341,6 +382,19 @@ fn start() {
     });
 }
 
+/// iOS (the Qt app's Translate::stateText under Q_OS_IOS).
+#[cfg(target_os = "ios")]
+fn state_text(s: State) -> String {
+    match s {
+        State::Ready => tr("news", "Translated on this device (Apple Translation)"),
+        State::Starting => tr("news", "Starting the on-device translator…"),
+        State::MissingPack => tr("news", "French language not downloaded: Settings › Apps › Translate › Downloaded Languages. Showing the original English."),
+        State::Unsupported => tr("news", "English → French translation needs iOS 26 or later on this device. Showing the original English."),
+        State::NoHelper | State::Failed => tr("news", "The on-device translator stopped. Showing the original English."),
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
 fn state_text(s: State) -> String {
     match s {
         State::Ready => tr("news", "Translated on this Mac (Apple Translation)"),

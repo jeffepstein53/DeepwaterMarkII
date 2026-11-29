@@ -136,6 +136,8 @@ export async function pickFile(title: string, filterName: string, exts: string[]
   if (inTauri) {
     const { open } = await import('@tauri-apps/plugin-dialog')
     const r = await open({ title, multiple: false, directory: false, defaultPath: start, filters: [{ name: filterName, extensions: exts }, { name: '*', extensions: ['*'] }] })
+    // iOS: the picker copies the file into the app's sandbox and answers its file:// URL; the services read paths
+    if (typeof r === 'string' && r.startsWith('file://')) { try { return decodeURIComponent(new URL(r).pathname) } catch { return null } }
     return typeof r === 'string' ? r : null
   }
   return window.prompt(title, start ?? '')
