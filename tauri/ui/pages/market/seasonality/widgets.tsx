@@ -5,6 +5,7 @@ import { useCanvas } from '../../../core/canvas'
 import { map, alpha, mix, isDark, isDefault, FONT } from '../../../core/theme'
 import { t } from '../../../core/i18n'
 import { Tip } from '../../../kit/Tip'
+import { qdash, undash, DASH, DOT } from '../kit/qp'
 import { SLOTS, monthAxis, monthFirstSlot, monthLastSlot, monthLong, slotLabel, periodPill, periodRange, isFull, type Period, type Stats } from '../../../api/seasonality'
 
 export const ts = (s: string, ...a: unknown[]) => t('seasonal', s, ...a)
@@ -283,12 +284,12 @@ export function TrendCard({ title, sub, status, smooth, raw, today, compare, com
       const x0 = X(band.a - 0.5), x1 = X(band.b + 0.5)
       const gr = g.createLinearGradient(0, pr.t, 0, pb); gr.addColorStop(0, alpha(map('#1b2d2c'), 200)); gr.addColorStop(1, alpha(map('#112524'), 150))
       g.fillStyle = gr; g.fillRect(x0, pr.t, x1 - x0, pr.h)
-      g.strokeStyle = c.selEdge; g.lineWidth = 1; g.setLineDash([1, 2]); g.beginPath(); g.moveTo(x0, pr.t); g.lineTo(x0, pb); g.moveTo(x1, pr.t); g.lineTo(x1, pb); g.stroke(); g.setLineDash([])
+      qdash(g, c.selEdge, 1, DOT); g.beginPath(); g.moveTo(x0, pr.t); g.lineTo(x0, pb); g.moveTo(x1, pr.t); g.lineTo(x1, pb); g.stroke(); undash(g)
     }
-    g.strokeStyle = c.zero; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(pr.l, Y(0)); g.lineTo(prr, Y(0)); g.stroke(); g.setLineDash([])
+    qdash(g, c.zero, 1, [3, 3]); g.beginPath(); g.moveTo(pr.l, Y(0)); g.lineTo(prr, Y(0)); g.stroke(); undash(g)
     if (today >= 0) {
       const x = X(today)
-      g.strokeStyle = c.today; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x, pr.t - 2); g.lineTo(x, pb); g.stroke(); g.setLineDash([])
+      qdash(g, c.today, 1, [2, 3]); g.beginPath(); g.moveTo(x, pr.t - 2); g.lineTo(x, pb); g.stroke(); undash(g)
       txt(g, ts('TODAY'), x, pr.t - 10, mono(8), c.todayText, 'center')
     }
     if (isFull(period) && !drag) {
@@ -312,7 +313,7 @@ export function TrendCard({ title, sub, status, smooth, raw, today, compare, com
     const overlay = (v: (number | null)[], color: string, dash: boolean) => {
       const p = new Path2D(); let st = false
       v.forEach((x, s) => { if (x == null) return; if (!st) { p.moveTo(X(s), Y(x)); st = true } else p.lineTo(X(s), Y(x)) })
-      g.strokeStyle = color; g.lineWidth = 1.3; g.setLineDash(dash ? [5.2, 2.6] : []); g.stroke(p); g.setLineDash([])
+      qdash(g, color, 1.3, dash ? DASH : [], 'round'); g.lineJoin = 'round'; g.stroke(p); undash(g)
     }
     let legendX = pr.l + 8
     const legend = (name: string, color: string) => {
@@ -523,13 +524,14 @@ function pie(g: CanvasRenderingContext2D, cx: number, cy: number, share: number,
     g.fillStyle = gr; g.fill()
   }
   if (cs > 0 && cs < 360) {
-    g.strokeStyle = 'rgba(0,0,0,0.86)'; g.lineWidth = 2.4; g.lineCap = 'butt'
+    g.strokeStyle = map('rgba(0,0,0,0.863)'); g.lineWidth = 2.4; g.lineCap = 'butt'   // theme::map(0, 0, 0, 220)
     for (const a of [90, 90 - cs]) { const q = E(a); g.beginPath(); g.moveTo(cx, cy); g.lineTo(q[0], q[1]); g.stroke() }
   }
   const label = (mid: number, pct: number, word: string, years: number) => {
     const ax = cx + rx * 0.55 * Math.cos((mid * Math.PI) / 180), ay = cy - ry * 0.42 * Math.sin((mid * Math.PI) / 180) + 2
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'
-    g.font = mono(28, 800); g.fillText(pct.toFixed(1) + '%', ax, ay - 4)
+    // Qt: AlignBottom in a rect ending at `ay` puts the text's descent (JetBrains Mono 0.3 em) on that edge
+    g.font = mono(28, 800); g.fillText(pct.toFixed(1) + '%', ax, ay - Math.round(28 * 0.3))
     txt(g, word, ax, ay + 6.5, ui(15, 700), '#ffffff', 'center', 1.2)
     const yrs = t('seasonal', '%n year(s)').split('%n').join(String(years))
     txt(g, yrs.includes('(s)') ? yrs.split('(s)').join(years === 1 ? '' : 's') : yrs, ax, ay + 24.5, ui(14, 600), 'rgba(255,255,255,0.84)', 'center')

@@ -7,7 +7,7 @@ import { useCanvas } from '../../../core/canvas'
 import { locale } from '../../../core/i18n'
 import { num } from '../../../core/format'
 import type { Bar, Pool } from '../../../api/analytics'
-import { M, mono, sans, adv, textIn, text, fill, brackets, niceTicks, alpha, AL, R, inR, type G } from '../kit/qp'
+import { M, mono, sans, adv, textIn, text, fill, brackets, niceTicks, alpha, AL, R, inR, qdash, undash, type G } from '../kit/qp'
 import { tt, readable } from '../kit/mkit'
 
 const kAxisW = 49, kTimeH = 32
@@ -146,14 +146,14 @@ export function LiqChart({ bars, pools, pdh, pdl, last, dec, resetKey, status, o
       const y = Math.round(yOf(p.level)) + 0.5
       if (y < pl.y || y > pl.y + pl.h) return
       const bsl = p.side === 'BuySide'
-      g.strokeStyle = alpha(bsl ? kDown() : kUp(), p.state === 'Untested' ? 165 : 120); g.lineWidth = 1; g.setLineDash([1, 2]); g.beginPath(); g.moveTo(pl.x, y); g.lineTo(pl.x + pl.w, y); g.stroke(); g.setLineDash([])
+      qdash(g, alpha(bsl ? kDown() : kUp(), p.state === 'Untested' ? 165 : 120), 1, [1, 2]); g.beginPath(); g.moveTo(pl.x, y); g.lineTo(pl.x + pl.w, y); g.stroke(); undash(g)
       tags.push({ y, label: `${bsl ? 'BSL' : 'SSL'} ×${p.members}`, value: num(p.level, dec), bg: bsl ? kDown() : kUp(), fg: bsl ? M('#ffffff') : M('#0b2a33'), dist: Number.isFinite(last ?? NaN) ? Math.abs(p.level - (last as number)) : 0 })
     })
     for (const [k, v] of [[0, pdh], [1, pdl]] as [number, number | null][]) {
       if (v == null || !Number.isFinite(v)) continue
       const y = Math.round(yOf(v)) + 0.5
       if (y < pl.y || y > pl.y + pl.h) continue
-      g.strokeStyle = M('rgba(250,204,21,0.843)'); g.lineWidth = 1.2; g.setLineDash([5, 3.4]); g.beginPath(); g.moveTo(pl.x, y); g.lineTo(pl.x + pl.w, y); g.stroke(); g.setLineDash([])
+      qdash(g, M('rgba(250,204,21,0.843)'), 1.2, [5, 3.4]); g.beginPath(); g.moveTo(pl.x, y); g.lineTo(pl.x + pl.w, y); g.stroke(); undash(g)
       tags.push({ y, label: k ? 'PDL' : 'PDH', value: num(v, dec), bg: kGold(), fg: M('#2a2000'), dist: -1 })
     }
     g.restore()
@@ -214,7 +214,7 @@ export function LiqChart({ bars, pools, pdh, pdl, last, dec, resetKey, status, o
   function crosshair(g: G, pl: ReturnType<typeof R>) {
     const i = Math.max(0, Math.min(bars.length - 1, Math.round(indexAt(s.mouse.x))))
     const x = Math.round(xOf(i)) + 0.5, y = Math.round(s.mouse.y) + 0.5
-    g.strokeStyle = M('#8b8881'); g.lineWidth = 1; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(x, pl.y); g.lineTo(x, pl.y + pl.h); g.moveTo(pl.x, y); g.lineTo(pl.x + pl.w, y); g.stroke(); g.setLineDash([])
+    qdash(g, M('#8b8881'), 1, [4, 4]); g.beginPath(); g.moveTo(x, pl.y); g.lineTo(x, pl.y + pl.h); g.moveTo(pl.x, y); g.lineTo(pl.x + pl.w, y); g.stroke(); undash(g)
     const f = mono(9, 700)
     const pr = R(pl.x + pl.w + 1, y - 7.5, kAxisW - 3, 15)
     fill(g, pr, M('#1a1d2c')); textIn(g, f, M('#f5f6ff'), pr, AL.C, num(priceAt(s.mouse.y), dec))

@@ -5,7 +5,7 @@ import { useAnimationFrame } from '../../../core/page'
 import { num, pct } from '../../../core/format'
 import type { Bar, Pool, SessionTable } from '../../../api/analytics'
 import { Painted } from '../kit/Painted'
-import { M, mono, sans, adv, text, textIn, fill, rrect, ellipse, alpha, AL, R, inR, ok, dash, type G } from '../kit/qp'
+import { M, mono, sans, adv, text, textIn, fill, rrect, ellipse, alpha, AL, R, inR, ok, dash, tc, type G } from '../kit/qp'
 import { tt, sem, ago } from '../kit/mkit'
 
 const kTabH = 33, kPitch = 36.3, kCard = 77, kSessPitch = 50.7
@@ -144,8 +144,8 @@ export function LiquidityPanel({ d, tab, onTab, last, dec, hoverHook }: { d: Pan
   function sessions(g: G, y0: number, W: number) {
     const hf = mono(8, 400, 2), hy = y0 + 18
     text(g, hf, M('#6a6760'), 14, hy, tt('WINDOW'))
-    textIn(g, hf, M('#6a6760'), R(W - 334, hy - 10, 200, 14), AL.R | AL.VC, tt('HIGH'))
-    textIn(g, hf, M('#6a6760'), R(W - 214, hy - 10, 200, 14), AL.R | AL.VC, tt('LOW'))
+    textIn(g, hf, M('#6a6760'), R(W - 334, hy - 10, 200, 14), AL.R | AL.VC, tc('technical', 'HIGH', 'session high column'))
+    textIn(g, hf, M('#6a6760'), R(W - 214, hy - 10, 200, 14), AL.R | AL.VC, tc('technical', 'LOW', 'session low column'))
     const nf = sans(12, 600), sf = sans(9), vf = mono(14)
     let y = y0 + 27
     for (const r of d.sessions?.rows ?? []) {

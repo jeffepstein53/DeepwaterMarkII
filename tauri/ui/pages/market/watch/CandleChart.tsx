@@ -10,7 +10,7 @@ import { useQuotes } from '../../../core/quotes'
 import { useInterval } from '../../../core/page'
 import { locale } from '../../../core/i18n'
 import { pct, num, priceDecimals } from '../../../core/format'
-import { M, sans, adv, text, textIn, fill, rrect, line, ellipse, poly, brackets, niceTicks, elide, alpha, lighter, AL, R, inR, type Rect, type G } from '../kit/qp'
+import { M, sans, adv, text, textIn, fill, rrect, line, ellipse, poly, brackets, niceTicks, elide, alpha, lighter, AL, R, inR, tc, type Rect, type G } from '../kit/qp'
 import { drawFlag, useImages } from '../kit/images'
 import { PopupMenu, Prompt, type MenuItem } from '../kit/Menu'
 import { find, wt, currencyName, drawIcon, iconWidth, col, display } from './common'
@@ -51,8 +51,10 @@ function rangeStart(r: string, now: number): number {
   return 0
 }
 const tv = (px: number, w = 400) => sans(px, w)
-const tfLabel = (tf: string) => (tf === '1D' || tf === '1W' || tf === '1M' ? wt(tf) : tf)
-const rangeLabel = (r: string) => (['1D', '5D', '1Y', '5Y', 'YTD', 'All'].includes(r) ? wt(r) : r)
+const TF_NOTE: Record<string, string> = { '1D': 'timeframe: one day', '1W': 'timeframe: one week', '1M': 'timeframe: one month' }
+const RANGE_NOTE: Record<string, string> = { '1D': 'range: one day', '5D': 'range: five days', '1Y': 'range: one year', '5Y': 'range: five years', YTD: 'range: year to date', All: 'range: whole history' }
+const tfLabel = (tf: string) => (TF_NOTE[tf] ? tc('watch', tf, TF_NOTE[tf]) : tf)
+const rangeLabel = (r: string) => (RANGE_NOTE[r] ? tc('watch', r, RANGE_NOTE[r]) : r)
 
 function bucketPhase(b: Bar[], sec: number) {
   if (!b.length || sec <= 0) return 0
