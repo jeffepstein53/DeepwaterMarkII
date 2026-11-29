@@ -3,8 +3,11 @@
 //! the app watches (MetaTrader: the terminals' Common/Files folder; cTrader: Documents/Deepwater). No password, no broker
 //! API: the file only lists closed trades. Each file feeds one journal account (created on first sight).
 //!
-//! The folder is looked at every 2 s (one directory listing; a file is read again only when its modification time
-//! changes), from launch, while a folder is set (settings key `account.bridge.folder`, the Qt app's).
+//! The folder is watched from launch while one is set (settings key `account.bridge.folder`, the Qt app's): a change in
+//! it (the system's file events: FSEvents, inotify, ReadDirectoryChangesW, kqueue) starts a scan 700 ms later, so a file
+//! the EA is still rewriting is read once complete; the delay is not restarted by later changes (another program
+//! writing there more often than every 700 ms would otherwise postpone the scan for ever). A file is read again only
+//! when its modification time changes. Where the system has no file events for that folder, it is listed every 2 s.
 use crate::importers::import_data;
 use crate::journal::{journal, Account};
 use chrono::{DateTime, Utc};
@@ -33,11 +36,14 @@ struct Bridge {
     last: Option<DateTime<Utc>>,
     seen: HashMap<PathBuf, SystemTime>,
     generation: u64,
+    /// the folder's watcher (None: polled) and whether a scan is already due (the 700 ms single shot)
+    watcher: Option<::notify::RecommendedWatcher>,
+    armed: bool,
 }
 
 fn state() -> &'static Mutex<Bridge> {
     static B: OnceLock<Mutex<Bridge>> = OnceLock::new();
-    B.get_or_init(|| Mutex::new(Bridge { folder: String::new(), st: St::Off, arg: String::new(), added: 0, last: None, seen: HashMap::new(), generation: 0 }))
+    B.get_or_init(|| Mutex::new(Bridge { folder: String::new(), st: St::Off, arg: String::new(), added: 0, last: None, seen: HashMap::new(), generation: 0, watcher: None, armed: false }))
 }
 
 #[derive(Serialize)]
@@ -77,6 +83,9 @@ pub fn start() {
 
 /// Empty: stop watching (saved under account.bridge.folder).
 pub fn set_folder(dir: &str) {
+    // the previous watcher ends outside the lock: its event thread may be waiting for it
+    let old = state().lock().watcher.take();
+    drop(old);
     let gen = {
         let mut b = state().lock();
         b.folder = dir.to_string();
@@ -102,18 +111,68 @@ pub fn set_folder(dir: &str) {
     };
     notify();
     if let Ok(rt) = tokio::runtime::Handle::try_current() {
+        let watcher = watch(&rt, dir, gen);
+        let polled = watcher.is_none();
+        {
+            let mut b = state().lock();
+            if b.generation == gen {
+                b.watcher = watcher;
+            }
+        }
         rt.spawn(async move {
             loop {
                 if state().lock().generation != gen {
                     return;
                 }
                 let _ = tokio::task::spawn_blocking(scan).await;
+                if !polled {
+                    return; // the watcher's events start the next scans
+                }
                 tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
             }
         });
     } else {
         scan();
     }
+}
+
+/// The folder's watcher: any change in it starts a scan 700 ms later (None: no file events here, it is polled).
+fn watch(rt: &tokio::runtime::Handle, dir: &str, gen: u64) -> Option<::notify::RecommendedWatcher> {
+    use ::notify::Watcher;
+    let rt = rt.clone();
+    let mut w = ::notify::recommended_watcher(move |res: ::notify::Result<::notify::Event>| {
+        if res.is_ok() {
+            kick(&rt, gen);
+        }
+    })
+    .map_err(|e| log::warn!("[account] bridge folder not watched ({e}): listed every 2 s"))
+    .ok()?;
+    w.watch(Path::new(dir), ::notify::RecursiveMode::NonRecursive)
+        .map_err(|e| log::warn!("[account] bridge folder not watched ({e}): listed every 2 s"))
+        .ok()?;
+    Some(w)
+}
+
+/// A change in the folder: one scan 700 ms later (the Qt app's single-shot debounce, not restarted by later changes).
+fn kick(rt: &tokio::runtime::Handle, gen: u64) {
+    {
+        let mut b = state().lock();
+        if b.generation != gen || b.armed {
+            return;
+        }
+        b.armed = true;
+    }
+    rt.spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        {
+            let mut b = state().lock();
+            b.armed = false;
+            if b.generation != gen {
+                return;
+            }
+        }
+        let _ = tokio::task::spawn_blocking(scan).await;
+    });
 }
 
 fn scan() {
@@ -249,4 +308,38 @@ pub fn export_sources(dir: &Path) -> Vec<String> {
         }
     }
     written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // a file the EA writes into the watched folder is read about 700 ms later, from the folder's file events
+    #[tokio::test(flavor = "multi_thread")]
+    async fn watched_folder_reads_a_new_file() {
+        crate::test_profile();
+        let dir = std::env::temp_dir().join(format!("dw-bridge-watch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir_s = dir.to_string_lossy().to_string();
+        set_folder(&dir_s);
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(state().lock().watcher.is_some(), "the folder has a watcher");
+        assert_eq!(state().lock().st, St::Watching);
+        let txt = "# Deepwater bridge\n#platform=MT5;login=7654321;currency=eur;broker=Demo;deposits=5000;times=verified\nticket;symbol;side;lots;open_utc;open_price;close_utc;close_price;sl;tp;commission;swap;profit;comment\n\
+                   42;EURUSD;buy;0.10;1763280000;1.08;1763283600;1.09;0;0;-0.7;0;100;hello\n";
+        let tmp = dir.join("Deepwater_MT5_7654321.tmp");
+        std::fs::write(&tmp, txt).unwrap();
+        std::fs::rename(&tmp, dir.join("Deepwater_MT5_7654321.csv")).unwrap();
+        let t0 = std::time::Instant::now();
+        while state().lock().st != St::Synced && t0.elapsed() < std::time::Duration::from_secs(5) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let took = t0.elapsed();
+        assert_eq!(state().lock().st, St::Synced, "read after a change in the folder");
+        assert!(took >= std::time::Duration::from_millis(600), "the 700 ms delay: {took:?}");
+        assert!(journal().lock().accounts.iter().any(|a| a.bridge_file == "Deepwater_MT5_7654321.csv"));
+        set_folder("");
+        assert!(state().lock().watcher.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

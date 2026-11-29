@@ -832,9 +832,23 @@ pub struct Store {
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
+static STORE: OnceLock<Store> = OnceLock::new();
+
+/// Closing (the Qt app's Store at aboutToQuit): a backfill stops, the batch being written and the ones queued (a
+/// calendar actual that arrived just before quit) are written, then the writer is idle. No timeout, as the Qt app: a
+/// writer cut inside SQLite could lose the batch.
+pub fn shutdown() {
+    let Some(s) = STORE.get() else { return };
+    STOP.store(true, Ordering::SeqCst);
+    let (tx, rx) = mpsc::channel::<()>();
+    s.queue(move |_| {
+        let _ = tx.send(());
+    });
+    let _ = rx.recv();
+}
+
 pub fn store() -> &'static Store {
-    static S: OnceLock<Store> = OnceLock::new();
-    S.get_or_init(|| Store::open(dw_core::paths::data("macro-data").join("macro-data.sqlite"), true))
+    STORE.get_or_init(|| Store::open(dw_core::paths::data("macro-data").join("macro-data.sqlite"), true))
 }
 
 impl Store {

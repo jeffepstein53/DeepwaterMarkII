@@ -295,7 +295,9 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
   const formInputs = (def?.inputs ?? []).filter((i: any) => i.type !== 'time')
   return createPortal(
     <div className="td-modal">
-      <div className={`td-dialog${phone ? ' phone' : ''}`} style={{ width: w, minWidth: phone ? 0 : 680 }}>
+      {/* the Qt dialog's window title ('Add a pair' / '%1 settings'): the modal's accessible name */}
+      <div className={`td-dialog${phone ? ' phone' : ''}`} style={{ width: w, minWidth: phone ? 0 : 680 }} role="dialog" aria-modal="true"
+        aria-label={isNew ? tr('Add a pair') : tr('%1 settings', binanceSymbol(market))}>
         <div className="body" ref={body}>
           <span className="td-title">{isNew ? tr('ADD A PAIR') : tr('%1 · SETTINGS', binanceSymbol(market))}</span>
           <div className="note" style={{ color: 'var(--text-dim)' }}>{fx

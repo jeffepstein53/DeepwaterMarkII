@@ -217,13 +217,9 @@ pub fn parse_data_headline(input: &str) -> Option<DataHeadline> {
     Some(h)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    // The Qt app's selfTestDataHeadlines (DW_NEWS_SELFTEST): real headlines (investingLive, the wire archive, Nov 2026).
-    #[test]
-    fn real_headlines() {
-        let cases: &[(&str, Option<(&str, &str, &str, &str, &str)>)] = &[
+/// The Qt app's selfTestDataHeadlines cases (DW_NEWS_SELFTEST): real headlines (investingLive, the wire archive and its
+/// latest-news sitemap, Nov 2026), plus negative cases. (text, Some((currency, actual, forecast, previous, period)))
+pub const SELFTEST_CASES: &[(&str, Option<(&str, &str, &str, &str, &str)>)] = &[
             ("US October PPI +6.5% vs +6.6% expected", Some(("USD", "6.5%", "6.6%", "", ""))),
             ("Germany October wholesale price index +0.4% vs +1.9% m/m prior", Some(("EUR", "0.4%", "", "1.9%", "m/m"))),
             ("Crude oil inventories +4.657 million versus -1.109 million estimate", Some(("USD", "4.657M", "-1.109M", "", ""))),
@@ -241,11 +237,58 @@ mod tests {
             ("Fed's Collins: essential for Fed to reduce inflation to 2%", None),
             ("BoE's Pill says market expectations implying rates near 5% in 2027 are 'not outrageous' - FT", None),
         ];
+
+fn summary(r: &DataHeadline) -> String {
+    format!("{} a={} f={} p={} per={}", r.currency, r.actual.text, r.forecast.text, r.previous.text, r.period)
+}
+
+/// DW_NEWS_SELFTEST (the Qt app's selfTestDataHeadlines): the sample cases (PASS/FAIL on stderr), then every archived
+/// wire headline of this profile (`paths::data("wire")/*.jsonl`, k == 0) with what the parser reads, for review (no
+/// expectation), and the total. Returns the number of failed cases (the process's exit code).
+pub fn self_test() -> i32 {
+    let mut fails = 0;
+    for (text, want) in SELFTEST_CASES {
+        let got = parse_data_headline(text).map(|r| summary(&r)).unwrap_or_else(|| "none".into());
+        let want = want.map(|(c, a, f, p, per)| format!("{c} a={a} f={f} p={p} per={per}")).unwrap_or_else(|| "none".into());
+        let ok = got == want;
+        if !ok {
+            fails += 1;
+        }
+        eprintln!("[headline-test] {}  {}\n    got  {}\n    want {}", if ok { "PASS" } else { "FAIL" }, text, got, want);
+    }
+    let mut files: Vec<_> = std::fs::read_dir(dw_core::paths::data("wire"))
+        .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect())
+        .unwrap_or_default();
+    files.sort();
+    let (mut seen, mut parsed) = (0, 0);
+    for f in files {
+        let Ok(body) = std::fs::read_to_string(&f) else { continue };
+        for line in body.lines() {
+            let Ok(o) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+            if !o.is_object() || o["k"].as_i64().unwrap_or(0) != 0 {
+                continue;
+            }
+            seen += 1;
+            let x = o["x"].as_str().unwrap_or_default();
+            if let Some(r) = parse_data_headline(x) {
+                parsed += 1;
+                eprintln!("[headline-archive] {} → {} a={} f={} p={} per={} ind='{}'", x, r.currency, r.actual.text, r.forecast.text, r.previous.text, r.period, r.indicator);
+            }
+        }
+    }
+    eprintln!("[headline-archive] {seen} headlines, {parsed} parsed as data");
+    fails
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // The Qt app's selfTestDataHeadlines (DW_NEWS_SELFTEST): its sample cases.
+    #[test]
+    fn real_headlines() {
         let mut fails = vec![];
-        for (text, want) in cases {
-            let got = parse_data_headline(text).map(|r| {
-                format!("{} a={} f={} p={} per={}", r.currency, r.actual.text, r.forecast.text, r.previous.text, r.period)
-            });
+        for (text, want) in SELFTEST_CASES {
+            let got = parse_data_headline(text).map(|r| summary(&r));
             let want = want.map(|(c, a, f, p, per)| format!("{c} a={a} f={f} p={p} per={per}"));
             if got != want {
                 fails.push(format!("{text}\n  got  {got:?}\n  want {want:?}"));

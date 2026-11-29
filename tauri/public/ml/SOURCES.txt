@@ -1,10 +1,10 @@
-AI › ML trainer and its verified packages, copied unchanged from the Qt app's resources/ml (keep them identical):
+AI › ML trainer and its verified packages (the Qt app has the same files in resources/ml while it exists):
 
   train.py                  the trainer (Deepwater's own code, GPL-3.0-or-later like the app). dw-ml embeds it and writes
                             it to <data>/ml/train.py before each training (always the app's own version), then runs it
                             inside the trainer's sandbox.
   requirements-base.lock    pinned packages and their sha256 wheel hashes (scikit-learn, pandas, NumPy, SciPy, joblib,
   requirements-torch.lock   LightGBM, XGBoost; PyTorch apart), written by tools/ml_lock.py. pip installs them with
-                            --only-binary=:all: --require-hashes: no package code runs at install time, a replaced wheel
+                            --only-binary=:all: --require-hashes (tools/ml_lock.py writes both copies): no package code runs at install time, a replaced wheel
                             is refused. The packages themselves come from the Python Package Index under their own
                             licences (BSD, MIT, Apache-2.0).

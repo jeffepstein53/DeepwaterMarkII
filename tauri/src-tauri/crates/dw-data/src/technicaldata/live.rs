@@ -179,9 +179,15 @@ pub struct LiveBook {
     started: AtomicBool,
 }
 
+static LIVE: OnceLock<Arc<LiveBook>> = OnceLock::new();
+
+/// The live book when it exists (quit).
+pub fn live_opened() -> Option<&'static Arc<LiveBook>> {
+    LIVE.get()
+}
+
 pub fn live() -> &'static Arc<LiveBook> {
-    static L: OnceLock<Arc<LiveBook>> = OnceLock::new();
-    L.get_or_init(|| Arc::new(LiveBook { store: super::store::store(), book: Mutex::new(Book::default()), started: AtomicBool::new(false) }))
+    LIVE.get_or_init(|| Arc::new(LiveBook { store: super::store::store(), book: Mutex::new(Book::default()), started: AtomicBool::new(false) }))
 }
 
 impl LiveBook {

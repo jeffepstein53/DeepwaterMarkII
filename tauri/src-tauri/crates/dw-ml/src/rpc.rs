@@ -354,6 +354,13 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 }
 
 pub fn register(r: &mut Registry) {
+    // the ML page's test hooks (DW_ML_PICK): their "ml-pick: …" lines on stderr, as the Qt app's qInfo
+    r.method("ml.hookLog", |a: serde_json::Value| async move {
+        if std::env::var_os("DW_ML_PICK").is_some() {
+            eprintln!("{}", a["line"].as_str().unwrap_or_default().chars().take(4000).collect::<String>());
+        }
+        Ok(())
+    });
     r.method("ml.environment", |_: Empty| async { Ok(env::view()) });
     r.method("ml.refreshEnvironment", |_: Empty| async {
         env::refresh();

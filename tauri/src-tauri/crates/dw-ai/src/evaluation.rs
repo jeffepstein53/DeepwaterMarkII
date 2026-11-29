@@ -904,7 +904,7 @@ fn report_forward(env: usize, st: &mut Value) {
 }
 
 /// Test hooks (the Qt app's AgentsPage): DW_AI_EVAL="probe" | "run:from,to,h,n,r[,named|blind|both]" | "forward:h,step,n",
-/// started for environment 1 three seconds after launch.
+/// started for environment 1 three seconds after launch; with DW_AI_EVAL_QUIT the app quits once it has ended.
 pub fn apply_hooks() {
     let Ok(v) = std::env::var("DW_AI_EVAL") else { return };
     tokio::spawn(async move {
@@ -937,6 +937,23 @@ pub fn apply_hooks() {
         };
         if let Some(w) = why {
             log::warn!("evaluation not started: {w}");
+        } else if std::env::var_os("DW_AI_EVAL_QUIT").is_some() {
+            // DW_AI_EVAL_QUIT: the app quits 2 s after the evaluation's end (the Qt app's Evaluation::finished: the
+            // protocol or the probe ends, or a forward test's first step is made), quit hooks run, children killed
+            let mut seen = false;
+            loop {
+                let running = run_state().lock().running;
+                if running {
+                    seen = true;
+                } else if seen {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            log::info!("[ai] DW_AI_EVAL_QUIT: the evaluation ended, quitting");
+            dw_core::procs::quit();
+            std::process::exit(0);
         }
     });
 }

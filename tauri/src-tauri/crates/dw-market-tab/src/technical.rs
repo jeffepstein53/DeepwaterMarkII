@@ -299,6 +299,8 @@ struct Scan {
     pending: usize,
     requested: usize,
     generation: u64,
+    /// per item, the number of reads started (the Qt Scanner's m_computeSeq): only the latest one is applied
+    seq: Vec<u64>,
 }
 fn scan() -> &'static Mutex<Scan> {
     static S: OnceLock<Mutex<Scan>> = OnceLock::new();
@@ -310,9 +312,11 @@ fn scan() -> &'static Mutex<Scan> {
     })
 }
 
-fn compute_item(i: usize) -> Option<(usize, Item)> {
-    let (bars, vol, crypto, mut item) = {
-        let s = scan().lock();
+/// The read of item `i` from the bars loaded so far, with its sequence number: a read started later (with more volume
+/// proxies) supersedes it, whichever finishes first.
+fn compute_item(i: usize) -> Option<(usize, Item, u64)> {
+    let (bars, vol, crypto, mut item, seq) = {
+        let mut s = scan().lock();
         let item = s.items[i].clone();
         let bars = s.daily.get(item.ins.symbol)?.clone();
         let src = volume_sources(item.ins.symbol);
@@ -323,7 +327,12 @@ fn compute_item(i: usize) -> Option<(usize, Item)> {
         } else {
             vec![]
         };
-        (bars, vol, item.ins.category == Category::Crypto, item)
+        if s.seq.len() <= i {
+            let n = s.items.len().max(i + 1);
+            s.seq.resize(n, 0);
+        }
+        s.seq[i] += 1;
+        (bars, vol, item.ins.category == Category::Crypto, item, s.seq[i])
     };
     let today = chrono::Utc::now().timestamp().div_euclid(86400);
     let r = technical_read(&bars, &vol, crypto, today);
@@ -331,7 +340,7 @@ fn compute_item(i: usize) -> Option<(usize, Item)> {
     item.failed = !r.ok;
     item.error = r.error.clone();
     item.read = Some(r);
-    Some((i, item))
+    Some((i, item, seq))
 }
 
 fn emit_item(i: usize, item: &Item) {
@@ -396,10 +405,13 @@ pub fn start() {
                 vec![idx]
             };
             for i in recompute {
-                if let Ok(Some((i, item))) = tokio::task::spawn_blocking(move || compute_item(i)).await {
+                if let Ok(Some((i, item, seq))) = tokio::task::spawn_blocking(move || compute_item(i)).await {
                     let mut s = scan().lock();
                     if s.generation != gen {
                         return;
+                    }
+                    if s.seq.get(i) != Some(&seq) {
+                        continue; // a newer read (with more proxies) was started: it alone is applied
                     }
                     s.items[i] = item.clone();
                     drop(s);

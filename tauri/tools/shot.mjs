@@ -2,7 +2,14 @@
 // in an isolated test profile (never the user's preferences or data). The Qt app's tools/shot.sh, for the new app.
 //
 //   node tools/shot.mjs <page id> <out.png> [delay ms=8000] [size=1600x1042] [--lang fr] [--theme glacier] [--hook K=V]…
-//                       [--hover x,y] [--click x,y] [--scale 2]
+//                       [--hover x,y] [--click x,y[;x,y…]]… [--grab-modal <dialog.png>] [--scale 2]
+//
+// --click: window coordinates; several clicks (one flag with "x,y;x,y", or the flag repeated) are made 0.4 s apart, as
+// the Qt app's DW_CLICK (open a menu, then pick an entry). --grab-modal: the open dialog alone saved to that file once
+// the clicks are made (the Qt app's DW_GRAB_MODAL).
+// Pages' scripted steps: a "[dw-shot] <file>" console line saves the page to that file at that moment (the Qt app's
+// "shot:<file>" step, e.g. DW_TECHNICALDATA_STEPS), "[dw-quit]" ends the wait (its "quit" step): the final screenshot is
+// then taken at once, so a long delay can serve as a time-out.
 //
 // Ports: DW_UI_PORT (Vite, default 1420) and DW_BRIDGE_PORT (dev bridge, default 1421); set both to run several
 // worktrees at once. Starts the bridge (debug build of crates/dw-dev, built if missing) and Vite when they are not
@@ -63,16 +70,32 @@ const browser = await webkit.launch()
 const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: Number(opt('--scale') || 2) })
 const pg = await ctx.newPage()
 const logs = []
-pg.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`) })
+let quit = null
+const quitted = new Promise((r) => { quit = r })
+const shots = []
+pg.on('console', (m) => {
+  const text = m.text()
+  if (text.startsWith('[dw-shot] ')) { const f = resolve(text.slice(10).trim()); mkdirSync(dirname(f), { recursive: true }); shots.push(pg.screenshot({ path: f }).then(() => console.log(`${f} (step shot)`)).catch((e) => logs.push(`[shot] ${f}: ${e.message}`))) }
+  else if (text === '[dw-quit]') quit()
+  else if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${text}`)
+})
 pg.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`))
 const q = new URLSearchParams({ page, bridge: String(BR) })
 if (opt('--lang')) q.set('lang', opt('--lang'))
 if (opt('--theme')) q.set('theme', opt('--theme'))
 for (const h of all('--hook')) { const [k, ...v] = h.split('='); q.set(k, v.join('=')) }
 await pg.goto(`http://127.0.0.1:${UI}/?${q}`)
-await pg.waitForTimeout(Number(delayS))
+await Promise.race([pg.waitForTimeout(Number(delayS)), quitted])
+await Promise.all(shots)
 const xy = (s) => s.split(',').map(Number)
-if (opt('--click')) { const [x, y] = xy(opt('--click')); await pg.mouse.click(x, y); await pg.waitForTimeout(800) }
+const clicks = all('--click').flatMap((c) => c.split(';')).filter((c) => c.includes(','))
+for (let i = 0; i < clicks.length; i++) { const [x, y] = xy(clicks[i]); await pg.mouse.click(x, y); await pg.waitForTimeout(i + 1 < clicks.length ? 400 : 800) }
+if (opt('--grab-modal')) {
+  const dlg = pg.locator('[role=dialog], .dw-modal, .td-dialog, .ml-modal').last()
+  const f = resolve(opt('--grab-modal'))
+  mkdirSync(dirname(f), { recursive: true })
+  if (await dlg.count()) { await dlg.screenshot({ path: f }); console.log(`${f} (dialog)`) } else console.log('[shot] --grab-modal: no dialog open')
+}
 if (opt('--hover')) { const [x, y] = xy(opt('--hover')); await pg.mouse.move(x, y); await pg.waitForTimeout(900) }
 mkdirSync(dirname(resolve(out)), { recursive: true })
 await pg.screenshot({ path: out })

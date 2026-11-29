@@ -35,7 +35,8 @@ export function CheckPanel({ phone }: { phone: boolean }) {
   const f = figuresR.data
   let summary: string
   const figures: Line[] = []
-  if (!f || !f.available) summary = f ? 'Key figures check: not available in this build' : ''
+  // the Qt panel always shows a translated summary: no key-figures check yet reads as its first figures not read
+  if (!f || !f.available) summary = f ? t('checks', 'The first figures are being read…') : ''
   else {
     const s = f.summary ?? {}
     if (!s.figures) summary = t('checks', 'The first figures are being read…')

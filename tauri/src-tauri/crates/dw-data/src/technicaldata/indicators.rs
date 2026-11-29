@@ -372,6 +372,16 @@ impl Indicators {
         self.queue.lock().clear();
     }
 
+    /// [`Self::shutdown`], then waits (at most `max`) for the piece being computed to be written (the Qt app's
+    /// shutdown(20000) at quit).
+    pub fn shutdown_wait(&self, max: std::time::Duration) {
+        self.shutdown();
+        let until = std::time::Instant::now() + max;
+        while self.running.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
     fn next(self: &Arc<Self>) {
         if self.running.load(Ordering::SeqCst) || self.stopping.load(Ordering::SeqCst) {
             return;

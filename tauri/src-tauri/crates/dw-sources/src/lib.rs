@@ -50,6 +50,14 @@ struct Login {
 }
 
 pub fn register(r: &mut Registry) {
+    // DW_DATAMAP_DUMP=<file> (Sources graph test hook, test profiles): the graph's links as text, the Qt app's format
+    r.method("sources.graphDump", |a: Value| async move {
+        anyhow::ensure!(dw_core::settings::is_test_profile() || std::env::var_os("DW_DATAMAP_DUMP").is_some(), "DW_DATAMAP_DUMP only");
+        let file = a["file"].as_str().unwrap_or_default();
+        anyhow::ensure!(!file.is_empty(), "no file");
+        std::fs::write(file, a["text"].as_str().unwrap_or_default())?;
+        Ok(())
+    });
     // every source with `effectiveStatus`, and Myfxbook's account
     r.method("sources.page", |_: Value| async {
         let rows = dw_core::rpc::call("sources.list", Value::Null).await.map_err(anyhow::Error::msg)?;

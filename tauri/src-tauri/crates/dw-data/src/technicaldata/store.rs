@@ -771,10 +771,16 @@ impl<R> Future for Pending<R> {
     }
 }
 
+static STORE: OnceLock<&'static Store> = OnceLock::new();
+
+/// The app's store when it has been opened (quit: nothing to wait for otherwise).
+pub fn opened() -> Option<&'static Store> {
+    STORE.get().copied()
+}
+
 /// <data>/technical-data/technical-data.sqlite
 pub fn store() -> &'static Store {
-    static S: OnceLock<&'static Store> = OnceLock::new();
-    S.get_or_init(|| {
+    STORE.get_or_init(|| {
         let path = dw_core::paths::data("technical-data").join("technical-data.sqlite");
         // its earlier names, 2026-11-18: Facts › Markets (facts/market.sqlite), then Charts Data (charts-data/charts-data.sqlite)
         dw_core::paths::move_database(&dw_core::paths::data("").join("charts-data").join("charts-data.sqlite"), &path);
