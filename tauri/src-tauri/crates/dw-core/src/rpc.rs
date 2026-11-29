@@ -28,6 +28,7 @@ pub struct Registry {
     sources: Vec<Source>,
     tools: Vec<ToolDef>,
     starts: Vec<Box<dyn FnOnce() + Send>>,
+    quits: Vec<Box<dyn FnOnce() + Send>>,
 }
 
 impl Registry {
@@ -85,6 +86,12 @@ impl Registry {
         self.starts.push(Box::new(f));
     }
 
+    /// Runs when the app quits, before the tracked child processes are killed (see [`crate::procs`]). Synchronous
+    /// and quick: mark state, write a file.
+    pub fn on_quit(&mut self, f: impl FnOnce() + Send + 'static) {
+        self.quits.push(Box::new(f));
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.methods.contains_key(name)
     }
@@ -97,7 +104,8 @@ static INSTALLED: OnceLock<Installed> = OnceLock::new();
 
 /// Installs the registry (once, at startup, inside the runtime) and runs the start hooks.
 pub fn install(r: Registry) {
-    let Registry { methods, sources, tools, starts } = r;
+    let Registry { methods, sources, tools, starts, quits } = r;
+    crate::procs::add_hooks(quits);
     crate::sources::install(sources);
     crate::tools::install(tools);
     if INSTALLED.set(Installed { methods }).is_err() {

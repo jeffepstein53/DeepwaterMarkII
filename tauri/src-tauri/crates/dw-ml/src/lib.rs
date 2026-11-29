@@ -27,6 +27,7 @@ use dw_core::Registry;
 pub fn register(r: &mut Registry) {
     rpc::register(r);
     tools::register(r);
+    r.on_quit(runs::on_quit);
     r.on_start(|| {
         tokio::spawn(async {
             // runs made before the trial registry, once each; then older runs' references, once the app has settled

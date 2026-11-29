@@ -544,7 +544,9 @@ impl Engine {
         let ch = self.set_state(&mut s, State::Starting, "");
         drop(s);
         if ch { self.emit("engine"); }
-        tokio::spawn(run_runner(self.clone(), id, child, rx, retire_rx));
+        let g = dw_core::procs::track(child.id());
+        let me = self.clone();
+        tokio::spawn(async move { let _g = g; run_runner(me, id, child, rx, retire_rx).await });
     }
 
     /// Ends the process (EJECT, model change). A stopped process exits on its own (the runner when its input closes,
@@ -1121,7 +1123,9 @@ impl Engine {
         drop(s);
         self.emit("messages");
         self.emit("engine");
-        tokio::spawn(run_claude_process(self.clone(), id, child, question, rrx));
+        let g = dw_core::procs::track(child.id());
+        let me = self.clone();
+        tokio::spawn(async move { let _g = g; run_claude_process(me, id, child, question, rrx).await });
     }
 
     fn current_assistant<'a>(&self, s: &'a mut St) -> (&'a mut Msg, bool) {

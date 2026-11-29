@@ -184,6 +184,21 @@ pub fn run_file(r: &Run, name: &str) -> String {
     }
 }
 
+/// Quit hook: the training running now is marked interrupted (its process is killed by dw_core::procs).
+pub fn on_quit() {
+    with(|g| {
+        if g.kill.is_none() {
+            return;
+        }
+        let cur = g.current.clone();
+        if let Some(run) = g.runs.iter_mut().find(|x| x.id == cur) {
+            run.state = RunState::Stopped;
+            run.error = interrupted();
+            save_meta(run);
+        }
+    });
+}
+
 fn interrupted() -> String {
     tr("ai", "Interrupted: Deepwater was closed during the training.")
 }
@@ -524,7 +539,9 @@ pub fn start(job_in: &Value, dataset_path: &str, dataset_title: &str, name: &str
     // an AI's training: a wall-clock limit (a looping model would otherwise keep the one trainer for itself)
     if !by.is_empty() {
         let (id2, kill2) = (id.clone(), kill.clone());
-        tokio::spawn(async move {
+        let proc_guard = dw_core::procs::track(child.id());
+    tokio::spawn(async move {
+        let _proc_guard = proc_guard;
             tokio::time::sleep(std::time::Duration::from_millis(AI_RUN_LIMIT_MS)).await;
             let still = with(|g| {
                 if g.kill.is_none() || g.current != id2 {

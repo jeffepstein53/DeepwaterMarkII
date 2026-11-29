@@ -163,6 +163,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![rpc])
-        .run(tauri::generate_context!())
-        .expect("error while running Deepwater");
+        .build(tauri::generate_context!())
+        .expect("error while building Deepwater")
+        .run(|_, e| {
+            // children (trainer, pip, model runners) never outlive the app; hooks mark what they interrupt
+            if let tauri::RunEvent::Exit = e {
+                dw_core::procs::quit();
+            }
+        });
 }

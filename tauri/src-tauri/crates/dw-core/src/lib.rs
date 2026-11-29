@@ -12,6 +12,7 @@ pub mod events;
 pub mod i18n;
 pub mod net;
 pub mod paths;
+pub mod procs;
 pub mod rpc;
 pub mod settings;
 pub mod sources;

@@ -366,6 +366,7 @@ async fn run_one(exe: &str, args: &[String]) -> bool {
     let mut cmd = tokio::process::Command::new(exe);
     cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null()).kill_on_drop(true);
     let Ok(mut child) = cmd.spawn() else { return false };
+    let _proc_guard = dw_core::procs::track(child.id());
     let mut readers = vec![];
     if let Some(o) = child.stdout.take() {
         readers.push(tokio::spawn(read_lines(BufReader::new(o))));
