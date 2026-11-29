@@ -42,6 +42,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# builds the deepwater-llm sidecar (bundle.externalBin) before tauri-build checks it
+dw-llm-helper = { path = "crates/dw-llm-helper" }
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -51,6 +53,8 @@ tauri-plugin-notification = "2"
 tauri-plugin-fs = "2"
 dw-core.workspace = true
 dw-registry.workspace = true
+# `Deepwater --mcp-stdio` (crates/dw-ai/src/mcp_bridge.rs)
+dw-ai = { path = "crates/dw-ai" }
 serde_json.workspace = true
 tokio.workspace = true
 log.workspace = true
