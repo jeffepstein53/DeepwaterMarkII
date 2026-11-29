@@ -102,7 +102,7 @@
 .ch-head { display: flex; align-items: center; gap: 12px; flex: none; }
 .ch-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ch-titles .t { font: 700 11px var(--mono); letter-spacing: 2.4px; color: var(--accent-text); }
-.ch-titles .m { font: 700 12px var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-titles .m { font: 700 12px var(--mono); color: var(--text); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .ch-titles .i { font: 10px var(--mono); color: var(--text-dim); white-space: pre; overflow: hidden; text-overflow: ellipsis; min-height: 13px; }
 .ch-skills { display: flex; gap: 14px; }
 .ch-skills .ag-skill { font-size: 11px; }
@@ -126,18 +126,18 @@
 .ch-view pre { background: var(--panel-alt); padding: 8px 10px; border-radius: 3px; overflow-x: auto; font: 11.5px var(--mono); white-space: pre; }
 .ch-view code { font: 11.5px var(--mono); }
 .ch-view ul, .ch-view ol { margin: 0 0 8px; padding-left: 22px; }
-.ch-who { margin: 18px 0 2px; }
-.ch-who.first { margin-top: 4px; }
-.ch-who b { font: 700 11px var(--mono); }
-.ch-who span { font: 10px var(--mono); color: var(--text-mute); margin-left: 8px; white-space: pre; }
-.ch-think-h { color: var(--text-mute); font-size: 11px; margin: 4px 0 2px; font-weight: 700; }
-.ch-think { color: var(--text-mute); font-style: italic; margin: 0 0 8px; white-space: pre-wrap; }
-.ch-think a { color: var(--accent-text); font-style: normal; text-decoration: none; cursor: pointer; margin-left: 8px; }
-.ch-tool { margin: 3px 0; font: 10px var(--mono); }
-.ch-tool b { font-weight: 700; }
-.ch-line { margin: 14px 0 6px; font: 700 10px var(--mono); color: var(--warn); }
-.ch-report { margin: 16px 0 4px; font: 700 11px var(--mono); color: var(--warn); }
-.ch-figs { font: 10px var(--mono); margin-top: 6px; }
+.ch-view .ch-who { margin: 18px 0 2px; }
+.ch-view .ch-who.first { margin-top: 4px; }
+.ch-view .ch-who b { font: 700 11px var(--mono); }
+.ch-view .ch-who span { font: 10px var(--mono); color: var(--text-mute); margin-left: 8px; }
+.ch-view .ch-think-h { color: var(--text-mute); font-size: 11px; margin: 4px 0 2px; font-weight: 700; }
+.ch-view .ch-think { color: var(--text-mute); font-style: italic; margin: 0 0 8px; white-space: pre-wrap; }
+.ch-view .ch-think a { color: var(--accent-text); font-style: normal; text-decoration: none; cursor: pointer; margin-left: 8px; }
+.ch-view .ch-tool { margin: 3px 0; font: 10px var(--mono); }
+.ch-view .ch-tool b { font-weight: 700; }
+.ch-view .ch-line { margin: 14px 0 6px; font: 700 10px var(--mono); color: var(--warn); }
+.ch-view .ch-report { margin: 16px 0 4px; font: 700 11px var(--mono); color: var(--warn); }
+.ch-view .ch-figs { font: 10px var(--mono); margin-top: 6px; }
 .ch-input { display: flex; gap: 10px; flex: none; }
 .ch-input textarea { flex: 1; height: 64px; resize: none; font: 13px var(--sans); background: var(--panel-alt); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; }
 .ch-input textarea:focus { border-color: var(--border-hi); }
