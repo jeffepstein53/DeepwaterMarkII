@@ -15,7 +15,7 @@ fn main() {
         return;
     }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let src_tauri = manifest.join("../..").canonicalize().unwrap();
+    let src_tauri = real(manifest.join("../.."));
     let src = manifest.join("swift/dw-translate.swift");
     let arch = if target.starts_with("aarch64") { "arm64" } else { "x86_64" };
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
@@ -51,4 +51,17 @@ fn copy(from: &Path, to: &Path) {
     let tmp = to.with_file_name(format!(".{}.{}.tmp", to.file_name().unwrap().to_string_lossy(), std::process::id()));
     std::fs::copy(from, &tmp).expect("copy dw-translate");
     std::fs::rename(&tmp, to).expect("place dw-translate");
+}
+
+/// canonicalize without Windows' verbatim prefix (\\?\D:\…): MSVC and CMake cannot open such paths
+fn real(p: std::path::PathBuf) -> std::path::PathBuf {
+    let c = p.canonicalize().unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    let s = c.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return std::path::PathBuf::from(format!(r"\\{rest}"));
+    }
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) => std::path::PathBuf::from(rest),
+        None => c,
+    }
 }

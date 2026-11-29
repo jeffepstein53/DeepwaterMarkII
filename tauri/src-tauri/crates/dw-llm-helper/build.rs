@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     // crates/dw-llm-helper → src-tauri → tauri → the repository
-    let root = manifest.join("../../../..").canonicalize().expect("repository root");
-    let src_tauri = manifest.join("../..").canonicalize().unwrap();
+    let root = real(manifest.join("../../../.."));
+    let src_tauri = real(manifest.join("../.."));
     for p in ["helpers/llm/main.cpp", "third_party/llama.cpp/CMakeLists.txt"] {
         println!("cargo:rerun-if-changed={}", root.join(p).display());
     }
@@ -51,4 +51,17 @@ fn copy(from: &Path, to: &Path) {
 
 fn which(prog: &str) -> bool {
     std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| d.join(prog).is_file())).unwrap_or(false)
+}
+
+/// canonicalize without Windows' verbatim prefix (\\?\D:\…): MSVC and CMake cannot open such paths
+fn real(p: std::path::PathBuf) -> std::path::PathBuf {
+    let c = p.canonicalize().unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    let s = c.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return std::path::PathBuf::from(format!(r"\\{rest}"));
+    }
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) => std::path::PathBuf::from(rest),
+        None => c,
+    }
 }
