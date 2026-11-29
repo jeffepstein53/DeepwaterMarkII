@@ -270,7 +270,7 @@ export function FootprintPanel({ market, spec, rev, phone, liveStarted, style, t
       }} />
   }
   return (
-    <Panel title={tr('Order flow')} style={style} right={right}
+    <Panel title={tr('Order flow')} className="td-fp" style={style} right={right}
       info={tr('What the pair records besides its bars, as technical-data.sqlite keeps it, one tab each. Footprint: buyers and sellers at every price level, minute by minute, from Binance\'s daily trade archives, on levels of one basis point (0.01 % of the price); pick a minute to see its levels (imbalances: ratio 3, as the Charts footprint). Book depth: the perpetual\'s order book out to ±0.2 … ±5 % of the price, every ~30 s. Open interest: the perpetual\'s open contracts and long/short ratios, every 5 minutes. Live book: the same bands from the order book kept in memory, every second, never on disk.')}>
       {phone ? <><div className="td-modescroll">{modeBar}</div><div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{venueBar}<span style={{ flex: 1 }} />{nav}</div></> : null}
       <div className="td-info" style={infoWarn ? { color: p.warn } : undefined}>{info}</div>

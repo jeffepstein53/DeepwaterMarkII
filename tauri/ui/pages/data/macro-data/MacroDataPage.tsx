@@ -142,7 +142,7 @@ function useChainCanvas(laneChains: Chain[], onSelect: (lane: number, block: num
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const st = useRef({ lanes: [] as Lane[], t0: 0, t1: 1, sel: [-1, -1] as [number, number], hover: [-1, -1] as [number, number], loadedOrder: [] as number[],
-    loading: new Set<number>(), drag: null as null | { x: number; t0: number; moved: boolean }, scroll: 0, w: 600, h: 400 }).current
+    loading: new Map<number, Promise<void>>(), drag: null as null | { x: number; t0: number; moved: boolean }, scroll: 0, w: 600, h: 400 }).current
   const [tick, setTick] = useState(0)
   const [tip, setTip] = useState<{ x: number; y: number; node: ReactNode } | null>(null)
   const rev = useThemeRevision()
@@ -169,10 +169,18 @@ function useChainCanvas(laneChains: Chain[], onSelect: (lane: number, block: num
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [laneChains])
 
-  async function ensure(i: number) {
+  // a lane's facts, read once: a caller arriving while they are on their way waits for the same read (the paint asks
+  // first, then a hook's or a double-click's selection found the lane still empty)
+  function ensure(i: number): Promise<void> {
     const l = st.lanes[i]
-    if (!l || l.loaded || st.loading.has(l.chain.id)) return
-    st.loading.add(l.chain.id)
+    if (!l || l.loaded) return Promise.resolve()
+    const going = st.loading.get(l.chain.id)
+    if (going) return going
+    const p = load(i, l)
+    st.loading.set(l.chain.id, p)
+    return p
+  }
+  async function load(i: number, l: Lane) {
     try {
       const r = await macroFacts({ chain: l.chain.id })
       const cur = st.lanes[i]

@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import '../data.css'
 import { hook, useEvent, useInterval, usePageActive } from '../../../core/page'
 import { get, set } from '../../../core/settings'
+import { lang } from '../../../core/i18n'
 import { pal } from '../../../core/theme'
 import { Panel, PillBar, Tip } from '../../../kit'
 import { TIMEFRAMES, binanceSymbol, tdBars, tdCancelPair, tdSetAllPaused, tdSetPaused, tdView, type Bars, type View } from '../../../api/technicaldata'
@@ -88,7 +89,8 @@ export default function TechnicalDataPage() {
     return () => ro.disconnect()
   }, [])
   const phone = width < 700
-  const oneCol = width < 1090
+  // one column below the two columns' own width (Qt: max(960, twoColWidth()), about 1,090 px, 1,160 in French)
+  const oneCol = width < (lang() === 'fr' ? 1160 : 1090)
   const scroll = oneCol || vh < 420
 
   const refresh = () => {

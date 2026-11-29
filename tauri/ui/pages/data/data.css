@@ -119,6 +119,9 @@
 .td-navbtn:disabled { color: var(--text-mute); cursor: default; }
 .td-day { font: 700 11px var(--mono); color: var(--text); white-space: nowrap; }
 .td-modescroll { overflow-x: auto; flex: none; scrollbar-width: none; }
+/* the order flow's title stays whole (Qt: the label keeps its width; the tabs and the day share what is left) */
+.td-fp .dw-panel-title { flex-shrink: 0; }
+.td-fp .dw-panel-right { min-width: 0; overflow: hidden; }
 
 /* pair dialog */
 .td-modal { position: fixed; inset: 0; z-index: 5000; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; }
