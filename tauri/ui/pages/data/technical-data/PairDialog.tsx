@@ -3,7 +3,7 @@
 // interest archives, and its indicators (any Charts indicator with its settings, accepted only once the check found it
 // can be stored), with the size it will take. What saving would delete is asked first; so is removing the pair.
 // Hooks: DW_TECHNICALDATA_PAIR_KIND=forex, DW_TECHNICALDATA_PAIR_SYMBOL, DW_TECHNICALDATA_PAIR_PICK, DW_TECHNICALDATA_PAIR_TFS,
-// DW_TECHNICALDATA_PAIR_START, DW_TECHNICALDATA_PAIR_ADD, DW_TECHNICALDATA_PAIR_SAVE.
+// DW_TECHNICALDATA_PAIR_START, DW_TECHNICALDATA_PAIR_ADD, DW_TECHNICALDATA_PAIR_SAVE, DW_TECHNICALDATA_PAIR_SCROLL.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../../../core/i18n'
@@ -86,6 +86,12 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
   const [ask, setAsk] = useState<null | { title: string; text: string; yes: string; then: () => void }>(null)
   const autoAdd = useRef(hook('DW_TECHNICALDATA_PAIR_ADD') != null)
   const autoSave = useRef(hook('DW_TECHNICALDATA_PAIR_SAVE') != null)
+  const body = useRef<HTMLDivElement>(null)
+  useEffect(() => { // test hook DW_TECHNICALDATA_PAIR_SCROLL: the bottom of the window
+    if (hook('DW_TECHNICALDATA_PAIR_SCROLL') == null) return
+    const t = setTimeout(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight }, 400)
+    return () => clearTimeout(t)
+  }, [])
 
   // load: the pair's spec or the defaults, the indicator list, the majors
   useEffect(() => {
@@ -290,7 +296,7 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
   return createPortal(
     <div className="td-modal">
       <div className={`td-dialog${phone ? ' phone' : ''}`} style={{ width: w, minWidth: phone ? 0 : 680 }}>
-        <div className="body">
+        <div className="body" ref={body}>
           <span className="td-title">{isNew ? tr('ADD A PAIR') : tr('%1 · SETTINGS', binanceSymbol(market))}</span>
           <div className="note" style={{ color: 'var(--text-dim)' }}>{fx
             ? tr('Forex from Dukascopy\'s historical data feed (no key): bid prices, each timeframe chosen from the first day chosen; the trading day runs from 17:00 to 17:00 New York. Dukascopy publishes a day once it is over: the newest bars are yesterday\'s. Indicators are Charts\' engine.')
