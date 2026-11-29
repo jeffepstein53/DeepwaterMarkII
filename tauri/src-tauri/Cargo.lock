@@ -987,6 +987,7 @@ dependencies = [
  "dw-core",
  "dw-llm-helper",
  "dw-registry",
+ "dw-translate-helper",
  "log",
  "serde_json",
  "tauri",
@@ -1471,6 +1472,7 @@ dependencies = [
  "chrono-tz",
  "dw-core",
  "dw-market",
+ "dw-translate-helper",
  "fancy-regex",
  "futures",
  "log",
@@ -1538,6 +1540,10 @@ dependencies = [
  "serde_json",
  "tokio",
 ]
+
+[[package]]
+name = "dw-translate-helper"
+version = "2.5.0"
 
 [[package]]
 name = "dyn-clone"

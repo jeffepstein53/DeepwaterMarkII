@@ -228,5 +228,5 @@ pub fn register(r: &mut Registry) {
     // ---------------------------------------------------------------------------------------- translation
     r.method("translate.state", |_: J| async { Ok(translate::state()) });
     r.method("translate.cached", |a: Texts| async move { Ok(translate::cached(&a.texts)) });
-    r.method("translate.texts", |a: Texts| async move { Ok(translate::translate(&a.texts, &a.lang)) });
+    r.method("translate.texts", |a: Texts| async move { Ok(translate::translate(&a.texts, if a.lang.is_empty() { "fr" } else { &a.lang }).await) });
 }

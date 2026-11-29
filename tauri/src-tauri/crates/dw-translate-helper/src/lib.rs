@@ -1,0 +1,28 @@
+//! dw-translate, the on-device EN→FR translator of the news pages (the Qt app's src/news/translate/dw-translate.swift,
+//! Apple Translation framework). `build.rs` builds it with swiftc on macOS and puts it
+//!   - next to the executables of this build (target/<profile>/dw-translate), where the app and the dev bridge find it
+//!     at run time, as the Qt app finds Deepwater.app/Contents/MacOS/dw-translate;
+//!   - in src-tauri/binaries/dw-translate-<target triple>, the Tauri sidecar (tauri.macos.conf.json bundle.externalBin),
+//!     which the bundler copies next to the app's executable (as `dw-translate`).
+//! Not built on other systems, nor with `DW_TRANSLATE_SKIP=1` (headlines then stay in English).
+use std::path::PathBuf;
+
+/// File name of the helper.
+pub const NAME: &str = "dw-translate";
+
+/// The helper next to the running executable (the app bundle's Contents/MacOS, or target/<profile> in development; a
+/// test binary in target/<profile>/deps looks one folder up). None on systems without it.
+pub fn path() -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let mut cands = vec![dir.join(NAME)];
+    if dir.file_name().map(|n| n == "deps").unwrap_or(false) {
+        if let Some(p) = dir.parent() {
+            cands.push(p.join(NAME));
+        }
+    }
+    cands.into_iter().find(|c| c.is_file()).and_then(|c| c.canonicalize().ok())
+}
