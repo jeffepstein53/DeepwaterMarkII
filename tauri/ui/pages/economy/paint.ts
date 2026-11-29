@@ -1,6 +1,7 @@
 // Canvas painters shared by Economy › Macro and Economy › Rates: the Qt app's pages/economy/EcoKit (sectionHeading, micro,
 // tooltip, button, pill, bracket) on top of the Global pages' text helpers (Qt's letter spacing, AlignVCenter baselines).
 import { alpha, map, mix, onAccent, pal } from '../../core/theme'
+import { locale } from '../../core/i18n'
 import { ascent, condensed, descent, display, elide, mono, sans, setFont, text, textIn, width, type Align, type Font } from '../global/look'
 import { eco } from './eco'
 
@@ -136,6 +137,31 @@ export function bracket(g: CanvasRenderingContext2D, r: Rect, c: string) {
   const x = r.x + 5, y = r.y + 5
   seg(g, x, y, x + 8, y, c, 1.2); seg(g, x, y, x, y + 8, c, 1.2)
 }
+/** i18n::locale().toString(date, pattern) for the patterns the economy pages use: yyyy yy MMMM MMM MM M dd d HH mm.
+ *  `d` is a "YYYY-MM-DD" day (read in UTC) or a Date (local time). */
+export function qtDate(d: string | Date, pattern: string): string {
+  const dt = typeof d === 'string' ? new Date(d.slice(0, 10) + 'T12:00:00Z') : d
+  const utc = typeof d === 'string'
+  const tz = utc ? { timeZone: 'UTC' } : {}
+  const loc = locale()
+  const Y = utc ? dt.getUTCFullYear() : dt.getFullYear(), Mo = (utc ? dt.getUTCMonth() : dt.getMonth()) + 1, D = utc ? dt.getUTCDate() : dt.getDate()
+  const two = (n: number) => String(n).padStart(2, '0')
+  return pattern.replace(/yyyy|yy|MMMM|MMM|MM|M|dd|d|HH|mm/g, (k) => {
+    switch (k) {
+      case 'yyyy': return String(Y)
+      case 'yy': return two(Y % 100)
+      case 'MMMM': return new Intl.DateTimeFormat(loc, { month: 'long', ...tz }).format(dt)
+      case 'MMM': return new Intl.DateTimeFormat(loc, { month: 'short', ...tz }).format(dt)
+      case 'MM': return two(Mo)
+      case 'M': return String(Mo)
+      case 'dd': return two(D)
+      case 'd': return String(D)
+      case 'HH': return two(dt.getHours())
+      default: return two(dt.getMinutes())
+    }
+  })
+}
+
 /** A picture by URL for canvases (flags), cached; onLoad repaints once it arrives. */
 const imgs = new Map<string, HTMLImageElement>()
 export function image(url: string, onLoad?: () => void): HTMLImageElement {
