@@ -133,7 +133,7 @@ export function StatCard({ kind, period, d, phone }: { kind: StatKind; period: s
       let lf = mono(10, 400, 2.2)
       for (const sp of [1.0, 0.3]) if (adv(lf, head) > W - 20) lf = mono(10, 400, sp)
       text(g, lf, M('#5a5348'), 11, 20, elide(lf, head, W - 20))
-      const dimc = M('#45413a')
+      const dimc = '#45413a'   // Qt: a raw QColor, not theme-mapped (stays readable on light themes)
       if (!d.has) { text(g, mono(20, 500), dimc, 11, 49, dash); return }
       if (kind === 0) {
         const up = d.up!, dn = d.down!, fl = d.flat!, tot = up + dn + fl, w = W - 22

@@ -3,6 +3,14 @@
 // the font's ascent + descent centred, as QFontMetrics), elision, word wrap, chart::niceTicks, chart::tooltip and
 // ui::drawBrackets. Colours designed for Deepwater go through map() at each paint.
 import { FONT, map, pal, parse, css, mix as tmix, alpha as talpha } from '../../../core/theme'
+import { t } from '../../../core/i18n'
+
+/** QCoreApplication::translate(context, text, disambiguation): the "text\u0004comment" key of i18n/fr.json, else the
+ *  plain text's translation. */
+export function tc(context: string, text: string, comment: string, ...args: unknown[]): string {
+  const key = text + '\u0004' + comment, r = t(context, key, ...args)
+  return r.includes('\u0004') ? t(context, text, ...args) : r
+}
 
 export interface F { css: string; ls: number; px: number }
 export const mono = (px: number, w = 400, ls = 0): F => ({ css: `${w} ${px}px ${FONT.mono}`, ls, px })
@@ -105,8 +113,20 @@ export function rrect(g: G, x: number, y: number, w: number, h: number, r: numbe
   else g.rect(x, y, w, h)
 }
 export function strokeRect(g: G, r: Rect, c: string, w = 1) { g.strokeStyle = c; g.lineWidth = w; g.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1) }
+/** A dashed QPen: Qt patterns are in pen widths (at least 1 px) and Qt's default cap is SquareCap, which lengthens every
+ *  dash by one pen width (a {1, 2} "dot" line draws 2-on 1-off). Canvas caps apply to each dash the same way. Callers reset
+ *  with `undash(g)`. */
+export function qdash(g: G, c: string, w: number, pattern: number[], cap: CanvasLineCap = 'square') {
+  const u = Math.max(1, w)
+  g.strokeStyle = c; g.lineWidth = w; g.lineCap = cap; g.setLineDash(pattern.map((d) => d * u))
+}
+export function undash(g: G) { g.setLineDash([]); g.lineCap = 'butt' }
+/** Qt::DashLine / Qt::DotLine patterns. */
+export const DASH = [4, 2], DOT = [1, 2]
 export function line(g: G, x0: number, y0: number, x1: number, y1: number, c: string, w = 1, dash: number[] = []) {
-  g.strokeStyle = c; g.lineWidth = w; g.setLineDash(dash.map((d) => d * w)); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.setLineDash([])
+  if (!dash.length) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); return }
+  const cap = g.lineCap
+  qdash(g, c, w, dash); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.setLineDash([]); g.lineCap = cap
 }
 export function ellipse(g: G, cx: number, cy: number, rx: number, ry: number, fillC?: string | CanvasGradient | null, stroke?: string, w = 1) {
   g.beginPath(); g.ellipse(cx, cy, Math.max(0, rx), Math.max(0, ry), 0, 0, Math.PI * 2)

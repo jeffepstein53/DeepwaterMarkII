@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const dir = join(here, '..', '..', 'translations')
 const out = {}
+const plain = {}   // context → sources that have a plain (not disambiguated) message
 const unescape = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
   .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
   .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&amp;/g, '&')
@@ -26,7 +27,14 @@ if (existsSync(dir)) {
         const num = [...t.matchAll(/<numerusform>([\s\S]*?)<\/numerusform>/g)]
         if (num.length) t = num[num.length - 1][1]
         t = unescape(t)
-        if (t) map[unescape(src[1])] = t
+        // a disambiguated message (Qt's <comment>, the third argument of translate()) gets its own key
+        // "source\u0004comment" (Qt's own separator); the plain key keeps the plain message's translation and takes
+        // a disambiguated one only when the context has no plain message of that source
+        const cm = /<comment>([\s\S]*?)<\/comment>/.exec(m[1])
+        if (!t) continue
+        const s = unescape(src[1])
+        if (cm) { map[s + '\u0004' + unescape(cm[1])] = t; if (!plain[name]?.[s]) map[s] = t }
+        else { map[s] = t; (plain[name] ??= {})[s] = true }
       }
     }
   }

@@ -12,7 +12,7 @@ import { useThemeRevision, isDark } from '../../../core/theme'
 import { locale } from '../../../core/i18n'
 import { pct, num } from '../../../core/format'
 import { useSize, compact as isCompact } from '../kit/Painted'
-import { M } from '../kit/qp'
+import { M, tc } from '../kit/qp'
 import { useCatalogue, find, marketLabel, categoryLabel, wt } from './common'
 import { ensure as ensureHistory, closeOnOrBefore, onHistory } from './history'
 import { HeroHeader, heroHeight, SearchBox, CategoryPills, pillRects, Segmented, segWidth, StatCard, MarketPanel, panelHeight, type Row, type StatData } from './list'
@@ -171,7 +171,7 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
   // ------------------------------------------------------------------ layout
   const phone = isCompact(VW)
   const pillLabels = [wt('ALL'), wt('FOREX'), wt('INDICES'), wt('COMMODITIES'), wt('STOCKS'), wt('CRYPTO'), wt('BONDS')]
-  const titles = [wt('FOREX'), wt('INDICES'), wt('COMMODITIES'), wt('STOCKS'), wt('CRYPTO'), wt('BONDS')]
+  const titles = [wt('FOREX'), wt('INDICES'), tc('watch', 'COMMODITIES', 'panel title'), wt('STOCKS'), wt('CRYPTO'), wt('BONDS')]
   const periodItems = PERIOD_COLS.map((p) => wt(p)), orderItems = [wt('DEFAULT'), wt('PERFORMANCE'), wt('A-Z')]
   const tall = phone
   const segPW = segWidth(wt('CHANGE OVER'), periodItems, tall), segOW = segWidth(wt('ORDER'), orderItems, tall)

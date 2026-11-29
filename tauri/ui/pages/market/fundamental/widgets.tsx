@@ -7,7 +7,7 @@ import { useAnimationFrame } from '../../../core/page'
 import type { FPoint, Inputs, Score, CurrencyMeta, Comparison, Reading, Release } from '../../../api/fundamental'
 import { Painted } from '../kit/Painted'
 import { drawFlag, useImages } from '../kit/images'
-import { M, adv, text, textIn, fill, rrect, ellipse, poly, brackets, niceTicks, elide, wrapLines, metrics, lighter, alpha, mix, fixed, AL, R, inR, ok, dash, type Rect, type G, type F } from '../kit/qp'
+import { M, adv, text, textIn, fill, rrect, ellipse, poly, brackets, niceTicks, elide, wrapLines, metrics, lighter, alpha, mix, fixed, AL, R, inR, ok, dash, qdash, undash, type Rect, type G, type F } from '../kit/qp'
 import { col, look, tw, mono, sans, prose, bankShortName } from './style'
 
 export function drawDiamond(g: G, cx: number, cy: number, r: number, c: string) { poly(g, [[cx, cy - r], [cx + r, cy], [cx, cy + r], [cx - r, cy]]); g.fillStyle = c; g.fill() }
@@ -184,7 +184,7 @@ export function HistoryChart({ kind, series, title, sub, target, targetLabel, st
         g.restore()
         if (kind === 'inflation') {
           const ty = Y(target)
-          g.strokeStyle = alpha(c.target, 170); g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(P.x, ty); g.lineTo(P.x + reveal * P.w, ty); g.stroke(); g.setLineDash([])
+          qdash(g, alpha(c.target, 170), 1, [3, 3]); g.beginPath(); g.moveTo(P.x, ty); g.lineTo(P.x + reveal * P.w, ty); g.stroke(); undash(g)
           textIn(g, prose(13), M('#d8d6d0'), R(P.x + 6, ty - 18, 200, 14), AL.L | AL.VC, tw('%1 target', targetLabel))
         }
         if (reveal >= 1 && hover && inR(R(P.x, P.y - 10, P.w, P.h + 20), hover.x, hover.y)) {
@@ -192,7 +192,7 @@ export function HistoryChart({ kind, series, title, sub, target, targetLabel, st
           vis.forEach((p, i) => { if (!ok(p.value)) return; const d = Math.abs(XS(secs[i]) - hover.x); if (d < bd) { bd = d; best = i } })
           if (best < 0) return
           const v = vis[best].value!, px = XS(secs[best]), py = Y(v)
-          g.strokeStyle = c.crosshair; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(px, P.y); g.lineTo(px, P.y + P.h); g.stroke(); g.setLineDash([])
+          qdash(g, c.crosshair, 1, [3, 3]); g.beginPath(); g.moveTo(px, P.y); g.lineTo(px, P.y + P.h); g.stroke(); undash(g)
           ellipse(g, px, py, 4, 4, M('#ffffff'), kind === 'inflation' ? c.inflLine : c.policyLine, 1.6)
           const date = monYear(vis[best].date), l1 = (kind === 'inflation' ? tw('Inflation') : tw('Policy rate')) + ' ', val = fixed(v, kind === 'policy' ? 2 : 1) + '%'
           let l2 = '', l2c = c.tipCyan

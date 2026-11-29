@@ -1,3 +1,4 @@
+import '../market.css'
 // Painted widgets of Market › Seasonality (port of the Qt app's SeasonWidgets + SeasonStyle): toolbar, dropdown menu,
 // seasonal trend chart (drag to select a period), win-rate pie, bar cards, risk metrics.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
@@ -5,6 +6,7 @@ import { useCanvas } from '../../../core/canvas'
 import { map, alpha, mix, isDark, isDefault, FONT } from '../../../core/theme'
 import { t } from '../../../core/i18n'
 import { Tip } from '../../../kit/Tip'
+import { qdash, undash, DASH, DOT } from '../kit/qp'
 import { SLOTS, monthAxis, monthFirstSlot, monthLastSlot, monthLong, slotLabel, periodPill, periodRange, isFull, type Period, type Stats } from '../../../api/seasonality'
 
 export const ts = (s: string, ...a: unknown[]) => t('seasonal', s, ...a)
@@ -167,7 +169,7 @@ export function ToolBar({ wrap, texts, open, seg, segClicked, actual, index, onC
   }
   return (
     <Tip text={tips[hover] ?? ''}>
-      <canvas ref={ref} className="pk-canvas" style={{ cursor: hover >= 0 ? 'pointer' : 'default' }}
+      <canvas ref={ref} className="mk-canvas" style={{ cursor: hover >= 0 ? 'pointer' : 'default' }}
         onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover(hit(e.clientX - r.left, e.clientY - r.top)) }}
         onMouseLeave={() => setHover(-1)}
         onMouseDown={(e) => { const r = e.currentTarget.getBoundingClientRect(), i = hit(e.clientX - r.left, e.clientY - r.top); if (i >= 0 && e.button === 0) { const q = rects[i]; onClick(i, [q[0] + r.left, q[1] + r.top, q[2], q[3]]) } }} />
@@ -187,6 +189,7 @@ export function Menu({ x, y, width, rows, selected, search, note, rowFont = mono
   const shown = rows.filter((r) => !q || [r.text, r.key, r.tag, r.hint].some((s) => s.toLowerCase().includes(q.toLowerCase())))
   const [hover, setHover] = useState(-1)
   const listRef = useRef<HTMLDivElement>(null)
+  const [top, setTop] = useState(0)   // list scroll (px), for Qt's thin scroll indicator
   useEffect(() => { setHover(q ? (shown.length ? 0 : -1) : shown.findIndex((r) => r.key === selKey)) }, [q])
   useLayoutEffect(() => {
     const i = shown.findIndex((r) => r.key === selKey)
@@ -206,23 +209,28 @@ export function Menu({ x, y, width, rows, selected, search, note, rowFont = mono
   return (
     <>
       <div style={{ position: 'fixed', inset: 0, zIndex: 40 }} onMouseDown={onClose} />
-      <div style={{ position: 'absolute', left: x, top: y, width, zIndex: 41, background: c.menuBg, border: `1px solid ${c.menuBorder}`, boxSizing: 'border-box', padding: '0 0 6px' }}>
+      <div style={{ position: 'absolute', left: x, top: y, width, zIndex: 41, background: c.menuBg, border: `1px solid ${c.menuBorder}`, boxSizing: 'border-box', padding: '0 0 4px' }}>
         {search ? (
-          <div style={{ position: 'relative', margin: '6px 6px 0' }}>
-            <svg width="14" height="14" style={{ position: 'absolute', left: 5, top: 5 }}><circle cx="6" cy="6" r="3.8" fill="none" stroke={c.sub} strokeWidth="1.2" /><path d="M8.8 8.8L12 12" stroke={c.sub} strokeWidth="1.2" /></svg>
+          <div style={{ position: 'relative', margin: '5px 5px 0' }}>
+            {/* QLineEdit leading action: the 14 px pixmap shown at the 16 px small-icon size */}
+            <svg width="16" height="16" viewBox="0 0 14 14" style={{ position: 'absolute', left: 6, top: 3.5 }}><circle cx="6" cy="6" r="3.8" fill="none" stroke={c.sub} strokeWidth="1.2" /><path d="M8.8 8.8L12 12" stroke={c.sub} strokeWidth="1.2" /></svg>
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={ts('Search assets...')}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setHover((h) => Math.max(0, Math.min(shown.length - 1, h + (e.key === 'ArrowDown' ? 1 : -1)))) }
                 if (e.key === 'Enter' && shown[hover]) onPick(shown[hover].key)
                 if (e.key === 'Escape') onClose()
               }}
-              style={{ width: '100%', height: 23, boxSizing: 'border-box', background: c.menuBg, border: `1px solid ${c.searchFocus}`, borderRadius: 2, padding: '2px 4px 2px 22px', color: c.title, font: ui(12) }} />
+              style={{ width: '100%', height: 23, boxSizing: 'border-box', background: c.menuBg, border: `1px solid ${c.searchFocus}`, borderRadius: 2, padding: '2px 4px 2px 32px', color: c.title, font: ui(12) }} />
           </div>
         ) : null}
-        <div ref={listRef} className="pk-scroll" style={{ margin: search ? '7px 4px 0' : '6px 4px 0', height: search ? 258 - 36 - 2 : rows.length * 25.5, overflowY: search ? 'auto' : 'hidden' }}>
+        <div ref={listRef} className="mk-scroll" onScroll={(e) => setTop(e.currentTarget.scrollTop)} style={{ margin: search ? '7px 3px 0' : '5px 3px 0', height: search ? 258 - 36 - 2 : rows.length * 25.5, overflowY: search ? 'auto' : 'hidden' }}>
           {rowsEl}
           {search && !shown.length ? <div style={{ font: ui(12), color: c.dim, padding: '2px 8px' }}>{ts('No match')}</div> : null}
         </div>
+        {search && shown.length > 8 ? (() => {   // thin scroll indicator (Qt: 2 px at width - 4, m_maxRows = 8)
+          const lh = 258 - 36 - 2, n = shown.length, rowsTop = top / 25.5
+          return <div style={{ position: 'absolute', right: 1, top: 35 + (lh * rowsTop) / n, width: 2, height: (lh * 8) / n, background: map('#3a3528'), pointerEvents: 'none' }} />
+        })() : null}
         {note ? <div style={{ font: ui(10), color: c.dim, padding: '8px 12px 0' }}>{note}</div> : null}
       </div>
     </>
@@ -283,12 +291,12 @@ export function TrendCard({ title, sub, status, smooth, raw, today, compare, com
       const x0 = X(band.a - 0.5), x1 = X(band.b + 0.5)
       const gr = g.createLinearGradient(0, pr.t, 0, pb); gr.addColorStop(0, alpha(map('#1b2d2c'), 200)); gr.addColorStop(1, alpha(map('#112524'), 150))
       g.fillStyle = gr; g.fillRect(x0, pr.t, x1 - x0, pr.h)
-      g.strokeStyle = c.selEdge; g.lineWidth = 1; g.setLineDash([1, 2]); g.beginPath(); g.moveTo(x0, pr.t); g.lineTo(x0, pb); g.moveTo(x1, pr.t); g.lineTo(x1, pb); g.stroke(); g.setLineDash([])
+      qdash(g, c.selEdge, 1, DOT); g.beginPath(); g.moveTo(x0, pr.t); g.lineTo(x0, pb); g.moveTo(x1, pr.t); g.lineTo(x1, pb); g.stroke(); undash(g)
     }
-    g.strokeStyle = c.zero; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(pr.l, Y(0)); g.lineTo(prr, Y(0)); g.stroke(); g.setLineDash([])
+    qdash(g, c.zero, 1, [3, 3]); g.beginPath(); g.moveTo(pr.l, Y(0)); g.lineTo(prr, Y(0)); g.stroke(); undash(g)
     if (today >= 0) {
       const x = X(today)
-      g.strokeStyle = c.today; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x, pr.t - 2); g.lineTo(x, pb); g.stroke(); g.setLineDash([])
+      qdash(g, c.today, 1, [2, 3]); g.beginPath(); g.moveTo(x, pr.t - 2); g.lineTo(x, pb); g.stroke(); undash(g)
       txt(g, ts('TODAY'), x, pr.t - 10, mono(8), c.todayText, 'center')
     }
     if (isFull(period) && !drag) {
@@ -312,7 +320,7 @@ export function TrendCard({ title, sub, status, smooth, raw, today, compare, com
     const overlay = (v: (number | null)[], color: string, dash: boolean) => {
       const p = new Path2D(); let st = false
       v.forEach((x, s) => { if (x == null) return; if (!st) { p.moveTo(X(s), Y(x)); st = true } else p.lineTo(X(s), Y(x)) })
-      g.strokeStyle = color; g.lineWidth = 1.3; g.setLineDash(dash ? [5.2, 2.6] : []); g.stroke(p); g.setLineDash([])
+      qdash(g, color, 1.3, dash ? DASH : [], 'round'); g.lineJoin = 'round'; g.stroke(p); undash(g)
     }
     let legendX = pr.l + 8
     const legend = (name: string, color: string) => {
@@ -383,7 +391,7 @@ export function TrendCard({ title, sub, status, smooth, raw, today, compare, com
     }
   }, [title, sub, status, smooth, raw, today, compare, actual, index, period, drag, H_?.x, H_?.y, compareName, actualName])
   return (
-    <canvas ref={ref} className="pk-canvas"
+    <canvas ref={ref} className="mk-canvas"
       onMouseMove={(e) => {
         const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top
         setHv({ x, y })
@@ -477,7 +485,7 @@ export function WinCard({ s, status }: { s: Stats | null; status: string }) {
     }
     g.restore()
   }, [s, status])
-  return <canvas ref={ref} className="pk-canvas" />
+  return <canvas ref={ref} className="mk-canvas" />
 }
 function pie(g: CanvasRenderingContext2D, cx: number, cy: number, share: number, pos: number, neg: number) {
   const k = col(), rx = 140, ry = 84, depth = 22
@@ -523,13 +531,14 @@ function pie(g: CanvasRenderingContext2D, cx: number, cy: number, share: number,
     g.fillStyle = gr; g.fill()
   }
   if (cs > 0 && cs < 360) {
-    g.strokeStyle = 'rgba(0,0,0,0.86)'; g.lineWidth = 2.4; g.lineCap = 'butt'
+    g.strokeStyle = map('rgba(0,0,0,0.863)'); g.lineWidth = 2.4; g.lineCap = 'butt'   // theme::map(0, 0, 0, 220)
     for (const a of [90, 90 - cs]) { const q = E(a); g.beginPath(); g.moveTo(cx, cy); g.lineTo(q[0], q[1]); g.stroke() }
   }
   const label = (mid: number, pct: number, word: string, years: number) => {
     const ax = cx + rx * 0.55 * Math.cos((mid * Math.PI) / 180), ay = cy - ry * 0.42 * Math.sin((mid * Math.PI) / 180) + 2
     g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'
-    g.font = mono(28, 800); g.fillText(pct.toFixed(1) + '%', ax, ay - 4)
+    // Qt: AlignBottom in a rect ending at `ay` puts the text's descent (JetBrains Mono 0.3 em) on that edge
+    g.font = mono(28, 800); g.fillText(pct.toFixed(1) + '%', ax, ay - Math.round(28 * 0.3))
     txt(g, word, ax, ay + 6.5, ui(15, 700), '#ffffff', 'center', 1.2)
     const yrs = t('seasonal', '%n year(s)').split('%n').join(String(years))
     txt(g, yrs.includes('(s)') ? yrs.split('(s)').join(years === 1 ? '' : 's') : yrs, ax, ay + 24.5, ui(14, 600), 'rgba(255,255,255,0.84)', 'center')
@@ -577,7 +586,7 @@ export function BarCard({ title, labels, values, dim = [], tips = [], pill, note
       txt(g, tip, x + w / 2, pr.t + 5, mono(10), c.title, 'center')
     }
   }, [title, labels, values, dim, tips, pill, note, status, gap, hover])
-  return <canvas ref={ref} className="pk-canvas" onMouseMove={(e) => {
+  return <canvas ref={ref} className="mk-canvas" onMouseMove={(e) => {
     const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, pw = r.width - 22
     setHover(values.length && y > 44 && x >= 11 && x < 11 + pw ? Math.floor((x - 11) / (pw / values.length)) : -1)
   }} onMouseLeave={() => setHover(-1)} />
@@ -616,7 +625,7 @@ export function RiskCard({ s, status }: { s: Stats | null; status: string }) {
     wrapLines(g, riskFootnote(per), ui(10), W - 22).forEach((l, k) => txt(g, l, 11, 270 + k * 12, ui(10), c.dim))
     void H
   }, [s, status])
-  return <canvas ref={ref} className="pk-canvas" />
+  return <canvas ref={ref} className="mk-canvas" />
 }
 
 export const styles: Record<string, CSSProperties> = {}

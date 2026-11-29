@@ -10,7 +10,8 @@ import { useSetting } from '../../../core/settings'
 import { instruments, type Instrument } from '../../../core/quotes'
 import { useThemeRevision } from '../../../core/theme'
 import { seasonality, PRESETS, isFull, monthAxis, weekdayAxis, periodPill, dateLabel, type Paths, type Period, type Stats } from '../../../api/seasonality'
-import { useWidth } from '../../positioning/kit/kit'
+import { useSize } from '../kit/Painted'
+import '../market.css'
 import { ToolBar, Menu, TrendCard, WinCard, BarCard, RiskCard, IT, col, ts, signedPct, toolPlace, riskHeight, type MenuRow } from './widgets'
 
 const MAJORS = ['EURUSD', 'GBPUSD', 'USDJPY', 'USDCHF', 'USDCAD', 'AUDUSD', 'NZDUSD', 'EURGBP', 'EURJPY']
@@ -87,7 +88,7 @@ export default function SeasonalityPage() {
   const weekdayNames = [1, 2, 3, 4, 5].map(weekdayAxis)
 
   // ------------------------------------------------------------------------ layout
-  const [rootRef, W, H] = useWidth<HTMLDivElement>()
+  const [rootRef, W, H] = useSize<HTMLDivElement>()
   const phone = (W > 0 && W < 760) || (H > 0 && H < 420)
   const texts = { asset: disp, years: ts('%1 years', nYears), compare: compareSym ? display(cmpIns, compareSym) : '', actual: ts('%1 actual', year) }
   const toolH = phone ? toolPlace(W, true, texts).height : 39
@@ -249,7 +250,7 @@ export default function SeasonalityPage() {
         <span style={{ font: '500 10px var(--condensed)', letterSpacing: 0.5, color: c.dim, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>{ts('DAILY HISTORY · MULTI-YEAR SEASONAL STATISTICS')}</span>
       </div>
       {!phone ? <div style={{ position: 'absolute', left: 0, right: 0, top: 31, height: 39 }}>{tool}</div> : null}
-      <div ref={scrollRef} className="pk-scroll" style={{ position: 'absolute', left: 0, right: 0, top, bottom: 0 }}>
+      <div ref={scrollRef} className="mk-scroll" style={{ position: 'absolute', left: 0, right: 0, top, bottom: 0 }}>
         <div style={{ position: 'relative', height: lay.height }}>
           {phone ? <div style={{ position: 'absolute', left: 0, right: 0, top: 0 }}>{tool}</div> : null}
           {section(lay.sumY, ts('SUMMARY'))}
