@@ -9,7 +9,20 @@ dw-core.workspace = true
 dw-market.workspace = true
 anyhow.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 tokio.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 log.workspace = true
+parking_lot.workspace = true
+futures.workspace = true
+url.workspace = true
+sha2.workspace = true
+hex.workspace = true
+regex = "1"
+rquickjs-sys = "0.14"
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+flate2 = "1"
+sha1 = "0.10"
