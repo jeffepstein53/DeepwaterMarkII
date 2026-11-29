@@ -47,7 +47,8 @@ fn copy(from: &Path, to: &Path) {
     if let Some(p) = to.parent() {
         let _ = std::fs::create_dir_all(p);
     }
-    let tmp = to.with_extension("tmp-copy");
+    // unique per build script run: the crate can build twice at once (build-dependency and normal dependency)
+    let tmp = to.with_file_name(format!(".{}.{}.tmp", to.file_name().unwrap().to_string_lossy(), std::process::id()));
     std::fs::copy(from, &tmp).expect("copy dw-translate");
     std::fs::rename(&tmp, to).expect("place dw-translate");
 }
