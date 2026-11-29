@@ -1,0 +1,7 @@
+[package]
+name = "dw-ios-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The iOS system sheets (print, preview) Deepwater uses, from swift/DWPlatformIOS.swift; empty on other systems"
+build = "build.rs"

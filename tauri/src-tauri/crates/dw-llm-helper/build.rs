@@ -16,6 +16,16 @@ fn main() {
         return;
     }
     let target = std::env::var("TARGET").unwrap();
+    // iOS and Android: an app cannot start another program there, so no runner (the Qt app's CMakeLists.txt
+    // `if(NOT IOS)` around llama.cpp). Also when this crate is the app's build-dependency (compiled for the Mac that
+    // builds) during a mobile build: the Tauri CLI names the real target in TAURI_ENV_PLATFORM / TAURI_ENV_TARGET_TRIPLE,
+    // and Xcode's build phase (tauri ios xcode-script) runs cargo with the iOS SDK in SDKROOT / PLATFORM_NAME.
+    for v in ["TAURI_ENV_PLATFORM", "TAURI_ENV_TARGET_TRIPLE", "SDKROOT", "PLATFORM_NAME"] {
+        println!("cargo:rerun-if-env-changed={v}");
+    }
+    if mobile(&target) || mobile_build() {
+        return;
+    }
     let exe = if target.contains("windows") { "deepwater-llm.exe" } else { "deepwater-llm" };
     let mut cfg = cmake::Config::new("cpp");
     cfg.define("DW_ROOT", root.to_string_lossy().replace('\\', "/")).profile("Release").build_target("deepwater-llm");
@@ -38,6 +48,20 @@ fn main() {
     // the Tauri sidecar (bundle.externalBin "binaries/deepwater-llm")
     let ext = if target.contains("windows") { ".exe" } else { "" };
     copy(&built, &src_tauri.join("binaries").join(format!("deepwater-llm-{target}{ext}")));
+}
+
+/// A build for iOS or Android, whatever this crate is compiled for.
+fn mobile_build() -> bool {
+    let env = |k: &str| std::env::var(k).unwrap_or_default();
+    matches!(env("TAURI_ENV_PLATFORM").as_str(), "ios" | "android")
+        || mobile(&env("TAURI_ENV_TARGET_TRIPLE"))
+        || env("SDKROOT").contains("/iPhone")
+        || env("PLATFORM_NAME").starts_with("iphone")
+}
+
+/// iOS (device or simulator) and Android targets.
+fn mobile(target: &str) -> bool {
+    target.contains("-apple-ios") || target.contains("android")
 }
 
 fn copy(from: &Path, to: &Path) {

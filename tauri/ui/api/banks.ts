@@ -46,6 +46,10 @@ export const research = {
   pdfData: (id: string) => call<string>('research.pdfData', { id }),
   /** Copies the PDF to a path (a folder: the PDF's own name inside it); returns the written path. */
   savePdf: (id: string, dest: string) => call<string>('research.savePdf', { id, dest }),
+  /** iOS: the system print sheet for the PDF (false elsewhere: the webview prints). */
+  print: (id: string) => call<boolean>('research.print', { id }),
+  /** iOS: the PDF in the system viewer (false elsewhere: the default viewer opens the file). */
+  preview: (id: string) => call<boolean>('research.preview', { id }),
 }
 /** "ARTICLE" / plural "ARTICLES" in the interface language. */
 export function typeLabel(type: string, plural = false): string {

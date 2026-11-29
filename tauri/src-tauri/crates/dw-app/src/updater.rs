@@ -86,7 +86,10 @@ fn api_base() -> String {
 }
 
 pub fn platform_suffix() -> &'static str {
-    if cfg!(target_os = "macos") {
+    // iOS (the Qt app's Updater::platformSuffix): the unsigned .ipa; the app cannot install it, the release page opens
+    if cfg!(target_os = "ios") {
+        "-ios.ipa"
+    } else if cfg!(target_os = "macos") {
         "-macos.dmg"
     } else if cfg!(windows) {
         "-win64-setup.exe"

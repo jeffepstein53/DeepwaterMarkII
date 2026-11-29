@@ -1,6 +1,7 @@
 node_modules/
 dist/
 src-tauri/target/
-src-tauri/gen/
+# generated at each build; the mobile projects (gen/apple, gen/android) are committed
+src-tauri/gen/schemas/
 *.log
 .shots/

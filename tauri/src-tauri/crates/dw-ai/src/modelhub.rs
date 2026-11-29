@@ -279,6 +279,9 @@ pub fn downloads() -> Vec<Download> {
 }
 
 pub fn download(repo: &str, file: &HubFile, license: &str) {
+    if NO_RUNNER {
+        return;
+    }
     let key = format!("{repo}/{}", file.path);
     {
         let mut h = hub().lock();
@@ -718,8 +721,12 @@ pub fn state() -> Value {
     let inst = installed();
     let used: u64 = inst.iter().map(|m| m.size).sum();
     json!({ "downloads": downloads(), "installed": inst, "used": used, "free": free_space(), "dir": models_dir().to_string_lossy(),
-            "token": has_token() })
+            "token": has_token(), "noRunner": NO_RUNNER })
 }
+
+/// iOS (the Qt app's AiModelsPage under Q_OS_IOS): the system does not let an app start the model runner, so nothing
+/// could load a model downloaded here: no download (the page says why).
+pub const NO_RUNNER: bool = cfg!(target_os = "ios");
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 /// A number that grows at each search (the interface keeps the latest answer only).

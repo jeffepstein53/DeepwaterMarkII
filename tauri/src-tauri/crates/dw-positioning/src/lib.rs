@@ -299,6 +299,16 @@ pub fn register(r: &mut Registry) {
         Ok(json!({ "file": file, "error": error }))
     });
     r.method("research.pdfData", |a: Id| async move { research::pdf_data(&a.id).await });
+    // iOS (the Qt app's banks::pdf::print under TARGET_OS_IPHONE, QDesktopServices::openUrl of the file): the system
+    // print sheet and viewer, where the webview's window.print() and opening a path do nothing. False elsewhere.
+    r.method("research.print", |a: Id| async move {
+        let (file, _) = research::fetch_pdf(&a.id).await;
+        Ok(!file.is_empty() && dw_ios_platform::print(std::path::Path::new(&file)))
+    });
+    r.method("research.preview", |a: Id| async move {
+        let (file, _) = research::fetch_pdf(&a.id).await;
+        Ok(!file.is_empty() && dw_ios_platform::preview(std::path::Path::new(&file)))
+    });
     r.method("research.savePdf", |a: SavePdf| async move { research::save_pdf(&a.id, &a.dest).await });
     r.method("research.typeLabel", |a: TypeLabel| async move { Ok(research::type_label(&a.r#type, a.plural)) });
 

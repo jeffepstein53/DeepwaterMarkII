@@ -31,5 +31,12 @@ export async function runSelfTest() {
   r.window = env.DW_SELFTEST_WINDOW ?? null
   r.childPid = env.DW_SELFTEST_CHILD ?? null
   r.methods = await check(async () => (await call<string[]>('rpc.methods')).length)
+  // the on-device EN→FR translator (macOS: the dw-translate helper; iOS: the Swift library inside the app): one headline
+  // (up to 20 s), then its state (MissingPack where the French pack is not downloaded)
+  r.translate = await check(async () => {
+    const out = await Promise.race([call<string[]>('translate.texts', { texts: ['The Fed holds rates'], lang: 'fr' }), new Promise((res) => setTimeout(() => res(null), 20_000))])
+    return { out, state: await call('translate.state') }
+  })
+  r.platform = { maxTouchPoints: navigator.maxTouchPoints, inner: `${innerWidth}x${innerHeight}` }
   await call('app.selftest.report', r)
 }

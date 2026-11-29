@@ -2,6 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "The main window: the rpc command, events, and the plugins pages use (links, file and folder dialogs, notifications, files the user picked, the interface zoom, opening a folder Deepwater wrote: backups, bridge sources).",
+  "platforms": ["macOS", "windows", "linux"],
   "windows": ["main"],
   "permissions": [
     "core:default",

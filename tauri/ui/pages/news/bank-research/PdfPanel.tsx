@@ -7,6 +7,7 @@ import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { inTauri, openPath, openWebLink } from '../../../core/ipc'
+import { hook } from '../../../core/page'
 import { isDefault, roles, map, useThemeRevision } from '../../../core/theme'
 import { research, typeLabel, type Bank, type Note } from '../../../api/banks'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
@@ -17,6 +18,8 @@ import { tb } from './columns'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 const PT2PX = 96 / 72
+/** iOS / iPadOS (an iPad's webview says Mac, but has a touch screen) */
+const isIOS = inTauri && (/iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1))
 const GAP = 10
 const MAX_PAGE_PIXELS = 20e6
 
@@ -152,6 +155,8 @@ export function PdfPanel({ note, bank, onClose, scrollHook }: { note: Note; bank
     return () => ro.disconnect()
   }, [doc, msg])
   useEffect(() => { setCur(currentPage(view.top)) }, [view.top, currentPage])
+  // test hook: DW_BANKRES_PRINT=1 prints the opened PDF once it is loaded (iOS: the system print sheet)
+  useEffect(() => { if (doc && hook('DW_BANKRES_PRINT') === '1') setTimeout(() => printPdf(), 1500) }, [doc])
   useEffect(() => { if (scrollHook != null && doc) setTimeout(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollHook }, 2500) }, [scrollHook, doc])
 
   // render the pages in view (± half a screen), at the current scale; far pages are dropped
@@ -211,6 +216,8 @@ export function PdfPanel({ note, bank, onClose, scrollHook }: { note: Note; bank
   const savePdf = async () => {
     if (!dataRef.current) return
     const name = fileName(note.pdfUrl)
+    // iOS: no save dialog writes where the user chose; the system viewer's Share › Save to Files does
+    if (isIOS) { research.preview(note.id).catch((e) => console.error('[pdf] save', e)); return }
     if (inTauri) {
       try {
         const { save, message } = await import('@tauri-apps/plugin-dialog')
@@ -230,6 +237,8 @@ export function PdfPanel({ note, bank, onClose, scrollHook }: { note: Note; bank
   // print: the pages rendered to images in a print-only layer of this window (the webview's own print)
   const printPdf = async () => {
     if (!doc) return
+    // iOS: the webview's print does nothing there; the system print sheet (AirPrint, Save to Files), as the Qt app
+    if (isIOS) { research.print(note.id).catch((e) => console.error('[pdf] print', e)); return }
     const layer = document.createElement('div')
     layer.id = 'nw-print'
     for (let i = 1; i <= doc.numPages; i++) {
@@ -250,7 +259,12 @@ export function PdfPanel({ note, bank, onClose, scrollHook }: { note: Note; bank
     window.print()
     setTimeout(done, 60_000)
   }
-  const openDefault = async () => { try { const r = await research.fetchPdf(note.id); if (r.file) await openPath(r.file) } catch (e) { console.error('[pdf] open', e) } }
+  const openDefault = async () => {
+    try {
+      if (isIOS) { await research.preview(note.id); return }   // iOS: the system viewer (no path can be opened there)
+      const r = await research.fetchPdf(note.id); if (r.file) await openPath(r.file)
+    } catch (e) { console.error('[pdf] open', e) }
+  }
   const moreItems = (): MenuItem[] => [
     { label: tb('Save a copy…'), onPick: savePdf },
     { label: tb('Print…'), onPick: printPdf },

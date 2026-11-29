@@ -5,7 +5,8 @@
 //!     at run time, as the Qt app finds Deepwater.app/Contents/MacOS/deepwater-llm;
 //!   - in src-tauri/binaries/deepwater-llm-<target triple>, the Tauri sidecar (tauri.conf.json bundle.externalBin), which
 //!     the bundler copies next to the app's executable (as `deepwater-llm`).
-//! `DW_LLM_SKIP=1` skips the build (no local model can run then: AI › Agents says the runner is missing).
+//! `DW_LLM_SKIP=1` skips the build (no local model can run then: AI › Agents says the runner is missing). Never built for
+//! iOS or Android (an app cannot start another program there; the Qt app's CMakeLists.txt `if(NOT IOS)`).
 use std::path::PathBuf;
 
 /// File name of the runner on this system.

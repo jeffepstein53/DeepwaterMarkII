@@ -1,0 +1,88 @@
+# Deepwater on Tauri 2 for iPhone and iPad: the unsigned .ipa, as the Qt release's ios job made it (release.yml), for
+# Sideloadly or AltStore, which sign it with the user's Apple ID. Reusable: tauri.yml calls it (workflow_call) and
+# publishes the artifact; it also runs by hand (Actions › Tauri iOS › Run workflow).
+#
+# The Xcode project is committed (tauri/src-tauri/gen/apple, made by `tauri ios init`); `tauri ios build` runs the
+# interface build, then Xcode, whose build phase compiles the Rust app for aarch64-apple-ios. No sidecar on iOS
+# (tauri.ios.conf.json: an iOS app cannot start another program): the local model runner is not built, and the EN→FR
+# translator is the in-app Swift library (crates/dw-translate-helper/swift/DWTranslateIOS.swift).
+#
+# Artifact "deepwater-tauri-ios": Deepwater-<version>-ios.ipa (version from tauri/package.json), the name the updater
+# looks for on iOS (crates/dw-app/src/updater.rs platform_suffix).
+name: Tauri iOS
+
+on:
+  workflow_call:
+    outputs:
+      version:
+        description: The app's version (tauri/package.json)
+        value: ${{ jobs.ios.outputs.version }}
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: iOS (.ipa)
+    runs-on: macos-26   # as the Qt release; the in-app translator needs the iOS 26 SDK (TranslationSession)
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tauri/src-tauri -> target
+          key: ios
+
+      # the Tauri CLI regenerates the Xcode project from gen/apple/project.yml with XcodeGen
+      - name: XcodeGen
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Version
+        id: version
+        run: echo "version=$(node -p "require('./tauri/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Interface dependencies
+        working-directory: tauri
+        run: npm ci
+
+      # unsigned: the archive only (an export needs a signing team)
+      - name: Build (unsigned)
+        working-directory: tauri
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: '18.0'
+        run: npx tauri ios build --target aarch64 --ci --no-sign --archive-only
+
+      - name: Package
+        run: |
+          set -e
+          app=$(find tauri/src-tauri/gen/apple/build -type d -path '*.xcarchive/Products/Applications/Deepwater.app' | head -1)
+          test -n "$app" || { echo "::error::no Deepwater.app in the archive"; exit 1; }
+          mkdir -p ipa/Payload
+          cp -R "$app" ipa/Payload/
+          rm -rf ipa/Payload/Deepwater.app/_CodeSignature ipa/Payload/Deepwater.app/embedded.mobileprovision
+          (cd ipa && zip -qry -X "Deepwater-${{ steps.version.outputs.version }}-ios.ipa" Payload)
+          ls -l ipa/*.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deepwater-tauri-ios
+          path: ipa/*.ipa
+          compression-level: 0
+          if-no-files-found: error

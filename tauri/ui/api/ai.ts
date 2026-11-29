@@ -59,7 +59,8 @@ export interface HubFile { path: string; size: number; sha256: string; quant: st
 export interface ModelDetails { model: HubModel; files: HubFile[]; error: string }
 export type DlState = 'Queued' | 'Running' | 'Paused' | 'Verifying' | 'Failed'
 export interface Download { repo: string; file: string; total: number; received: number; bytesPerSec: number; state: DlState; error: string; key: string }
-export interface HubState { downloads: Download[]; installed: LocalModel[]; used: number; free: number; dir: string; /** a token is saved (never sent here) */ token: boolean }
+export interface HubState { downloads: Download[]; installed: LocalModel[]; used: number; free: number; dir: string; /** a token is saved (never sent here) */ token: boolean
+  /** iOS: no model runner can start on this device, so nothing is downloaded (the page says why) */ noRunner?: boolean }
 export const hubSearch = (query: string, gguf: boolean, sort: 'downloads' | 'likes' | 'updated') =>
   call<{ models: HubModel[]; error: string }>('ai.hub.search', { query, gguf, sort })
 export const hubDetails = (repo: string) => call<ModelDetails>('ai.hub.details', { repo })
