@@ -393,12 +393,23 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
           <span style={{ font: '700 12px var(--mono)', color: 'var(--text)' }}>{from ? tr('≈ %1  ·  ≈ %2 on disk', barsText(nBars), bytesText(size)) : '—'}</span>
           <div className="note" style={{ whiteSpace: 'pre-wrap' }}>{from ? per.join('  ·  ') + '\n' + trn('%n indicator column(s). From the database\'s own size: about 95 bytes a bar and 10 a value.', nCols) : tr('Known once Binance gives the pair\'s first day.')}</div>
         </div>
-        <div className="foot">
-          {!isNew ? <button className="td-sec danger" onClick={remove}>{tr('REMOVE THE PAIR')}</button> : null}
-          <span style={{ flex: 1, font: '11px var(--sans)', color: 'var(--warn)' }}>{problem}</span>
-          <button className="td-sec" onClick={onClose}>{tr('CANCEL')}</button>
-          <button className="td-primary" disabled={!canSave} onClick={save}>{isNew ? tr('ADD THE PAIR') : tr('SAVE')}</button>
-        </div>
+        {phone ? (
+          // phones: the note on a row of its own, then REMOVE, then CANCEL and SAVE (one row is too narrow for the three)
+          <div className="foot">
+            {problem ? <span style={{ width: '100%', font: '11px var(--sans)', color: 'var(--warn)' }}>{problem}</span> : null}
+            {!isNew ? <div style={{ width: '100%' }}><button className="td-sec danger" onClick={remove}>{tr('REMOVE THE PAIR')}</button></div> : null}
+            <span style={{ flex: 1 }} />
+            <button className="td-sec" onClick={onClose}>{tr('CANCEL')}</button>
+            <button className="td-primary" disabled={!canSave} onClick={save}>{isNew ? tr('ADD THE PAIR') : tr('SAVE')}</button>
+          </div>
+        ) : (
+          <div className="foot">
+            {!isNew ? <button className="td-sec danger" onClick={remove}>{tr('REMOVE THE PAIR')}</button> : null}
+            <span style={{ flex: 1, font: '11px var(--sans)', color: 'var(--warn)' }}>{problem}</span>
+            <button className="td-sec" onClick={onClose}>{tr('CANCEL')}</button>
+            <button className="td-primary" disabled={!canSave} onClick={save}>{isNew ? tr('ADD THE PAIR') : tr('SAVE')}</button>
+          </div>
+        )}
       </div>
       {ask ? <Confirm title={ask.title} text={ask.text} yes={ask.yes} no={tr('Cancel')} onYes={() => { const f = ask.then; setAsk(null); f() }} onNo={() => setAsk(null)} /> : null}
     </div>, document.body)
