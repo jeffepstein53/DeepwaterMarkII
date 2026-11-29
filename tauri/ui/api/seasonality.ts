@@ -17,6 +17,8 @@ export interface Paths {
   smooth: (number | null)[]
   years: [number, (number | null)[]][]
   monthly: MonthStat[]; monthlyFiltered: MonthStat[]; error: string; stale: boolean
+  /** daily closes loaded (20 years are always asked) */
+  closes: number
 }
 export interface Period { a: number; b: number }
 export interface Stats {

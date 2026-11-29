@@ -493,6 +493,8 @@ pub struct Paths {
     pub monthly_filtered: Vec<MonthStat>,
     pub error: String,
     pub stale: bool,
+    /// Number of daily closes loaded (20 years asked).
+    pub closes: usize,
 }
 
 /// Daily closes of `symbol` for the last `years` calendar years plus the month before (base of the first year), from
@@ -515,13 +517,15 @@ fn cache() -> &'static parking_lot::Mutex<Option<(Key, std::sync::Arc<Dataset>, 
     C.get_or_init(Default::default)
 }
 
-async fn dataset(symbol: &str, years: usize) -> (std::sync::Arc<Dataset>, std::sync::Arc<Vec<f64>>, String, bool) {
+async fn dataset(symbol: &str, years: usize) -> (std::sync::Arc<Dataset>, std::sync::Arc<Vec<f64>>, String, bool, usize) {
     let today = chrono::Local::now().date_naive();
-    let (closes, err, stale) = load_history(symbol, years).await;
+    // 20 years are always loaded (one cached answer for 10, 15 and 20), the dataset keeps `years`
+    let (closes, err, stale) = load_history(symbol, 20).await;
+    let n = closes.len();
     let key = (symbol.to_string(), years, today, closes.len(), closes.last().map(|c| c.close.to_bits()).unwrap_or(0));
     if let Some((k, d, p)) = cache().lock().as_ref() {
         if *k == key {
-            return (d.clone(), p.clone(), err, stale);
+            return (d.clone(), p.clone(), err, stale, n);
         }
     }
     let sym = symbol.to_string();
@@ -534,12 +538,12 @@ async fn dataset(symbol: &str, years: usize) -> (std::sync::Arc<Dataset>, std::s
     .unwrap_or_default();
     let (d, p) = (std::sync::Arc::new(d), std::sync::Arc::new(p));
     *cache().lock() = Some((key, d.clone(), p.clone()));
-    (d, p, err, stale)
+    (d, p, err, stale, n)
 }
 
 /// The dataset, paths and monthly averages of a symbol over `years` years.
 pub async fn paths(symbol: &str, years: usize) -> Paths {
-    let (d, avg, error, stale) = dataset(symbol, years).await;
+    let (d, avg, error, stale, closes) = dataset(symbol, years).await;
     let smooth = smooth_path(&avg, 1.0, 1);
     Paths {
         years: d.years.iter().map(|y| (y.year, nan_to_none(&year_path(&d, y.year)))).collect(),
@@ -550,11 +554,12 @@ pub async fn paths(symbol: &str, years: usize) -> Paths {
         dataset: (*d).clone(),
         error,
         stale,
+        closes,
     }
 }
 
 /// Statistics of a period for a symbol over `years` years.
 pub async fn stats(symbol: &str, years: usize, p: Period, exclude: bool) -> Stats {
-    let (d, avg, _, _) = dataset(symbol, years).await;
+    let (d, avg, _, _, _) = dataset(symbol, years).await;
     tokio::task::spawn_blocking(move || compute(&d, &avg, p, exclude)).await.unwrap()
 }
