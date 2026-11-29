@@ -12,13 +12,18 @@ input.nw-search, input.nw-search:focus { position: absolute; background: transpa
 .nw-article { position: relative; -webkit-user-select: text; user-select: text; cursor: auto; }
 .nw-body { font: 500 16px var(--condensed); line-height: 26px; color: var(--body); }
 .nw-body p, .nw-body h3, .nw-body li { margin: 0 0 26px 0; }
+/* Qt's document layout does not count the last block's bottom margin */
+.nw-body > :last-child, .nw-body > :last-child > li:last-child { margin-bottom: 0; }
 .nw-body h3 { font: 500 16px var(--condensed); line-height: 26px; color: var(--head); }
 .nw-body ul, .nw-body ol { margin: 0; padding-left: 40px; }
-.nw-body li::marker { font-size: 20px; line-height: 0; }
+/* Qt's list disc: 6 px, 5 px before the text */
+.nw-body ul > li { list-style: none; position: relative; }
+.nw-body ul > li::before { content: ''; position: absolute; left: -11px; top: 10px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.nw-body ol > li::marker { font-size: 16px; }
 .nw-body a { color: var(--link); text-decoration: underline; cursor: pointer; }
 .nw-body mark { background: var(--mark-bg); color: var(--mark-fg); }
 .nw-langchip { position: absolute; top: 15px; width: 59px; height: 33px; border: 1px solid; padding: 0; font: 700 13px var(--mono); text-align: left; cursor: pointer; border-radius: 0; }
-.nw-readon { width: 260px; height: 36px; border: 1px solid; font: 700 11px var(--mono); letter-spacing: 1.2px; cursor: pointer; flex: none; border-radius: 0; }
+.nw-readon { white-space: pre; width: 260px; height: 36px; border: 1px solid; font: 700 11px var(--mono); letter-spacing: 1.2px; cursor: pointer; flex: none; border-radius: 0; }
 .nw-readon:hover { background: var(--hov) !important; }
 input.nw-find, input.nw-find:focus { position: absolute; border: 1px solid; border-radius: 0; padding: 0 8px; margin: 0; outline: none; box-shadow: none; font: 500 14px var(--condensed); }
 input.nw-find:focus { border-color: var(--focus) !important; }

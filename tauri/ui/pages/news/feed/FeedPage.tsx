@@ -96,6 +96,7 @@ export default function FeedPage() {
     const was = st.usable()
     st.tr = t
     st.emit('text')
+    st.pull()
     if (!was && st.usable()) refresh()
   })
   useEffect(() => { feedSetActive(owner, active).catch(() => {}); if (active) load() }, [active, owner, load])
