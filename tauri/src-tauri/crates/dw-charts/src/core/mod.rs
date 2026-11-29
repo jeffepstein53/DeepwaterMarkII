@@ -10,6 +10,7 @@ pub mod pine_strategy;
 pub mod quant;
 pub mod seasonals;
 pub mod series;
+pub mod smc;
 pub mod types;
 
 pub use types::*;

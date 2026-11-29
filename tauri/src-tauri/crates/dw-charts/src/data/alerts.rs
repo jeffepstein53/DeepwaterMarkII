@@ -523,6 +523,19 @@ async fn fire(id: &str, bar: &Bar, price: f64, symbol: &str, mark: impl FnOnce(&
         write_file("alert-log", &s.log, &mut s.log_disk);
     });
     dw_core::events::emit("charts.alertFired", &event);
+    notify_fired(&a, symbol, price);
+}
+
+/// The system notification of a fired alert (the Qt app's ChartsApp::systemNotify, "Deepwater alert"), sent whatever
+/// page is on screen: the app shell shows `app.notify`. A test profile never notifies (it logs), as dw-app's alerts.
+fn notify_fired(a: &Map<String, Value>, symbol: &str, price: f64) {
+    let title = dw_core::i18n::tr("charts", "Deepwater alert");
+    let body = dw_core::i18n::trf("charts", "Alert: %1 (price %2)", &[&describe(a, Some(symbol)), &store::number_to_string(price)]);
+    if dw_core::settings::is_test_profile() && std::env::var("DW_ALERT_SHOW").ok().as_deref() != Some("1") {
+        log::info!("[charts alert] {title} | {body}");
+        return;
+    }
+    dw_core::events::emit("app.notify", json!({ "title": title, "body": body, "page": "charts/charts", "warning": false, "sound": true }));
 }
 
 fn note_load_error(ids: &[String], error: &str) {

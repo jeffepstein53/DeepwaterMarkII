@@ -282,3 +282,18 @@ export const flowFootprint = (symbol: string, tf: string, from: number, to: numb
 export const flowBigTrades = (symbol: string, inputs: Record<string, any>, fromMs = 0, toMs = 0) => call<BigTrades>('charts.flow.bigTrades', { symbol, inputs, fromMs, toMs })
 /** The tape after trade id `after` (newest `max` kept): [id, timeMs, price, qty, side (1 buy, -1 sell, 0 unknown)]. */
 export const flowTrades = (symbol: string, after = -1, max = 1000) => call<[number, number, number, number, number][]>('charts.flow.trades', { symbol, after, max })
+
+// ------------------------------------------------------------------------------------------------ order book, liquidations, SMC
+/** Chart `id` holds the market's depth stream (record: 1 s columns written to <data>/charts/depth, keepDays). */
+export const heatmapOpen = (id: string, symbol: string, record = true, keepDays = 7) => call<null>('charts.heatmap.open', { id, symbol, record, keepDays })
+export const heatmapClose = (id: string) => call<null>('charts.heatmap.close', { id })
+/** The heatmap of the area on screen: xTimes (W + 1 ms), prices (H + 1, from the top), inputs, cutoffMs, from (0 = full;
+ *  else the newest columns, with low / high given) → { ready, status, w, h, from, low, high, newest, idx (base64, a byte a
+ *  pixel), colours (256 ARGB), bid, ask }. */
+export const heatmapFrame = (args: Record<string, any>) => call<any>('charts.heatmap.frame', args)
+/** The liquidation heatmap: { symbol, tfSeconds, bars, inputs, fromTime, toTime, priceLo, priceHi, rowsOut } →
+ *  { ready, status, t0, t1, priceLo, priceHi, cols, rows, idx (base64), colours }. */
+export const liqmapFrame = (args: Record<string, any>) => call<any>('charts.liqmap.frame', args)
+/** Structural liquidity levels (smcliq) on these bars: { levels: [{ id, side, kind, label, price, zoneLow, zoneHigh,
+ *  fromTime, members, tests, swept, sweptTime, sweptBar, score, dashed, thick }], bars, closed, htf }. */
+export const smcLevels = (bars: Bar[], inputs: Record<string, any>, tfSeconds: number) => call<{ levels: any[]; bars: number; closed: number; htf: number }>('charts.smc.levels', { bars, inputs, tfSeconds })
