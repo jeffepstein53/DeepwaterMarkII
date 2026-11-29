@@ -3,23 +3,42 @@
 //!
 //! Besides, the window itself (the Qt app's main.cpp and MainWindow):
 //! - one Deepwater per data folder: a lock file `<data>/instance.lock` (the Qt app's app/SingleInstance); a second one
-//!   says so and ends. A test profile (DW_PROFILE) has its own folder.
+//!   says so and ends. A test profile (DW_PROFILE) has its own folder; the audits are left alone.
 //! - the macOS menu bar: Deepwater › Settings… (Cmd+,), Edit (the text fields' shortcuts), View › Zoom in / Zoom out /
 //!   Actual size (Cmd+= / Cmd+- / Cmd+0), Help › Deepwater documentation (F1). Its items reach the interface as the
 //!   event `app.menu` {id}; elsewhere the interface's own keyboard shortcuts do the same (no menu bar in the window).
+//! - a click on a system notification brings the window forward and opens the notification's page (event
+//!   `app.notification.clicked` {page}; the Qt app's Alerts::openRequested).
+//! - at quit: the children are killed, the quit hooks run, the MCP connection file is removed when it is this
+//!   process's (another Deepwater may have written it since).
+//! - the log on stderr (`RUST_LOG` filters it; info by default, as the Qt app's qInfo).
 //! - dev flags (unknown ones are ignored): --page tab/sub, --lang en|fr, --theme id (saved, like the Options dialog),
 //!   --size WxH (below 640x480 the minimum is lifted, to see the phone layout), --options, --updates,
-//!   --help-page chapter[#section], --help-search text, --goto tab/sub [--goto-at ms], --quit-after ms. The interface opens the asked window from DW_SHELL_OPEN.
+//!   --help-page chapter[#section], --help-search text, --goto tab/sub [--goto-at ms], --quit-after ms. The interface
+//!   opens the asked window from DW_SHELL_OPEN.
+//!   --selftest file.json: the window's plumbing and this platform's engines (pdf.js, OCR), checked end to end for CI
+//!   (ui/shell/selftest.ts), the result written to the file, then the app quits (exit code 1 when a check fails).
+//!   --layout-audit dir [--audit-sizes WxH,…] [--audit-pages a/b,…] [--audit-load ms]: every page alone at each size,
+//!   <dir>/report.txt (MIN, CUT, TEXT, HSCROLL: ui/shell/audit.ts); --perf-audit dir [--perf-load ms] [--perf-idle ms]
+//!   [--audit-pages …]: <dir>/perf.tsv + report.txt. Use with DW_PROFILE. Services and preloads stay off.
+//!   --complete-ml-references: no window; references added to older ML runs (dw-ml), then quit (main.rs).
 use tauri::Manager;
 
+/// `bg`: the page a hidden preload makes this call for (its requests wait behind the others until it is opened).
 #[tauri::command]
-async fn rpc(method: String, args: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
-    dw_core::rpc::call(&method, args.unwrap_or(serde_json::Value::Null)).await
+async fn rpc(method: String, args: Option<serde_json::Value>, bg: Option<String>) -> Result<serde_json::Value, String> {
+    dw_core::rpc::call_tagged(&method, args.unwrap_or(serde_json::Value::Null), bg).await
 }
 
 struct Flags {
     size: Option<(f64, f64)>,
     quit_after: Option<u64>,
+    /// --selftest: the file the report goes to.
+    selftest: Option<String>,
+    /// --layout-audit / --perf-audit: the audits measure each page alone (no preload, no services, no instance lock).
+    audit: bool,
+    /// The smallest size an audit asks for (the window's minimum is lifted below 640x480).
+    audit_min: Option<(f64, f64)>,
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
@@ -27,9 +46,50 @@ fn flag(args: &[String], name: &str) -> Option<String> {
     args.get(i + 1).cloned()
 }
 
-/// The dev flags that act before the window shows (settings) or tell the interface what to open.
-fn read_flags() -> Flags {
-    let args: Vec<String> = std::env::args().collect();
+fn size_of(s: &str) -> Option<(f64, f64)> {
+    let (w, h) = s.trim().split_once('x')?;
+    Some((w.parse().ok()?, h.parse().ok()?))
+}
+
+/// An absolute path for a flag's file or folder (the interface writes it through Rust, which may run elsewhere).
+fn absolute(p: &str) -> String {
+    std::path::absolute(p).map(|a| a.display().to_string()).unwrap_or_else(|_| p.to_string())
+}
+
+/// The dev flags that act before the window shows (settings, env) or tell the interface what to open. Read before the
+/// registry is installed: the services read the env (DW_NO_SERVICES, DW_AUDIT) when they start.
+fn read_flags(args: &[String]) -> Flags {
+    let args = args.to_vec();
+    let mut audit = false;
+    let mut audit_min = None;
+    if let Some(dir) = flag(&args, "--layout-audit") {
+        audit = true;
+        let sizes = flag(&args, "--audit-sizes").unwrap_or_else(|| "1024x600,1280x720,1440x900,1728x1052".into());
+        audit_min = sizes.split(',').filter_map(size_of).reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)));
+        std::env::set_var("DW_LAYOUT_AUDIT", absolute(&dir));
+        std::env::set_var("DW_AUDIT_SIZES", sizes);
+        std::env::set_var("DW_AUDIT_LOAD", flag(&args, "--audit-load").unwrap_or_else(|| "5000".into()));
+    }
+    if let Some(dir) = flag(&args, "--perf-audit") {
+        audit = true;
+        std::env::set_var("DW_PERF_AUDIT", absolute(&dir));
+        std::env::set_var("DW_PERF_LOAD", flag(&args, "--perf-load").unwrap_or_else(|| "6000".into()));
+        std::env::set_var("DW_PERF_IDLE", flag(&args, "--perf-idle").unwrap_or_else(|| "8000".into()));
+    }
+    if audit {
+        if let Some(p) = flag(&args, "--audit-pages") {
+            std::env::set_var("DW_AUDIT_PAGES", p);
+        }
+        std::env::set_var("DW_AUDIT", "1");
+        std::env::set_var("DW_NO_SERVICES", "1");
+        std::env::set_var("DW_NO_PRELOAD", "1");
+    }
+    let selftest = flag(&args, "--selftest").map(|f| absolute(&f));
+    if let Some(f) = &selftest {
+        std::env::set_var("DW_SELFTEST", "1");
+        std::env::set_var("DW_SELFTEST_OUT", f);
+        std::env::set_var("DW_NO_PRELOAD", "1");
+    }
     if let Some(p) = flag(&args, "--page") {
         dw_core::settings::set_value("ui.page", serde_json::json!(p));
     }
@@ -57,12 +117,9 @@ fn read_flags() -> Flags {
         std::env::set_var("DW_GOTO", g);
         std::env::set_var("DW_GOTO_AT", flag(&args, "--goto-at").unwrap_or_else(|| "5000".into()));
     }
-    let size = flag(&args, "--size").and_then(|s| {
-        let (w, h) = s.split_once('x')?;
-        Some((w.parse().ok()?, h.parse().ok()?))
-    });
+    let size = flag(&args, "--size").and_then(|s| size_of(&s));
     let quit_after = flag(&args, "--quit-after").and_then(|v| v.parse().ok());
-    Flags { size, quit_after }
+    Flags { size, quit_after, selftest, audit, audit_min }
 }
 
 /// The lock of this data folder, or None when another Deepwater holds it (kept until the process ends: however it ends,
@@ -112,10 +169,11 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-/// DW_SELFTEST=1 in a test profile: a tracked child process (it must be gone once the app has quit), the menu's state
-/// and the window's for the interface's report (ShellLayer: `app.env` hands it the DW_SELFTEST_* values), then the app
-/// quits when the report is written (`app.selftest.done`), through the normal exit (children killed, quit hooks run).
-fn selftest(app: &tauri::App) {
+/// The window's self-test (DW_SELFTEST=1 in a test profile, or --selftest file): a tracked child process (it must be
+/// gone once the app has quit), the menu's state and the window's for the interface's report (ShellLayer: `app.env`
+/// hands it the DW_SELFTEST_* values), then the app quits when the report is written (`app.selftest.done` {ok}),
+/// through the normal exit (children killed, quit hooks run): exit code 1 when --selftest found a check failing.
+fn selftest(app: &tauri::App, strict: bool) {
     #[cfg(unix)]
     if let Ok(child) = std::process::Command::new("sleep").arg("600").spawn() {
         std::env::set_var("DW_SELFTEST_CHILD", child.id().to_string());
@@ -125,13 +183,29 @@ fn selftest(app: &tauri::App) {
     #[cfg(target_os = "macos")]
     std::env::set_var("DW_SELFTEST_MENU", app.handle().menu().map(|m| m.items().map(|i| i.len()).unwrap_or(0)).unwrap_or(0).to_string());
     if let Some(w) = app.get_webview_window("main") {
-        std::env::set_var("DW_SELFTEST_WINDOW", format!("{}", w.inner_size().map(|s| format!("{}x{}", s.width, s.height)).unwrap_or_default()));
+        std::env::set_var("DW_SELFTEST_WINDOW", w.inner_size().map(|s| format!("{}x{}", s.width, s.height)).unwrap_or_default());
     }
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let mut rx = dw_core::events::subscribe();
         while let Ok(e) = rx.recv().await {
             if e.topic == "app.selftest.done" {
+                let ok = e.payload.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                handle.exit(if strict && !ok { 1 } else { 0 });
+                break;
+            }
+        }
+    });
+}
+
+/// The audits end by `app.audit.done`: the app quits.
+fn quit_when_audited(app: &tauri::App) {
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        let mut rx = dw_core::events::subscribe();
+        while let Ok(e) = rx.recv().await {
+            if e.topic == "app.audit.done" {
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                 handle.exit(0);
                 break;
@@ -140,17 +214,87 @@ fn selftest(app: &tauri::App) {
     });
 }
 
+/// A click on a notification (tauri-plugin-notification reports it on macOS, Windows and Linux, and on mobile): the
+/// window comes forward and the interface opens the notification's page (`extra.page`, set by ui/shell/notify.ts).
+fn notification_clicks(app: &tauri::App) {
+    use tauri_plugin_notification::NotificationExt;
+    let handle = app.handle().clone();
+    let _ = app.notification().on_action(move |a| {
+        if a.action_id() != "tap" {
+            return;
+        }
+        let page = a.notification().and_then(|n| n.extra().get("page")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let h = handle.clone();
+        let _ = handle.run_on_main_thread(move || {
+            if let Some(w) = h.get_webview_window("main") {
+                if w.is_minimized().unwrap_or(false) {
+                    let _ = w.unminimize();
+                }
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+            dw_core::events::emit("app.notification.clicked", serde_json::json!({ "page": page }));
+        });
+    });
+}
+
+/// The MCP connection file (AI › LLM › Integration) goes with this process: removed at quit when it names this pid
+/// (the Qt app's main.cpp aboutToQuit), so Claude's bridge finds no file rather than a dead port and token.
+fn remove_mcp_connection() {
+    let f = dw_ai::mcp_server::connection_file();
+    let pid = std::fs::read(&f).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v.get("pid").and_then(|p| p.as_f64()));
+    if pid == Some(std::process::id() as f64) {
+        let _ = std::fs::remove_file(&f);
+    }
+}
+
+fn init_log() {
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,tao=warn,wry=warn,tauri=warn,reqwest=warn,hyper=warn,hyper_util=warn"))
+        .format_timestamp(None)
+        .try_init();
+}
+
+/// `Deepwater --complete-ml-references`: no window, nothing else started; what the app does 20 s after launch for older
+/// ML runs (no_skill / persistence / data fingerprint, verified by the trainer in its sandbox), for every run that needs
+/// it, then the counts on stderr. Returns the exit code.
+pub fn complete_ml_references() -> i32 {
+    init_log();
+    let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("[ml] references: {e}");
+            return 1;
+        }
+    };
+    rt.block_on(async {
+        let mut rx = dw_core::events::subscribe();
+        dw_ml::runs::complete_references().await;
+        let (mut added, mut refused) = (0, 0);
+        while let Ok(e) = rx.try_recv() {
+            if e.topic == "ml" && e.payload.get("kind").and_then(|k| k.as_str()) == Some("referencesDone") {
+                added = e.payload.get("added").and_then(|v| v.as_i64()).unwrap_or(0);
+                refused = e.payload.get("refused").and_then(|v| v.as_i64()).unwrap_or(0);
+            }
+        }
+        log::info!("[ml] references: {added} added, {refused} refused");
+    });
+    dw_core::procs::quit();
+    0
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    init_log();
+    let args: Vec<String> = std::env::args().collect();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_fs::init())
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Emitter;
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            {
+            if !args.iter().any(|a| a == "--layout-audit" || a == "--perf-audit") {
                 match acquire_instance() {
                     Some(lock) => {
                         app.manage(std::sync::Mutex::new(lock));
@@ -166,19 +310,25 @@ pub fn run() {
                     }
                 }
             }
-            let flags = read_flags();
+            let flags = read_flags(&args);
             // installed before the window exists: its first calls (settings, page hooks) find the registry, and the
             // dev flags' settings are in the snapshot it loads
             tauri::async_runtime::block_on(async { dw_registry::install() });
-            // the window, 1600x1042 (a 1600x966 page, the reference size) within the screen, or --size
-            let (wd, ht, min) = match flags.size {
-                Some((w, h)) => (w, h, if w < 640.0 || h < 480.0 { (1.0, 1.0) } else { (640.0, 480.0) }),
+            // the window, 1600x1042 (a 1600x966 page, the reference size) within the screen's usable area (the menu bar
+            // and the Dock or taskbar left out, the Qt app's availableGeometry), or --size
+            let small = |w: f64, h: f64| w < 640.0 || h < 480.0;
+            let (wd, ht, mut min) = match flags.size {
+                Some((w, h)) => (w, h, if small(w, h) { (1.0, 1.0) } else { (640.0, 480.0) }),
                 None => {
-                    let s = app.primary_monitor().ok().flatten().map(|m| m.size().to_logical::<f64>(m.scale_factor()));
+                    let s = app.primary_monitor().ok().flatten().map(|m| m.work_area().size.to_logical::<f64>(m.scale_factor()));
                     let (sw, sh) = s.map(|s| (s.width, s.height)).unwrap_or((1600.0, 1042.0));
                     (sw.min(1600.0), sh.min(1042.0), (640.0, 480.0))
                 }
             };
+            // phone sizes in an audit: the minimum is lifted, as --size 430x932 does
+            if flags.audit_min.map(|(w, h)| small(w, h)).unwrap_or(false) {
+                min = (1.0, 1.0);
+            }
             tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
                 .title("Deepwater")
                 .inner_size(wd, ht)
@@ -187,6 +337,7 @@ pub fn run() {
                 .build()?;
             #[cfg(target_os = "macos")]
             menu(app)?;
+            notification_clicks(app);
             if let Some(ms) = flags.quit_after {
                 // --quit-after ms (profiling runs): the normal exit, children killed
                 let h = app.handle().clone();
@@ -195,8 +346,11 @@ pub fn run() {
                     h.exit(0);
                 });
             }
-            if std::env::var_os("DW_SELFTEST").is_some() && dw_core::settings::is_test_profile() {
-                selftest(app);
+            if flags.selftest.is_some() || (std::env::var_os("DW_SELFTEST").is_some() && dw_core::settings::is_test_profile()) {
+                selftest(app, flags.selftest.is_some());
+            }
+            if flags.audit {
+                quit_when_audited(app);
             }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -219,6 +373,7 @@ pub fn run() {
         .run(|_, e| {
             // children (trainer, pip, model runners) never outlive the app; hooks mark what they interrupt
             if let tauri::RunEvent::Exit = e {
+                remove_mcp_connection();
                 dw_core::procs::quit();
             }
         });

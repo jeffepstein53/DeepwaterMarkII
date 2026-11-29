@@ -134,13 +134,13 @@ for (const file of uiFiles) {
     bound.set(m[1], m[4] ?? m[6])
   for (const m of src.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(\s*([A-Za-z_$][\w$]*)[^)]*\)[^{]*\{\s*return\s+t\(\s*(['"])([\w-]+)\3\s*,\s*\2\b/g))
     bound.set(m[1], m[4])
-  const names = ['t', ...bound.keys()].map((n) => n.replace(/\$/g, '\\$'))
+  const names = ['t', 'tn', ...bound.keys()].map((n) => n.replace(/\$/g, '\\$'))
   const re = new RegExp(`(${names.join('|')})\\(`, 'g')
   for (const m of src.matchAll(re)) {
     if (ident(src[m.index - 1])) continue
     let i = m.index + m[0].length
     let ctx = bound.get(m[1])
-    if (m[1] === 't') {
+    if (m[1] === 't' || m[1] === 'tn') {
       const c = jsString(src, i)
       if (!c || src[c.end] !== ',' || !/^[\w-]+$/.test(c.value)) continue
       ctx = c.value
@@ -160,7 +160,7 @@ for (const file of walk(join(root, 'src-tauri'), ['.rs'])) {
     bound.set(m[1], m[3])
   for (const m of src.matchAll(/let\s+([a-z_][\w]*)\s*=\s*\|\s*([a-z_][\w]*)\s*:\s*&str\s*\|[^;]{0,120}?\btrf?\(\s*"([\w-]+)"\s*,\s*&?\2\b/g))
     bound.set(m[1], m[3])
-  const names = ['tr', 'trf', ...bound.keys()]
+  const names = ['tr', 'trf', 'trn', ...bound.keys()]
   const re = new RegExp(`(${names.join('|')})\\(`, 'g')
   for (const m of src.matchAll(re)) {
     const before = src[m.index - 1]
@@ -168,7 +168,7 @@ for (const file of walk(join(root, 'src-tauri'), ['.rs'])) {
     if (src.slice(Math.max(0, m.index - 3), m.index) === 'fn ') continue
     let i = m.index + m[0].length
     let ctx = bound.get(m[1])
-    if (m[1] === 'tr' || m[1] === 'trf') {
+    if (m[1] === 'tr' || m[1] === 'trf' || m[1] === 'trn') {
       const c = rustString(src, i)
       if (!c || src[c.end] !== ',' || !/^[\w-]+$/.test(c.value)) continue
       ctx = c.value

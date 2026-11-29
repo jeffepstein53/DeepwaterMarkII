@@ -268,22 +268,57 @@ pub struct Silent {
     pub last_ok: Option<DateTime<Utc>>,
     pub failures: u64,
 }
+/// The Qt app's sources::isSilent (src/net/Silent.cpp): one of its hosts is failing (its last failure after its last
+/// answer, 2 or more in a row, within 3 h) and none answers (an answer within 3 h, after its last failure); a host left
+/// idle for hours blocks nothing. The source must have answered once, 10 min to 14 days ago.
 pub fn is_silent(hosts: &[Health], now: DateTime<Utc>) -> bool {
-    if hosts.is_empty() {
-        return false;
-    }
+    const RECENT: i64 = 3 * 3600;
+    let mut asked = false;
     let mut last_ok: Option<DateTime<Utc>> = None;
-    let mut last_fail: Option<DateTime<Utc>> = None;
     for h in hosts {
-        if h.fail_streak < 2 {
+        last_ok = last_ok.max(h.last_ok);
+        let failing = h.last_fail.is_some() && h.last_fail > h.last_ok && h.fail_streak >= 2 && h.last_fail.map(|f| (now - f).num_seconds() < RECENT).unwrap_or(false);
+        let answering = h.last_ok.is_some() && h.last_ok >= h.last_fail && h.last_ok.map(|o| (now - o).num_seconds() < RECENT).unwrap_or(false);
+        if answering {
             return false;
         }
-        last_ok = last_ok.max(h.last_ok);
-        last_fail = last_fail.max(h.last_fail);
+        asked |= failing;
     }
-    let (Some(ok), Some(fail)) = (last_ok, last_fail) else { return false };
-    let since_ok = (now - ok).num_seconds();
-    since_ok >= 600 && since_ok <= 14 * 86400 && (now - fail).num_seconds() < 3 * 3600
+    let Some(ok) = last_ok else { return false };
+    asked && (now - ok).num_seconds() >= 600 && (now.date_naive() - ok.date_naive()).num_days() <= 14
+}
+
+#[cfg(test)]
+mod silent_tests {
+    use super::*;
+    fn h(ok_ago_min: Option<i64>, fail_ago_min: Option<i64>, streak: u64) -> Health {
+        let now = Utc::now();
+        Health {
+            last_ok: ok_ago_min.map(|m| now - chrono::Duration::minutes(m)),
+            last_fail: fail_ago_min.map(|m| now - chrono::Duration::minutes(m)),
+            fail_streak: streak,
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn silent_as_the_qt_app() {
+        let now = Utc::now();
+        // one host idle for 5 h, one failing: silent (the idle one blocks nothing)
+        assert!(is_silent(&[h(Some(300), None, 0), h(Some(400), Some(5), 3)], now));
+        // one host still answering: not silent
+        assert!(!is_silent(&[h(Some(30), None, 0), h(Some(400), Some(5), 3)], now));
+        // a single failure is not a failing host
+        assert!(!is_silent(&[h(Some(400), Some(5), 1)], now));
+        // never answered: not "stopped answering"
+        assert!(!is_silent(&[h(None, Some(5), 4)], now));
+        // answered 5 min ago, failing since: too soon
+        assert!(!is_silent(&[h(Some(5), Some(1), 2)], now));
+        // last answer 20 days ago: given up
+        assert!(!is_silent(&[h(Some(20 * 1440), Some(5), 9)], now));
+        // the failures are old (4 h): not failing any more
+        assert!(!is_silent(&[h(Some(600), Some(240), 3)], now));
+        assert!(!is_silent(&[], now));
+    }
 }
 pub fn silent(now: DateTime<Utc>) -> Vec<Silent> {
     let mut out = vec![];

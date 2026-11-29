@@ -123,8 +123,37 @@ pub async fn call(method: &str, args: Value) -> Result<Value, String> {
     h(args).await
 }
 
+/// Calls a method for a page built ahead of its first visit (the interface's background preload): every request it
+/// makes waits behind the other requests to its host until the page is opened ([`crate::net::background`],
+/// `net.promote`). `background` None or empty: an ordinary call.
+pub async fn call_tagged(method: &str, args: Value, background: Option<String>) -> Result<Value, String> {
+    match background.filter(|t| !t.is_empty()) {
+        Some(tag) => crate::net::background(tag, call(method, args)).await,
+        None => call(method, args).await,
+    }
+}
+
 pub fn method_names() -> Vec<String> {
     let mut v: Vec<String> = INSTALLED.get().map(|i| i.methods.keys().cloned().collect()).unwrap_or_default();
     v.sort();
     v
+}
+
+#[cfg(test)]
+mod tests {
+    // A preload's call carries its page to every request its method makes (net::background), an ordinary one none.
+    #[tokio::test]
+    async fn tagged_call_reaches_the_requests() {
+        let mut r = super::Registry::new();
+        r.method("test.tag", |_: serde_json::Value| async { Ok(crate::net::background_tag()) });
+        r.method("test.spawned", |_: serde_json::Value| async { Ok(crate::net::spawn(async { crate::net::background_tag() }).await?) });
+        super::install(r);
+        let v = super::call_tagged("test.tag", serde_json::Value::Null, Some("market/technical-heatmap".into())).await.unwrap();
+        assert_eq!(v, serde_json::json!("market/technical-heatmap"));
+        assert_eq!(super::call_tagged("test.tag", serde_json::Value::Null, None).await.unwrap(), serde_json::Value::Null);
+        // a loader the method spawns with net::spawn keeps it
+        let v = super::call_tagged("test.spawned", serde_json::Value::Null, Some("economy/rates".into())).await.unwrap();
+        assert_eq!(v, serde_json::json!("economy/rates"));
+        assert_eq!(super::call_tagged("test.tag", serde_json::Value::Null, Some(String::new())).await.unwrap(), serde_json::Value::Null);
+    }
 }

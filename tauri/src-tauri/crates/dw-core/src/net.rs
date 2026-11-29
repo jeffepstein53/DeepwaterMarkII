@@ -1,21 +1,39 @@
-//! One HTTP client for the whole app: per-host pacing from [`crate::sources`], disk cache with TTL, stale fallback when
-//! the network fails, health recorded per host. Identical GET/HEAD requests in flight share one network request.
+//! One HTTP client for the whole app (the Qt app's net::get, src/net/Http.cpp): per-host queues paced from
+//! [`crate::sources`], disk cache with TTL, stale fallback when the network fails, health recorded per host. Identical
+//! GET/HEAD requests in flight share one network request.
 //!
 //! ```ignore
 //! let rep = net::fetch(net::Request::get("https://publicreporting.cftc.gov/resource/6dca-aqww.json").ttl(3600)).await;
 //! if rep.ok() { let v: serde_json::Value = rep.json()?; }
 //! ```
 //! Never call the network another way: pacing, the Sources tab's health and the switches depend on it.
+//!
+//! - Each host has one queue: priority requests first, then ordinary ones, then background ones (a page preloaded
+//!   before anyone looks at it: [`background`] scope, or `Request::background`), each in arrival order. A foreground
+//!   caller asking for what a background request is fetching, or [`promote`] when that page is opened, brings it back
+//!   into line.
+//! - A host asking to wait (429 / 503 Retry-After, a refusal in a 200's body, a 429 with no wait named: 60 s doubled up
+//!   to 900 s) is checked when a request leaves the queue: a short wait (≤ 10 s) holds the queue, a longer one answers
+//!   every queued request at once (a stale copy when there is one).
+//! - Redirects are followed here, each hop checked like a request: http(s) only, never https → http, the target host
+//!   switched off or forbidden refused, the target host paced (refused when it would wait more than 20 s).
+//! - `timeout_ms` is a transfer timeout (Qt's setTransferTimeout): the request fails after that long with nothing
+//!   received, however long a body that keeps arriving takes.
+//! - The disk cache (`<cache>/http/xx/<sha256>.json` + `.body`) is pruned 60 s after its first use, then daily: files
+//!   older than 30 days removed, then the oldest until the folder is under 1 GB (the Qt app's `.bin` entries included).
+//! - `DW_NET_LOG=1`: one line per network request on stderr (host and path only, a query may hold a key), with the time
+//!   since start, the wait in the host's queue, the time on the wire and the size.
 use crate::sources::{self, Access};
 use chrono::{DateTime, Utc};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
-use tokio::sync::{oneshot, Semaphore};
+use std::time::{Duration, Instant, SystemTime};
+use tokio::sync::oneshot;
 
 pub const USER_AGENT: &str = "Deepwater/1.0 (desktop market terminal)";
 /// A shorter Retry-After delays the host's queue, a longer one fails it fast (stale copies served).
@@ -26,6 +44,14 @@ pub const BACKOFF_FIRST_SEC: i64 = 60;
 pub const BACKOFF_MAX_SEC: i64 = 900;
 /// A refusal read in a 200's body (Request::refused_if) holds the host this long.
 pub const REFUSED_HOLD_SEC: i64 = 3600;
+/// The pace of a host no source declares (the Qt app's paceFor).
+pub const UNDECLARED_PACE_MS: u64 = 250;
+/// A redirect whose target host would have to wait longer than this for its pace is refused.
+pub const REDIRECT_WAIT_MAX_MS: u64 = 20_000;
+pub const MAX_REDIRECTS: usize = 10;
+/// The disk cache's limits (the Qt app's DiskCache::schedulePrune).
+pub const CACHE_MAX_AGE_SEC: u64 = 30 * 24 * 3600;
+pub const CACHE_MAX_BYTES: u64 = 1 << 30;
 
 pub type RefusedIf = Arc<dyn Fn(&[u8]) -> Option<String> + Send + Sync>;
 
@@ -39,6 +65,7 @@ pub struct Request {
     pub ttl_sec: u64,
     /// Serve any cached answer if the request fails.
     pub stale_on_error: bool,
+    /// Transfer timeout: fails after this long with nothing received.
     pub timeout_ms: u64,
     /// Default: method + url (+ body hash).
     pub cache_key: String,
@@ -47,6 +74,11 @@ pub struct Request {
     /// Reads a 2xx body; Some(text) makes it a refusal (a server saying no with a 200, e.g. a daily quota): not cached,
     /// counted as failing, stale copy served, host held REFUSED_HOLD_SEC.
     pub refused_if: Option<RefusedIf>,
+    /// Ahead of the host's other queued requests (priority ones keep their order).
+    pub priority: bool,
+    /// Behind every other request to the host, even ones queued later: preloading a page nobody looks at yet (the
+    /// page's id as the tag). Set from the [`background`] scope when not given.
+    pub background: Option<String>,
 }
 
 impl Request {
@@ -62,6 +94,8 @@ impl Request {
             cache_key: String::new(),
             no_store: false,
             refused_if: None,
+            priority: false,
+            background: None,
         }
     }
     pub fn post(url: impl Into<String>, body: impl Into<Vec<u8>>) -> Self {
@@ -98,6 +132,16 @@ impl Request {
         self.refused_if = Some(Arc::new(f));
         self
     }
+    /// Ahead of the host's ordinary queued requests (a quote the user waits for).
+    pub fn priority(mut self, on: bool) -> Self {
+        self.priority = on;
+        self
+    }
+    /// Behind the host's other requests until [`promote`]`(tag)` or a foreground caller asks for the same.
+    pub fn background(mut self, tag: impl Into<String>) -> Self {
+        self.background = Some(tag.into());
+        self
+    }
     fn key(&self) -> String {
         if !self.cache_key.is_empty() {
             return self.cache_key.clone();
@@ -115,9 +159,6 @@ impl Request {
             k.push_str(&format!("\n{a}:{b}"));
         }
         k
-    }
-    fn host(&self) -> String {
-        url::Url::parse(&self.url).ok().and_then(|u| u.host_str().map(|h| h.to_lowercase())).unwrap_or_default()
     }
 }
 
@@ -165,7 +206,65 @@ impl Reply {
     }
 }
 
+// --------------------------------------------------------------------------------------------- background scope
+tokio::task_local! {
+    static SCOPE: Option<String>;
+}
+
+/// Every request `f` makes (in this task: not in tasks it spawns) is a background request tagged `tag` (the Qt app's
+/// net::BackgroundScope): the services a page uses can be started ahead of the page without changing them.
+pub async fn background<F: Future>(tag: impl Into<String>, f: F) -> F::Output {
+    SCOPE.scope(Some(tag.into()), f).await
+}
+
+/// `tokio::spawn` that keeps the running task's background tag: a service starting its loader in a task of its own
+/// (`net::spawn(load())` instead of `tokio::spawn(load())`) still queues that loader's requests behind the shown page
+/// when a preload asked for it (in the Qt app every request issued under the scope was tagged).
+pub fn spawn<F>(f: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    match background_tag() {
+        Some(tag) => tokio::spawn(SCOPE.scope(Some(tag), f)),
+        None => tokio::spawn(f),
+    }
+}
+
+/// The background tag of the running task, if any.
+pub fn background_tag() -> Option<String> {
+    SCOPE.try_with(|s| s.clone()).ok().flatten()
+}
+
+/// The background requests with this tag still queued become ordinary ones (the page they were preloading for is now
+/// on screen). Returns how many.
+pub fn promote(tag: &str) -> usize {
+    let hosts: Vec<Arc<Host>> = hosts().lock().values().cloned().collect();
+    let mut n = 0;
+    for h in hosts {
+        let mut q = h.q.lock();
+        let mut lifted = vec![];
+        let mut i = 0;
+        while i < q.queue.len() {
+            if q.queue[i].background.as_deref() == Some(tag) {
+                let mut t = q.queue.remove(i).expect("index checked");
+                t.background = None;
+                lifted.push(t);
+            } else {
+                i += 1;
+            }
+        }
+        n += lifted.len();
+        for t in lifted {
+            insert_by_rank(&mut q.queue, t);
+        }
+    }
+    n
+}
+
 // --------------------------------------------------------------------------------------------- client and hosts
+/// The HTTP client for the code that must hold a connection itself (a WebSocket-like stream): redirects at most 10,
+/// never to a less safe URL, a host switched off or forbidden. Requests go through [`fetch`], not here.
 pub fn client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
@@ -174,12 +273,12 @@ pub fn client() -> &'static reqwest::Client {
             .cookie_store(true)
             .connect_timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::custom(|a| {
-                // a redirect to another host is checked like a request
                 let host = a.url().host_str().unwrap_or("").to_lowercase();
-                if a.previous().len() > 8 {
-                    return a.error("too many redirects");
+                let downgrade = a.previous().last().map(|p| p.scheme() == "https").unwrap_or(false) && a.url().scheme() != "https";
+                if a.previous().len() > MAX_REDIRECTS || downgrade || !matches!(a.url().scheme(), "http" | "https") {
+                    return a.stop();
                 }
-                if sources::for_host(&host).map(|s| s.access == Access::Forbidden).unwrap_or(false) || sources::is_host_disabled(&host) {
+                if !refusal(&host).is_empty() {
                     return a.stop();
                 }
                 a.follow()
@@ -189,33 +288,213 @@ pub fn client() -> &'static reqwest::Client {
     })
 }
 
-struct Host {
-    sem: Arc<Semaphore>,
-    next: tokio::sync::Mutex<Instant>,
-    hold_until: Mutex<Option<Instant>>,
-    backoff_sec: Mutex<i64>,
+/// The client `fetch` sends with: redirects are followed by `send`, hop by hop.
+fn wire() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .cookie_store(true)
+            .connect_timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("http client")
+    })
 }
 
-fn host_state(host: &str) -> Arc<Host> {
-    static H: OnceLock<Mutex<HashMap<String, Arc<Host>>>> = OnceLock::new();
-    let m = H.get_or_init(Default::default);
-    m.lock()
-        .entry(host.to_string())
-        .or_insert_with(|| {
-            Arc::new(Host {
-                sem: Arc::new(Semaphore::new(sources::parallel_for_host(host))),
-                next: tokio::sync::Mutex::new(Instant::now()),
-                hold_until: Mutex::new(None),
-                backoff_sec: Mutex::new(0),
-            })
-        })
-        .clone()
+/// Why a host may not be contacted (switched off in the Sources tab, forbidden by its terms); empty when it may.
+pub fn refusal(host: &str) -> String {
+    if sources::is_host_disabled(host) {
+        return crate::i18n::tr("sources", "source switched off in the Sources tab");
+    }
+    match sources::for_host(host) {
+        Some(s) if s.access == Access::Forbidden => crate::i18n::trf("sources", "source closed to programs by its terms: %1", &[&s.id]),
+        _ => String::new(),
+    }
+}
+
+fn pace_ms(host: &str) -> u64 {
+    match sources::pace_for_host(host) {
+        Some(p) => p,
+        None => {
+            warn_undeclared(host);
+            UNDECLARED_PACE_MS
+        }
+    }
 }
 
 fn warn_undeclared(host: &str) {
     static W: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     if W.get_or_init(Default::default).lock().insert(host.to_string()) {
         log::warn!("[net] undeclared host {host}");
+    }
+}
+
+/// What a queued request is told when it leaves the queue.
+enum Go {
+    /// Send it now; the slot frees the host's place on the wire when dropped.
+    Send(Slot),
+    /// The host asked to be left alone this many more seconds.
+    Held(i64),
+}
+
+struct Ticket {
+    priority: bool,
+    background: Option<String>,
+    /// The in-flight key (identical requests join the one queued).
+    merge: String,
+    tx: oneshot::Sender<Go>,
+}
+
+/// Order in a host's queue: priority, then ordinary, then background requests, each in arrival order. A background
+/// request is never ahead of the shown page, even a "priority" one (it keeps it once promoted).
+fn rank(t: &Ticket) -> u8 {
+    if t.background.is_some() {
+        2
+    } else if t.priority {
+        0
+    } else {
+        1
+    }
+}
+
+fn insert_by_rank(q: &mut VecDeque<Ticket>, t: Ticket) {
+    let r = rank(&t);
+    let at = q.iter().position(|x| rank(x) > r).unwrap_or(q.len());
+    q.insert(at, t);
+}
+
+#[derive(Default)]
+struct HostQ {
+    queue: VecDeque<Ticket>,
+    inflight: usize,
+    /// When the last request was sent (the pace counts from it).
+    last: Option<Instant>,
+    /// The host asked to wait until then.
+    hold_until: Option<Instant>,
+    timer_armed: bool,
+    /// 429 / 503 without Retry-After in a row.
+    strikes: u32,
+}
+
+struct Host {
+    name: String,
+    q: Mutex<HostQ>,
+}
+
+struct Slot {
+    host: Arc<Host>,
+    armed: bool,
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if self.armed {
+            {
+                let mut q = self.host.q.lock();
+                q.inflight = q.inflight.saturating_sub(1);
+            }
+            pump(&self.host);
+        }
+    }
+}
+
+fn hosts() -> &'static Mutex<HashMap<String, Arc<Host>>> {
+    static H: OnceLock<Mutex<HashMap<String, Arc<Host>>>> = OnceLock::new();
+    H.get_or_init(Default::default)
+}
+
+fn host_state(host: &str) -> Arc<Host> {
+    hosts().lock().entry(host.to_string()).or_insert_with(|| Arc::new(Host { name: host.to_string(), q: Mutex::new(HostQ::default()) })).clone()
+}
+
+fn arm(h: &Arc<Host>, q: &mut HostQ, wait: Duration) {
+    if q.timer_armed {
+        return;
+    }
+    let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
+    q.timer_armed = true;
+    let h = h.clone();
+    rt.spawn(async move {
+        tokio::time::sleep(wait + Duration::from_millis(1)).await;
+        h.q.lock().timer_armed = false;
+        pump(&h);
+    });
+}
+
+/// Sends what the host's queue allows now: its places on the wire, its pace, the wait it asked for.
+fn pump(h: &Arc<Host>) {
+    let parallel = sources::parallel_for_host(&h.name).max(1);
+    let pace = Duration::from_millis(pace_ms(&h.name));
+    let mut q = h.q.lock();
+    loop {
+        if q.inflight >= parallel || q.queue.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        if let Some(until) = q.hold_until {
+            if until > now {
+                let left = until - now;
+                if left <= Duration::from_secs(HOLD_MAX_SEC as u64) {
+                    arm(h, &mut q, left);
+                    return;
+                }
+                // a long wait: every queued request answered now, so callers don't sit on a queue for minutes
+                let secs = (left.as_millis() as i64 + 999) / 1000;
+                for t in q.queue.drain(..) {
+                    let _ = t.tx.send(Go::Held(secs));
+                }
+                return;
+            }
+            q.hold_until = None;
+        }
+        if let Some(last) = q.last {
+            let since = now.saturating_duration_since(last);
+            if since < pace {
+                arm(h, &mut q, pace - since);
+                return;
+            }
+        }
+        let t = q.queue.pop_front().expect("queue not empty");
+        match t.tx.send(Go::Send(Slot { host: h.clone(), armed: true })) {
+            Ok(()) => {
+                q.inflight += 1;
+                q.last = Some(now);
+            }
+            // nobody waits for it any more (its caller went away)
+            Err(Go::Send(mut s)) => s.armed = false,
+            Err(Go::Held(_)) => {}
+        }
+    }
+}
+
+/// A caller joined a queued request: it takes the caller's priority, and a foreground caller brings a background one
+/// back into line.
+fn bump(host: &str, merge: &str, priority: bool, foreground: bool) {
+    let h = host_state(host);
+    let mut q = h.q.lock();
+    let Some(i) = q.queue.iter().position(|t| t.merge == merge) else { return };
+    let was = rank(&q.queue[i]);
+    let mut t = q.queue.remove(i).expect("index checked");
+    t.priority |= priority;
+    if foreground {
+        t.background = None;
+    }
+    if rank(&t) == was {
+        q.queue.insert(i, t);
+    } else {
+        insert_by_rank(&mut q.queue, t);
+    }
+}
+
+/// Waits for the request's turn in its host's queue: Ok(slot) to send it, Err(seconds) when the host asked to wait.
+async fn queue_turn(h: &Arc<Host>, r: &Request, merge: &str) -> Result<Slot, i64> {
+    let (tx, rx) = oneshot::channel();
+    insert_by_rank(&mut h.q.lock().queue, Ticket { priority: r.priority, background: r.background.clone(), merge: merge.to_string(), tx });
+    pump(h);
+    match rx.await {
+        Ok(Go::Send(s)) => Ok(s),
+        Ok(Go::Held(s)) => Err(s),
+        Err(_) => Err(0),
     }
 }
 
@@ -229,10 +508,95 @@ struct Meta {
     content_type: String,
 }
 
+fn cache_root() -> PathBuf {
+    let root = crate::paths::cache("http");
+    static PRUNE: std::sync::Once = std::sync::Once::new();
+    PRUNE.call_once(|| schedule_prune(root.clone()));
+    root
+}
+
 fn cache_paths(key: &str) -> (PathBuf, PathBuf) {
     let h = hex::encode(Sha256::digest(key.as_bytes()));
-    let dir = crate::paths::cache("http").join(&h[..2]);
+    let dir = cache_root().join(&h[..2]);
     (dir.join(format!("{h}.json")), dir.join(format!("{h}.body")))
+}
+
+/// Nothing else ever deletes cache files (a user's Qt cache reached 390 MB in a week): pruned 60 s after the first use,
+/// so start-up I/O is not slowed, then once a day for sessions left open.
+fn schedule_prune(root: PathBuf) {
+    let _ = std::thread::Builder::new().name("dw-cache-prune".into()).spawn(move || {
+        std::thread::sleep(Duration::from_secs(60));
+        loop {
+            let (removed, kept) = prune(&root, SystemTime::now(), CACHE_MAX_AGE_SEC, CACHE_MAX_BYTES);
+            if removed > 0 {
+                log::info!("[net] cache: {removed} files removed, {} MB kept", kept >> 20);
+            }
+            std::thread::sleep(Duration::from_secs(24 * 3600));
+        }
+    });
+}
+
+/// Removes the cache entries older than `max_age_sec`, then the oldest until the folder holds at most `max_bytes`.
+/// An entry is this app's `<hash>.json` + `<hash>.body` (removed together) or a Qt app's `<hash>.bin`; temporary files
+/// of a write that never ended go after a day. Only files of the cache folder are looked at: everything is
+/// re-downloadable. Returns (files removed, bytes kept).
+pub fn prune(root: &Path, now: SystemTime, max_age_sec: u64, max_bytes: u64) -> (usize, u64) {
+    struct Entry {
+        files: Vec<(PathBuf, u64)>,
+        mtime: SystemTime,
+    }
+    let mut entries: HashMap<PathBuf, Entry> = HashMap::new();
+    let mut removed = 0;
+    let age = |m: SystemTime| now.duration_since(m).map(|d| d.as_secs()).unwrap_or(0);
+    let Ok(dirs) = std::fs::read_dir(root) else { return (0, 0) };
+    for d in dirs.flatten() {
+        let Ok(files) = std::fs::read_dir(d.path()) else { continue };
+        for f in files.flatten() {
+            let p = f.path();
+            let Ok(md) = f.metadata() else { continue };
+            if !md.is_file() {
+                continue;
+            }
+            let mtime = md.modified().unwrap_or(now);
+            let name = f.file_name().to_string_lossy().into_owned();
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+            if matches!(ext, "json" | "body" | "bin") {
+                let e = entries.entry(p.with_extension("")).or_insert(Entry { files: vec![], mtime });
+                e.files.push((p.clone(), md.len()));
+                e.mtime = e.mtime.max(mtime);
+            } else if name.contains(".tmp") && age(mtime) > 24 * 3600 && std::fs::remove_file(&p).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    let mut list: Vec<Entry> = vec![];
+    for (_, e) in entries {
+        if age(e.mtime) > max_age_sec {
+            for (p, _) in &e.files {
+                if std::fs::remove_file(p).is_ok() {
+                    removed += 1;
+                }
+            }
+        } else {
+            list.push(e);
+        }
+    }
+    let mut total: u64 = list.iter().flat_map(|e| e.files.iter().map(|f| f.1)).sum();
+    if total > max_bytes {
+        list.sort_by_key(|e| e.mtime);
+        for e in &list {
+            if total <= max_bytes {
+                break;
+            }
+            for (p, size) in &e.files {
+                if std::fs::remove_file(p).is_ok() {
+                    removed += 1;
+                    total = total.saturating_sub(*size);
+                }
+            }
+        }
+    }
+    (removed, total)
 }
 
 /// Cached answer (any age) or None; does not touch the network.
@@ -266,14 +630,24 @@ fn store_cache(r: &Request, rep: &Reply) {
     }
 }
 
+/// The fresh cached answer of `r` (younger than its TTL, not refused), if any.
+fn fresh_cached(r: &Request) -> Option<Reply> {
+    if r.ttl_sec == 0 {
+        return None;
+    }
+    let c = cached(r)?;
+    let fresh = c.fetched.map(|f| (Utc::now() - f).num_seconds() < r.ttl_sec as i64).unwrap_or(false);
+    (fresh && c.status < 300 && r.refused_if.as_ref().map(|f| f(&c.body).is_none()).unwrap_or(true)).then_some(c)
+}
+
 /// The Retry-After header (delay-seconds or an HTTP-date) in seconds from now, capped; None when absent or unreadable.
 pub fn retry_after_seconds(value: &str, now: DateTime<Utc>) -> Option<i64> {
     let v = value.trim();
     if v.is_empty() {
         return None;
     }
-    if let Ok(n) = v.parse::<i64>() {
-        return Some(n.clamp(0, RETRY_AFTER_CAP_SEC));
+    if v.bytes().all(|c| c.is_ascii_digit()) {
+        return Some(v.parse::<i64>().unwrap_or(RETRY_AFTER_CAP_SEC).clamp(0, RETRY_AFTER_CAP_SEC));
     }
     DateTime::parse_from_rfc2822(v).ok().map(|d| (d.with_timezone(&Utc) - now).num_seconds().clamp(0, RETRY_AFTER_CAP_SEC))
 }
@@ -301,32 +675,43 @@ pub async fn get(url: impl Into<String>, ttl_sec: u64) -> Reply {
     fetch(Request::get(url).ttl(ttl_sec)).await
 }
 
-/// The request through the cache, the host's pacing and the switches.
-pub async fn fetch(r: Request) -> Reply {
-    let host = r.host();
-    if host.is_empty() {
-        return Reply::fail(0, "bad URL");
+fn net_log() -> bool {
+    static L: OnceLock<bool> = OnceLock::new();
+    *L.get_or_init(|| std::env::var_os("DW_NET_LOG").is_some())
+}
+fn app_clock() -> Instant {
+    static T: OnceLock<Instant> = OnceLock::new();
+    *T.get_or_init(Instant::now)
+}
+
+/// The request through the cache, the host's queue and pacing, and the switches.
+pub async fn fetch(mut r: Request) -> Reply {
+    app_clock();
+    if r.background.is_none() {
+        r.background = background_tag();
     }
-    match sources::for_host(&host) {
-        None => warn_undeclared(&host),
-        Some(s) if s.access == Access::Forbidden => return Reply::fail(0, format!("{} is not used (forbidden by its terms)", s.publisher)),
-        _ => {}
+    let Ok(u) = url::Url::parse(&r.url) else { return Reply::fail(0, "bad URL") };
+    // web requests only: URLs from feeds (images, links) could name file://, ftp:// or an app scheme
+    let host = u.host_str().map(|h| h.to_lowercase()).unwrap_or_default();
+    if !matches!(u.scheme(), "http" | "https") || host.is_empty() {
+        return Reply::fail(0, "only http and https addresses are requested");
     }
-    if sources::is_host_disabled(&host) {
-        return Reply::fail(0, "source switched off in Sources");
+    if sources::for_host(&host).is_none() {
+        warn_undeclared(&host);
     }
-    if r.ttl_sec > 0 {
-        if let Some(c) = cached(&r) {
-            let fresh = c.fetched.map(|f| (Utc::now() - f).num_seconds() < r.ttl_sec as i64).unwrap_or(false);
-            if fresh && c.status < 300 && r.refused_if.as_ref().map(|f| f(&c.body).is_none()).unwrap_or(true) {
-                return c;
-            }
-        }
+    let why = refusal(&host);
+    if !why.is_empty() {
+        return Reply::fail(0, why);
+    }
+    if let Some(c) = fresh_cached(&r) {
+        return c;
     }
     let shareable = r.method == "GET" || r.method == "HEAD";
     let ik = r.inflight_key();
     if shareable {
         if let Some(rx) = join_inflight(&ik) {
+            // the request it joins takes this caller's place in line
+            bump(&host, &ik, r.priority, r.background.is_none());
             // the leader's caller went away (a page closed, its RPC dropped): ask again ourselves
             return match rx.await {
                 Ok(rep) => rep,
@@ -338,7 +723,7 @@ pub async fn fetch(r: Request) -> Reply {
     // the guard removes the key (and with it the waiters' senders, so they ask again) instead of leaving every later
     // identical request waiting forever.
     let mut lead = Lead(shareable.then(|| ik.clone()));
-    let rep = network(&r, &host).await;
+    let rep = network(&r, &host, &ik).await;
     if let Some(key) = lead.0.take() {
         if let Some(waiters) = inflight().lock().remove(&key) {
             for w in waiters {
@@ -372,94 +757,198 @@ fn stale_or(r: &Request, mut fail: Reply) -> Reply {
     fail
 }
 
-async fn network(r: &Request, host: &str) -> Reply {
-    let hs = host_state(host);
-    // a host asking us to wait: short waits delay the queue, long ones fail fast with the stale copy
-    let held: Option<Instant> = { *hs.hold_until.lock() };
-    if let Some(until) = held {
-        let now = Instant::now();
-        if until > now {
-            let left = (until - now).as_secs() as i64;
-            if left > HOLD_MAX_SEC {
-                let mut f = Reply::fail(429, format!("{host} asked to wait {left} s"));
-                f.retry_after_sec = Some(left);
-                return stale_or(r, f);
-            }
-            tokio::time::sleep(until - now).await;
+/// What came back from the wire (after the redirects).
+struct Wired {
+    status: u16,
+    final_url: String,
+    content_type: String,
+    retry_after: Option<i64>,
+    body: Vec<u8>,
+}
+
+/// A redirect leaves the host the request was paced for: the target is checked like a request of its own (switched
+/// off, forbidden, pace); https → http is refused.
+async fn check_redirect(from: &url::Url, to: &url::Url, host: &str) -> Result<(), String> {
+    let scheme = to.scheme();
+    if !matches!(scheme, "http" | "https") || (from.scheme() == "https" && scheme != "https") {
+        return Err("redirect to a less safe URL refused".into());
+    }
+    let th = to.host_str().map(|h| h.to_lowercase()).unwrap_or_default();
+    if th == host || Some(th.as_str()) == from.host_str().map(|h| h.to_lowercase()).as_deref() {
+        return Ok(());
+    }
+    let why = refusal(&th);
+    if !why.is_empty() {
+        return Err(format!("redirect to {th}: {why}"));
+    }
+    let pace = Duration::from_millis(pace_ms(&th));
+    let t = host_state(&th);
+    let wait = {
+        let mut q = t.q.lock();
+        let wait = q.last.map(|l| pace.saturating_sub(l.elapsed())).unwrap_or_default();
+        if wait.is_zero() {
+            q.last = Some(Instant::now());
+            return Ok(());
         }
-    }
-    let _permit = hs.sem.clone().acquire_owned().await;
-    {
-        let pace = Duration::from_millis(sources::pace_for_host(host).unwrap_or(1000));
-        let mut next = hs.next.lock().await;
-        let now = Instant::now();
-        if *next > now {
-            tokio::time::sleep(*next - now).await;
-        }
-        *next = Instant::now() + pace;
-    }
-    let method = reqwest::Method::from_bytes(r.method.as_bytes()).unwrap_or(reqwest::Method::GET);
-    let mut rb = client().request(method, &r.url).timeout(Duration::from_millis(r.timeout_ms));
-    for (k, v) in &r.headers {
-        rb = rb.header(k, v);
-    }
-    if !r.body.is_empty() {
-        rb = rb.body(r.body.clone());
-    }
-    let resp = match rb.send().await {
-        Ok(x) => x,
-        Err(e) => {
-            let msg = if e.is_timeout() { "timeout".to_string() } else if e.is_connect() { format!("cannot connect to {host}") } else { e.to_string() };
-            sources::record_result(host, false, &msg);
-            return stale_or(r, Reply::fail(0, msg));
-        }
+        wait
     };
-    let status = resp.status().as_u16();
-    let final_url = resp.url().to_string();
-    let content_type = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let retry_after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| retry_after_seconds(v, Utc::now()));
-    let body = match resp.bytes().await {
-        Ok(b) => b.to_vec(),
-        Err(e) => {
-            sources::record_result(host, false, &e.to_string());
-            return stale_or(r, Reply::fail(status, e.to_string()));
+    if wait > Duration::from_millis(REDIRECT_WAIT_MAX_MS) {
+        return Err(format!("redirect to {th} refused: too soon for its request pace"));
+    }
+    tokio::time::sleep(wait + Duration::from_millis(1)).await;
+    t.q.lock().last = Some(Instant::now());
+    Ok(())
+}
+
+fn send_error(e: &reqwest::Error, host: &str) -> String {
+    if e.is_timeout() {
+        "timeout".to_string()
+    } else if e.is_connect() {
+        format!("cannot connect to {host}")
+    } else {
+        e.to_string()
+    }
+}
+
+/// Sends the request, following its redirects hop by hop; the transfer timeout counts from the last bytes received.
+async fn send(r: &Request, host: &str) -> Result<Wired, (u16, String)> {
+    let idle = Duration::from_millis(r.timeout_ms.max(1));
+    let mut url = url::Url::parse(&r.url).map_err(|_| (0, "bad URL".to_string()))?;
+    let mut method = reqwest::Method::from_bytes(r.method.as_bytes()).unwrap_or(reqwest::Method::GET);
+    let mut body = r.body.clone();
+    let mut headers = r.headers.clone();
+    for _ in 0..=MAX_REDIRECTS {
+        let mut rb = wire().request(method.clone(), url.clone());
+        for (k, v) in &headers {
+            rb = rb.header(k, v);
         }
-    };
-    if status == 429 || status == 503 {
-        let wait = match retry_after {
-            Some(s) => s,
-            None => {
-                let mut b = hs.backoff_sec.lock();
-                *b = if *b == 0 { BACKOFF_FIRST_SEC } else { (*b * 2).min(BACKOFF_MAX_SEC) };
-                *b
-            }
+        if !body.is_empty() {
+            rb = rb.body(body.clone());
+        }
+        let mut resp = match tokio::time::timeout(idle, rb.send()).await {
+            Err(_) => return Err((0, "timeout".into())),
+            Ok(Err(e)) => return Err((0, send_error(&e, host))),
+            Ok(Ok(x)) => x,
         };
-        *hs.hold_until.lock() = Some(Instant::now() + Duration::from_secs(wait as u64));
-        sources::record_result(host, false, &format!("HTTP {status}"));
-        let mut f = Reply::fail(status, format!("HTTP {status}"));
-        f.retry_after_sec = Some(wait);
+        let status = resp.status();
+        let location = resp.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).map(str::to_string);
+        if status.is_redirection() && status.as_u16() != 304 {
+            if let Some(to) = location.and_then(|l| url.join(&l).ok()) {
+                check_redirect(&url, &to, host).await.map_err(|e| (0, e))?;
+                let code = status.as_u16();
+                if code == 303 || ((code == 301 || code == 302) && method == reqwest::Method::POST) {
+                    method = reqwest::Method::GET;
+                    body.clear();
+                    headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type") && !k.eq_ignore_ascii_case("content-length"));
+                }
+                if to.host_str() != url.host_str() {
+                    // credentials stay with the host they were meant for
+                    headers.retain(|(k, _)| !["authorization", "cookie", "proxy-authorization"].iter().any(|s| k.eq_ignore_ascii_case(s)));
+                }
+                url = to;
+                continue;
+            }
+        }
+        let content_type = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        let retry_after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| retry_after_seconds(v, Utc::now()));
+        let mut buf: Vec<u8> = Vec::with_capacity(resp.content_length().unwrap_or(0).min(64 << 20) as usize);
+        loop {
+            match tokio::time::timeout(idle, resp.chunk()).await {
+                Err(_) => return Err((status.as_u16(), "timeout".into())),
+                Ok(Err(e)) => return Err((status.as_u16(), send_error(&e, host))),
+                Ok(Ok(None)) => break,
+                Ok(Ok(Some(c))) => buf.extend_from_slice(&c),
+            }
+        }
+        return Ok(Wired { status: status.as_u16(), final_url: url.to_string(), content_type, retry_after, body: buf });
+    }
+    Err((0, "too many redirects".into()))
+}
+
+async fn network(r: &Request, host: &str, merge: &str) -> Reply {
+    let hs = host_state(host);
+    let queued = Instant::now();
+    let slot = match queue_turn(&hs, r, merge).await {
+        Ok(s) => s,
+        Err(left) => {
+            let mut f = Reply::fail(429, format!("HTTP 429 (the server asked to wait {left} s)"));
+            f.retry_after_sec = Some(left);
+            return stale_or(r, f);
+        }
+    };
+    // an identical request answered while this one waited: its fresh cached answer is served (the next one goes)
+    if let Some(c) = fresh_cached(r) {
+        return c;
+    }
+    let sent = Instant::now();
+    let res = send(r, host).await;
+    drop(slot); // the host's next request may go (its pace counts from this one's start)
+    let now_ms = Instant::now();
+    let mut rep = match res {
+        Err((status, msg)) => Reply::fail(status, msg),
+        Ok(w) => {
+            let mut rep = Reply { status: w.status, fetched: Some(Utc::now()), content_type: w.content_type, final_url: w.final_url, ..Default::default() };
+            if w.status == 429 || w.status == 503 {
+                rep.retry_after_sec = w.retry_after;
+            }
+            if !(200..300).contains(&w.status) {
+                rep.error = format!("HTTP {}", w.status);
+            }
+            rep.body = Arc::new(w.body);
+            rep
+        }
+    };
+    // a refusal sent as a 200 (a daily quota), and a 429 / 503 that names no wait: the host is left alone a while, its
+    // queue served stale copies; an answer that goes through ends the run
+    {
+        let mut q = hs.q.lock();
+        let hold = |q: &mut HostQ, sec: i64| {
+            let until = Instant::now() + Duration::from_secs(sec.max(0) as u64);
+            q.hold_until = Some(q.hold_until.map(|h| h.max(until)).unwrap_or(until));
+        };
+        if rep.status == 429 || rep.status == 503 {
+            match rep.retry_after_sec {
+                Some(s) if s > 0 => hold(&mut *q, s),
+                _ => {
+                    let wait = (BACKOFF_FIRST_SEC << q.strikes.min(4)).min(BACKOFF_MAX_SEC);
+                    q.strikes += 1;
+                    hold(&mut *q, wait);
+                    rep.retry_after_sec = Some(wait);
+                    if net_log() || q.strikes == 1 {
+                        log::info!("[net] {host} refused (HTTP {}): left alone {wait} s", rep.status);
+                    }
+                }
+            }
+        } else if rep.ok() {
+            if let Some(why) = r.refused_if.as_ref().and_then(|f| f(&rep.body)) {
+                rep.error = why;
+                hold(&mut *q, REFUSED_HOLD_SEC);
+            } else {
+                q.strikes = 0;
+            }
+        }
+    }
+    sources::record_result(host, rep.ok(), &sources::redact_urls(&rep.error));
+    if net_log() {
+        let path = url::Url::parse(&r.url).map(|u| u.path().to_string()).unwrap_or_default();
+        let what = if rep.ok() { "ok".to_string() } else { sources::redact_urls(&rep.error).chars().take(60).collect() };
+        // the queue it waited in: priority, or the page a background preload asked for
+        let line = if r.priority { "  priority".to_string() } else { r.background.as_ref().map(|t| format!("  background {t}")).unwrap_or_default() };
+        eprintln!(
+            "[net] {:>6} ms  {host}{path}  {what}  queued {} ms  wire {} ms  {} B{line}",
+            app_clock().elapsed().as_millis(),
+            sent.duration_since(queued).as_millis(),
+            now_ms.duration_since(sent).as_millis(),
+            rep.body.len()
+        );
+    }
+    if !rep.ok() {
+        let mut f = Reply::fail(rep.status, rep.error.clone());
+        f.retry_after_sec = rep.retry_after_sec;
+        f.final_url = rep.final_url.clone();
+        f.content_type = rep.content_type.clone();
         return stale_or(r, f);
     }
-    *hs.backoff_sec.lock() = 0;
-    if !(200..300).contains(&status) {
-        // a 3xx stopped by the redirect policy (another host switched off) or an HTTP error
-        sources::record_result(host, false, &format!("HTTP {status}"));
-        return stale_or(r, Reply { status, error: format!("HTTP {status}"), final_url, content_type, ..Default::default() });
-    }
-    if let Some(why) = r.refused_if.as_ref().and_then(|f| f(&body)) {
-        *hs.hold_until.lock() = Some(Instant::now() + Duration::from_secs(REFUSED_HOLD_SEC as u64));
-        sources::record_result(host, false, &why);
-        return stale_or(r, Reply::fail(status, why));
-    }
-    sources::record_result(host, true, "");
-    let rep = Reply {
-        status,
-        body: Arc::new(body),
-        fetched: Some(Utc::now()),
-        content_type,
-        final_url,
-        ..Default::default()
-    };
     if !r.no_store {
         store_cache(r, &rep);
     }
@@ -488,5 +977,169 @@ mod tests {
             rx
         };
         assert!(rx.await.is_err(), "the follower learns the leader is gone and asks again");
+    }
+
+    fn ticket(priority: bool, bg: Option<&str>, merge: &str) -> (Ticket, oneshot::Receiver<Go>) {
+        let (tx, rx) = oneshot::channel();
+        (Ticket { priority, background: bg.map(str::to_string), merge: merge.into(), tx }, rx)
+    }
+    fn order(h: &Arc<Host>) -> Vec<String> {
+        h.q.lock().queue.iter().map(|t| t.merge.clone()).collect()
+    }
+
+    // The Qt app's rank: priority, then ordinary, then background, each in arrival order; promote and a foreground
+    // caller bring a background request back into line.
+    #[test]
+    fn queue_order_promote_and_bump() {
+        let h = host_state("queue-order.test");
+        let mut keep = vec![];
+        for (p, bg, m) in [(false, Some("market/x"), "bg1"), (false, None, "a"), (true, None, "p1"), (false, Some("economy/y"), "bg2"), (false, None, "b"), (true, None, "p2"), (true, Some("market/x"), "bgp")] {
+            let (t, rx) = ticket(p, bg, m);
+            keep.push(rx);
+            insert_by_rank(&mut h.q.lock().queue, t);
+        }
+        assert_eq!(order(&h), ["p1", "p2", "a", "b", "bg1", "bg2", "bgp"]);
+        assert_eq!(promote("market/x"), 2);
+        // bg1 is ordinary now, bgp keeps its priority once promoted
+        assert_eq!(order(&h), ["p1", "p2", "bgp", "a", "b", "bg1", "bg2"]);
+        bump("queue-order.test", "bg2", false, true);
+        assert_eq!(order(&h), ["p1", "p2", "bgp", "a", "b", "bg1", "bg2"]);
+        assert!(h.q.lock().queue.iter().all(|t| t.background.is_none()));
+        bump("queue-order.test", "bg1", true, true);
+        assert_eq!(order(&h), ["p1", "p2", "bgp", "bg1", "a", "b", "bg2"]);
+        h.q.lock().queue.clear();
+    }
+
+    // A host that asked to wait long answers the requests already queued at once (they are never sent); a short wait
+    // holds them.
+    #[tokio::test]
+    async fn hold_applies_to_queued_requests() {
+        let h = host_state("hold.test");
+        h.q.lock().hold_until = Some(Instant::now() + Duration::from_secs(120));
+        let r = Request::get("https://hold.test/a");
+        let (a, b) = tokio::join!(queue_turn(&h, &r, "a"), queue_turn(&h, &r, "b"));
+        assert!(matches!(a, Err(s) if (119..=120).contains(&s)));
+        assert!(matches!(b, Err(_)));
+        assert!(h.q.lock().queue.is_empty());
+        assert_eq!(h.q.lock().inflight, 0);
+
+        let h = host_state("hold-short.test");
+        h.q.lock().hold_until = Some(Instant::now() + Duration::from_millis(300));
+        let t0 = Instant::now();
+        let s = queue_turn(&h, &r, "c").await.ok().expect("sent after the short wait");
+        assert!(t0.elapsed() >= Duration::from_millis(290));
+        assert_eq!(h.q.lock().inflight, 1);
+        drop(s);
+        assert_eq!(h.q.lock().inflight, 0);
+    }
+
+    // A caller that went away while queued does not keep the host's place on the wire.
+    #[tokio::test]
+    async fn abandoned_ticket_frees_its_place() {
+        let h = host_state("abandon.test");
+        let r = Request::get("https://abandon.test/");
+        let first = queue_turn(&h, &r, "1").await.ok().expect("first goes at once");
+        {
+            let f = queue_turn(&h, &r, "2");
+            let _ = tokio::time::timeout(Duration::from_millis(10), f).await; // dropped while queued
+        }
+        drop(first);
+        tokio::time::sleep(Duration::from_millis(UNDECLARED_PACE_MS + 50)).await;
+        let q = h.q.lock();
+        assert_eq!(q.inflight, 0);
+        assert!(q.queue.is_empty());
+    }
+
+    #[tokio::test]
+    async fn redirect_checks() {
+        let u = |s: &str| url::Url::parse(s).unwrap();
+        assert_eq!(check_redirect(&u("https://a.test/x"), &u("http://a.test/y"), "a.test").await.unwrap_err(), "redirect to a less safe URL refused");
+        assert!(check_redirect(&u("https://a.test/x"), &u("ftp://a.test/y"), "a.test").await.is_err());
+        assert!(check_redirect(&u("http://a.test/x"), &u("https://a.test/y"), "a.test").await.is_ok());
+        // another host is paced: just used, an undeclared host waits its 250 ms
+        let t0 = Instant::now();
+        assert!(check_redirect(&u("https://a.test/x"), &u("https://redirect-target.test/y"), "a.test").await.is_ok());
+        assert!(check_redirect(&u("https://a.test/x"), &u("https://redirect-target.test/z"), "a.test").await.is_ok());
+        assert!(t0.elapsed() >= Duration::from_millis(UNDECLARED_PACE_MS - 5));
+    }
+
+    #[test]
+    fn retry_after() {
+        let now = Utc::now();
+        assert_eq!(retry_after_seconds("120", now), Some(120));
+        assert_eq!(retry_after_seconds("99999999999", now), Some(RETRY_AFTER_CAP_SEC));
+        assert_eq!(retry_after_seconds("", now), None);
+        assert_eq!(retry_after_seconds("soon", now), None);
+        assert_eq!(retry_after_seconds("-5", now), None);
+    }
+
+    #[test]
+    fn prune_age_size_and_qt_leftovers() {
+        let root = std::env::temp_dir().join(format!("dw-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let d = root.join("ab");
+        std::fs::create_dir_all(&d).unwrap();
+        let now = SystemTime::now();
+        let write = |name: &str, size: usize, age_days: u64| {
+            let p = d.join(name);
+            std::fs::write(&p, vec![0u8; size]).unwrap();
+            let f = std::fs::File::options().write(true).open(&p).unwrap();
+            f.set_modified(now - Duration::from_secs(age_days * 86400)).unwrap();
+        };
+        write("old.json", 10, 40);
+        write("old.body", 100, 40);
+        write("qt-old.bin", 100, 31);
+        write("a.json", 10, 3);
+        write("a.body", 1000, 3);
+        write("b.json", 10, 2);
+        write("b.body", 1000, 2);
+        write("qt-new.bin", 500, 1);
+        write("x.body.tmp123", 5, 2);
+        let (removed, kept) = prune(&root, now, CACHE_MAX_AGE_SEC, 2000);
+        let left: HashSet<String> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        // too old: gone; then the oldest entry (a, both files) until under 2000 bytes
+        assert_eq!(left, ["b.json", "b.body", "qt-new.bin"].iter().map(|s| s.to_string()).collect());
+        assert_eq!(removed, 6);
+        assert_eq!(kept, 1510);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // The transfer timeout counts from the last bytes received: a body that keeps arriving is not cut off.
+    #[tokio::test]
+    async fn transfer_timeout_is_idle_time() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    if req.starts_with("GET /slow") {
+                        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n").await;
+                        for _ in 0..6 {
+                            tokio::time::sleep(Duration::from_millis(150)).await;
+                            let _ = s.write_all(b"x").await;
+                        }
+                    } else if req.starts_with("GET /silent") {
+                        tokio::time::sleep(Duration::from_secs(3)).await;
+                    } else if req.starts_with("GET /moved") {
+                        let _ = s.write_all(b"HTTP/1.1 302 Found\r\nLocation: /slow\r\nContent-Length: 0\r\n\r\n").await;
+                    }
+                });
+            }
+        });
+        let base = format!("http://127.0.0.1:{port}");
+        let rep = fetch(Request::get(format!("{base}/slow")).timeout_ms(400).no_store().stale_on_error(false)).await;
+        assert!(rep.ok(), "{}", rep.describe());
+        assert_eq!(rep.body.len(), 6);
+        let rep = fetch(Request::get(format!("{base}/silent")).timeout_ms(300).no_store().stale_on_error(false)).await;
+        assert_eq!(rep.error, "timeout");
+        let rep = fetch(Request::get(format!("{base}/moved")).timeout_ms(400).no_store().stale_on_error(false)).await;
+        assert!(rep.ok(), "{}", rep.describe());
+        assert!(rep.final_url.ends_with("/slow"));
+        let rep = fetch(Request::get("file:///etc/hosts")).await;
+        assert_eq!(rep.error, "only http and https addresses are requested");
     }
 }

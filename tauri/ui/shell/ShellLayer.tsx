@@ -1,7 +1,8 @@
 // The app shell's services around the header (the Qt app's MainWindow and main.cpp): the documentation and update windows
 // (shellHooks.help / shellHooks.update), keyboard shortcuts, the macOS menu's items (event `app.menu`), system
-// notifications from Rust services (event `app.notify`), the interface zoom, the pages built ahead in the background, and
-// the windows asked for at launch (DW_SHELL_OPEN = options | updates | help:<chapter>[#section], DW_HELP_SEARCH).
+// notifications from Rust services (event `app.notify`) and a click on one (`app.notification.clicked`: its page opens),
+// the interface zoom, the pages built ahead in the background, the windows asked for at launch (DW_SHELL_OPEN = options
+// | updates | help:<chapter>[#section], DW_HELP_SEARCH), the self-test and the dev audits.
 import { useEffect, useRef, useState } from 'react'
 import { inTauri } from '../core/ipc'
 import { hook, useEvent } from '../core/page'
@@ -13,6 +14,7 @@ import { notify } from './notify'
 import { apply as applyZoom, step as zoomStep } from './zoom'
 import { schedulePreloads } from './PageHost'
 import { runSelfTest } from './selftest'
+import { runAudits } from './audit'
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 let launchHandled = false
@@ -37,6 +39,7 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
     if (launchHandled) return
     launchHandled = true
     if (hook('DW_SELFTEST')) setTimeout(() => { runSelfTest().catch((e) => console.error('[selftest]', e)) }, 3000)
+    if (hook('DW_LAYOUT_AUDIT') || hook('DW_PERF_AUDIT')) setTimeout(() => { runAudits() }, 500)
     const go = hook('DW_GOTO')   // --goto tab/sub --goto-at ms
     if (go) setTimeout(() => shellHooks.navigate(go), Number(hook('DW_GOTO_AT') ?? 5000))
     const o = hook('DW_SHELL_OPEN')
@@ -56,6 +59,8 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
   }
   useEvent<{ id: string }>('app.menu', (p) => menu(p.id))
   useEvent<{ title: string; body: string; page: string; sound: boolean; warning: boolean }>('app.notify', (p) => notify(p.title, p.body, p.page, { sound: p.sound, warning: p.warning }))
+  // a notification clicked: the window came forward (src-tauri), its page opens (the Qt app's Alerts::openRequested)
+  useEvent<{ page: string }>('app.notification.clicked', (p) => { if (p.page) shellHooks.navigate(p.page) })
   // keyboard: Cmd/Ctrl+1..9 the main tabs, Cmd+[ / Cmd+] the sub-tabs, F1 / Cmd+? the documentation, Cmd+, the options,
   // Cmd+= / Cmd+- / Cmd+0 the zoom (on macOS inside Tauri the menu's accelerators do the last ones)
   useEffect(() => {

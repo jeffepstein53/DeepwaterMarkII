@@ -15,7 +15,8 @@ use tokio_stream::{wrappers::BroadcastStream, StreamExt};
 async fn rpc(Json(body): Json<Value>) -> Json<Value> {
     let method = body["method"].as_str().unwrap_or("").to_string();
     let args = body.get("args").cloned().unwrap_or(Value::Null);
-    match dw_core::rpc::call(&method, args).await {
+    let bg = body.get("bg").and_then(|v| v.as_str()).map(str::to_string);
+    match dw_core::rpc::call_tagged(&method, args, bg).await {
         Ok(v) => Json(json!({ "ok": v })),
         Err(e) => Json(json!({ "error": e })),
     }

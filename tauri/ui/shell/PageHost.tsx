@@ -2,11 +2,14 @@
 // its selection, filters, zoom and scroll. PageContext tells each page whether it is on screen.
 // Background preload (the Qt app's MainWindow::preloadNext): the pages that load dozens of requests when first shown are
 // built hidden one by one a few seconds after launch (1.5 s apart), so their first visit finds the data there. A hidden
-// page's timers and polls stay paused (usePageActive); only its first loads run.
+// page's timers and polls stay paused (usePageActive); only its first loads run. Those loads are background requests
+// (the Qt app's net::BackgroundScope): the page is mounted in one go inside ipc.withBackground, so the calls of its first
+// effects carry its id, and their requests wait behind the shown page's; opening a page promotes them (net.promote).
 import { Suspense, useEffect, useMemo, useState, Component, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { PageContext } from '../core/page'
 import { t } from '../core/i18n'
-import { call } from '../core/ipc'
+import { call, withBackground } from '../core/ipc'
 import { pageComponent, hasPage, preloadPage } from './registry'
 import { TABS, findPage } from './nav'
 
@@ -14,7 +17,7 @@ class Boundary extends Component<{ id: string; children: ReactNode }, { error: s
   state = { error: null as string | null }
   static getDerivedStateFromError(e: unknown) { return { error: String((e as Error)?.stack ?? e) } }
   render() {
-    if (this.state.error) return <div className="dw-placeholder" style={{ color: 'var(--down)', whiteSpace: 'pre-wrap', textAlign: 'left' }}>{`${this.props.id}\n${this.state.error}`}</div>
+    if (this.state.error) return <div className="dw-placeholder" data-error="1" style={{ color: 'var(--down)', whiteSpace: 'pre-wrap', textAlign: 'left' }}>{`${this.props.id}\n${this.state.error}`}</div>
     return this.props.children
   }
 }
@@ -30,6 +33,7 @@ export const PRELOAD_PAGES = ['global/overview', 'market/technical-heatmap', 'ec
   'global/session-recap', 'market/markets-watch', 'news/bank-research']
 
 let mountHidden: ((id: string) => void) | null = null
+const mounted = new Set<string>()
 let preloadGen = 0
 /** Builds the preload pages hidden, one every 1.5 s, starting after `delayMs` (a new call restarts the chain). */
 export function schedulePreloads(delayMs: number) {
@@ -39,10 +43,12 @@ export function schedulePreloads(delayMs: number) {
     if (gen !== preloadGen) return
     while (i < PRELOAD_PAGES.length) {
       const id = PRELOAD_PAGES[i++]
-      if (!hasPage(id)) continue
-      preloadPage(id)
-      mountHidden?.(id)
-      setTimeout(next, 1500)   // one page per step
+      if (!hasPage(id) || mounted.has(id)) continue   // already built (visited): it loaded when shown
+      preloadPage(id).then(() => {
+        if (gen !== preloadGen) return
+        if (!mounted.has(id)) withBackground(id, () => flushSync(() => mountHidden?.(id)))
+        setTimeout(next, 1500)   // one page per step
+      })
       return
     }
   }
@@ -66,10 +72,13 @@ export function PageHost({ current }: { current: string }) {
   useEffect(() => {
     mountHidden = (id) => setVisited((v) => (v.includes(id) ? v : [...v, id]))
     const h = setTimeout(keepPaperOrdersWatched, 3000)
-    return () => { mountHidden = null; clearTimeout(h) }
+    return () => { mountHidden = null; mounted.clear(); clearTimeout(h) }
   }, [])
   const list = useMemo(() => (visited.includes(current) ? visited : [...visited, current]), [visited, current])
   if (list !== visited) queueMicrotask(() => setVisited(list))
+  for (const id of list) mounted.add(id)
+  // what was being preloaded for this page goes ahead of the other pages' preloads now
+  useEffect(() => { call('net.promote', { tag: current }).catch(() => {}) }, [current])
   return (
     <div className="dw-pages">
       {list.map((id) => {
