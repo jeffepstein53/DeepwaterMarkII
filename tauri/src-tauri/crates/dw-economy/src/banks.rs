@@ -2265,6 +2265,54 @@ async fn probe_polymarket() {
         };
     }
     changed();
+    if rep.ok() || rep.status != 0 {
+        return;
+    }
+    // no answer at all: the certificate the address shows tells a network that blocks the site (in France the ANJ's
+    // block page, *.anj.fr) from Polymarket's failing; read from the handshake, which is then refused (nothing is sent)
+    if let Some(who) = tokio::time::timeout(std::time::Duration::from_secs(15), foreign_certificate("gamma-api.polymarket.com")).await.ok().flatten() {
+        st().lock().poly_status = trf("economy", "Polymarket is blocked on this network: its address answers with the certificate of %1 (a block page, as the ANJ's in France). The connection is not forced; odds above are computed from futures.", &[&who]);
+        changed();
+    }
+}
+
+/// The (last) name of the certificate `host`:443 shows when it is not valid for `host` (None when it is, or on no answer).
+async fn foreign_certificate(host: &str) -> Option<String> {
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+    #[derive(Debug)]
+    struct Peek(std::sync::Arc<Mutex<Option<Vec<u8>>>>, std::sync::Arc<rustls::crypto::CryptoProvider>);
+    impl ServerCertVerifier for Peek {
+        fn verify_server_cert(&self, ee: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
+            *self.0.lock() = Some(ee.to_vec());
+            Err(rustls::Error::General("certificate read, handshake refused".into()))
+        }
+        fn verify_tls12_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Err(rustls::Error::General("refused".into()))
+        }
+        fn verify_tls13_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Err(rustls::Error::General("refused".into()))
+        }
+        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+            self.1.signature_verification_algorithms.supported_schemes()
+        }
+    }
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let seen = std::sync::Arc::new(Mutex::new(None));
+    let cfg = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().ok()?
+        .dangerous().with_custom_certificate_verifier(std::sync::Arc::new(Peek(seen.clone(), provider))).with_no_client_auth();
+    let tcp = tokio::net::TcpStream::connect((host, 443)).await.ok()?;
+    let name = ServerName::try_from(host.to_string()).ok()?;
+    let _ = tokio_rustls::TlsConnector::from(std::sync::Arc::new(cfg)).connect(name.clone(), tcp).await;
+    let der = seen.lock().take()?;
+    let der = CertificateDer::from(der);
+    let cert = webpki::EndEntityCert::try_from(&der).ok()?;
+    if cert.verify_is_valid_for_subject_name(&name).is_ok() {
+        return None;
+    }
+    // the name Qt shows: QMultiMap::values lists the last inserted first
+    let first = cert.valid_dns_names().last().map(|s| s.to_string());
+    first
 }
 
 // ------------------------------------------------------------------------------------------------ views
