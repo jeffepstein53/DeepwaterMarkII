@@ -1,3 +1,4 @@
-// ai/models (LLM) and ai/agents: registerPage('ai/models', () => import('./models/…')), registerPage('ai/agents', …)
+// ai/models (AI › LLM: Local models | Integration) and ai/agents (the four environments)
 import { registerPage } from '../../shell/registry'
-void registerPage
+registerPage('ai/models', () => import('./llm/LlmPage'))
+registerPage('ai/agents', () => import('./agents/AgentsPage'))

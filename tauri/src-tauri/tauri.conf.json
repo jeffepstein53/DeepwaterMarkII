@@ -27,6 +27,9 @@
     ],
     "category": "Finance",
     "shortDescription": "Deepwater market terminal",
-    "copyright": "GPL-3.0-or-later"
+    "copyright": "GPL-3.0-or-later",
+    "externalBin": [
+      "binaries/deepwater-llm"
+    ]
   }
 }

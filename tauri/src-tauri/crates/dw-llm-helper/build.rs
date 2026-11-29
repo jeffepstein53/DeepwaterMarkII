@@ -1,0 +1,54 @@
+// Builds deepwater-llm with CMake from helpers/llm/main.cpp and third_party/llama.cpp (see src/lib.rs).
+use std::path::{Path, PathBuf};
+
+fn main() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    // crates/dw-llm-helper → src-tauri → tauri → the repository
+    let root = manifest.join("../../../..").canonicalize().expect("repository root");
+    let src_tauri = manifest.join("../..").canonicalize().unwrap();
+    for p in ["helpers/llm/main.cpp", "third_party/llama.cpp/CMakeLists.txt"] {
+        println!("cargo:rerun-if-changed={}", root.join(p).display());
+    }
+    println!("cargo:rerun-if-changed=cpp/CMakeLists.txt");
+    println!("cargo:rerun-if-env-changed=DW_LLM_SKIP");
+    if std::env::var("DW_LLM_SKIP").map(|v| v == "1").unwrap_or(false) {
+        println!("cargo:warning=DW_LLM_SKIP=1: deepwater-llm not built");
+        return;
+    }
+    let target = std::env::var("TARGET").unwrap();
+    let exe = if target.contains("windows") { "deepwater-llm.exe" } else { "deepwater-llm" };
+    let mut cfg = cmake::Config::new("cpp");
+    cfg.define("DW_ROOT", root.to_string_lossy().replace('\\', "/")).profile("Release").build_target("deepwater-llm");
+    if which("ninja") {
+        cfg.generator("Ninja");
+    }
+    if target.contains("apple-darwin") {
+        cfg.define("CMAKE_OSX_DEPLOYMENT_TARGET", "11.0");
+    }
+    let out = cfg.build();
+    // build_target skips the install step: the binary is in the build folder
+    let built = [out.join("build").join(exe), out.join("build/Release").join(exe), out.join("bin").join(exe)]
+        .into_iter()
+        .find(|p| p.is_file())
+        .expect("deepwater-llm not found after the CMake build");
+    // next to the executables of this build: OUT_DIR = target/<profile>/build/<pkg>-<hash>/out
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let profile_dir = out_dir.ancestors().nth(3).map(Path::to_path_buf).unwrap();
+    copy(&built, &profile_dir.join(exe));
+    // the Tauri sidecar (bundle.externalBin "binaries/deepwater-llm")
+    let ext = if target.contains("windows") { ".exe" } else { "" };
+    copy(&built, &src_tauri.join("binaries").join(format!("deepwater-llm-{target}{ext}")));
+}
+
+fn copy(from: &Path, to: &Path) {
+    if let Some(p) = to.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    let tmp = to.with_extension("tmp-copy");
+    std::fs::copy(from, &tmp).expect("copy deepwater-llm");
+    std::fs::rename(&tmp, to).expect("place deepwater-llm");
+}
+
+fn which(prog: &str) -> bool {
+    std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| d.join(prog).is_file())).unwrap_or(false)
+}

@@ -1,0 +1,10 @@
+[package]
+name = "dw-llm-helper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Builds deepwater-llm (helpers/llm on the vendored llama.cpp), the sidecar that runs AI › Agents' local models"
+build = "build.rs"
+
+[build-dependencies]
+cmake = "0.1"

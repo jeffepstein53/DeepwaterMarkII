@@ -2,5 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // `Deepwater --mcp-stdio`: the MCP server Claude Code and Claude Desktop start (no window, no Dock icon); it relays
+    // tool calls to the Deepwater open on this computer (crates/dw-ai/src/mcp_bridge.rs)
+    let args: Vec<String> = std::env::args().collect();
+    if dw_ai::mcp_bridge::wanted(&args) {
+        std::process::exit(dw_ai::mcp_stdio());
+    }
     deepwater_lib::run()
 }
