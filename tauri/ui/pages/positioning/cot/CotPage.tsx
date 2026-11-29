@@ -102,7 +102,7 @@ export default function CotPage() {
         const on = m.id === marketId, hov = i === hoverMk
         return (
           <button key={m.id} onClick={() => setMarketId(m.id)} onMouseEnter={() => setHoverMk(i)} onMouseLeave={() => setHoverMk(-1)}
-            style={{ height: phone ? 32 : 25, display: 'inline-flex', alignItems: 'center', gap: 4, padding: m.flagCode ? `0 ${phone ? 9 : 5}px 0 ${phone ? 10 : 6}px` : `0 ${phone ? 12 : 8}px 0 ${phone ? 10 : 6}px`, boxSizing: 'border-box', borderRadius: 2, cursor: 'pointer',
+            style={{ height: phone ? 32 : 25, display: 'inline-flex', alignItems: 'center', gap: 4, padding: m.flagCode ? `0 ${phone ? 13 : 5}px 0 6px` : `0 ${phone ? 16 : 8}px 0 6px`, boxSizing: 'border-box', borderRadius: 2, cursor: 'pointer',
               border: `1px solid ${on ? map('#43381e') : hov ? map('#3d3a26') : map('#2b2a1a')}`, background: on ? map('#302404') : 'transparent',
               font: '11px var(--mono)', color: on ? map('#d5c788') : map('#a09d94'), whiteSpace: 'nowrap' }}>
             {m.flagCode ? <Flag code={m.flagCode} w={16} h={11} /> : null}{tp(m.label)}

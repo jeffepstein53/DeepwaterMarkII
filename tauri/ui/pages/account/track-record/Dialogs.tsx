@@ -1,6 +1,6 @@
 // Dialogs of the Track Record page (the Qt app's TrDialogs): + LOG TRADE / edit, account form, import (statement files
 // and the live bridge).
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../../../core/i18n'
 import { num } from '../../../core/format'
 import { get as getSetting, set as setSetting } from '../../../core/settings'
@@ -10,12 +10,69 @@ import { openPath } from '../../../core/ipc'
 import * as api from '../../../api/account'
 import { Dialog, Field, ask, pickFile, pickFolder } from '../ui'
 import { parseNumber, fxRate, fxSymbolsFor } from '../fx'
-import { longDate, unitLabel } from '../kit'
+import { longDate, unitLabel, localeMonth } from '../kit'
 
 const numText = (v: number | null | undefined) => (v != null && Number.isFinite(v) ? String(+v.toPrecision(10)) : '')
 const numOf = (s: string) => (s.trim() ? parseNumber(s, true) : NaN)
 const toLocalInput = (ms: number) => { const d = new Date(ms); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}` }
 const fromLocalInput = (s: string) => new Date(s).getTime()
+
+/** The Qt app's QDateTimeEdit ("dd MMM yyyy  HH:mm", the interface language's month names, calendar popup): typed
+ *  text is read when the field is left (or Enter), the up / down arrows step the section under the caret. The value is
+ *  a datetime-local string ("2026-11-29T09:36"). */
+function DateTimeField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const show = (v: string) => {
+    const d = new Date(v)
+    if (!Number.isFinite(d.getTime())) return v
+    const p = (n: number) => String(n).padStart(2, '0')
+    return `${p(d.getDate())} ${localeMonth(d.getMonth() + 1)} ${d.getFullYear()}  ${p(d.getHours())}:${p(d.getMinutes())}`
+  }
+  const [text, setText] = useState(show(value))
+  useEffect(() => setText(show(value)), [value])
+  const picker = useRef<HTMLInputElement>(null)
+  const parse = (s: string): string | null => {
+    const m = s.trim().match(/^(\d{1,2})\s+(\S+)\s+(\d{4})\s+(\d{1,2}):(\d{2})$/)
+    if (!m) return null
+    const key = (x: string) => x.toLowerCase().replace('.', '')
+    let mon = -1
+    for (let k = 1; k <= 12; k++) if (key(localeMonth(k)) === key(m[2]) || key(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][k - 1]) === key(m[2])) mon = k
+    const d = new Date(Number(m[3]), mon - 1, Number(m[1]), Number(m[4]), Number(m[5]))
+    if (mon < 0 || d.getDate() !== Number(m[1]) || Number(m[4]) > 23 || Number(m[5]) > 59) return null
+    return toLocalInput(d.getTime())
+  }
+  const commit = () => { const v = parse(text); if (v) onChange(v); else setText(show(value)) }
+  const step = (e: React.KeyboardEvent<HTMLInputElement>, dir: number) => {
+    const d = new Date(value)
+    if (!Number.isFinite(d.getTime())) return
+    const at = e.currentTarget.selectionStart ?? 0
+    const s = show(value), first = s.indexOf(' '), second = s.indexOf(' ', first + 1), year = s.indexOf(' ', second + 1), colon = s.lastIndexOf(':')
+    if (at <= first) d.setDate(d.getDate() + dir)
+    else if (at <= second) d.setMonth(d.getMonth() + dir)
+    else if (at <= year) d.setFullYear(d.getFullYear() + dir)
+    else if (at <= colon) d.setHours(d.getHours() + dir)
+    else d.setMinutes(d.getMinutes() + dir)
+    const caret = at
+    onChange(toLocalInput(d.getTime()))
+    const el = e.currentTarget
+    requestAnimationFrame(() => el.setSelectionRange(caret, caret))
+  }
+  return (
+    <span style={{ position: 'relative', display: 'block' }}>
+      <input value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} style={{ paddingRight: 26 }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit()
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); step(e, e.key === 'ArrowUp' ? 1 : -1) }
+        }} />
+      {/* the calendar popup: the platform's date and time picker over the field's drop-down arrow */}
+      <input ref={picker} type="datetime-local" value={value} tabIndex={-1} aria-hidden onChange={(e) => { if (e.target.value) onChange(e.target.value) }}
+        style={{ position: 'absolute', right: 0, top: 0, width: 24, height: '100%', minHeight: 0, opacity: 0, padding: 0, border: 0, cursor: 'pointer' }}
+        onClick={(e) => { try { (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.() } catch { /* not supported: the field stays typed */ } }} />
+      <svg width="8" height="5" viewBox="0 0 8 5" style={{ position: 'absolute', right: 9, top: '50%', marginTop: -2, pointerEvents: 'none' }}>
+        <path d="M0.5 0.5L4 4L7.5 0.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      </svg>
+    </span>
+  )
+}
 
 /** Instruments of the form (no bonds) with their display names and specs. */
 export function useCatalogue() {
@@ -110,8 +167,8 @@ export function TradeDialog({ trade, ccy, isNew, phone, onClose, onSaved }: { tr
             <button className={`acct-btn short${side === 'short' ? ' on' : ''}`} style={{ flex: 1 }} onClick={() => setSide('short')}>↘ SHORT</button>
           </div>
         </Field>
-        <Field label={t('account', 'Opened (local time)')}><input type="datetime-local" value={open} onChange={(e) => setOpen(e.target.value)} /></Field>
-        <Field label={t('account', 'Closed (local time)')}><input type="datetime-local" value={close} onChange={(e) => setClose(e.target.value)} /></Field>
+        <Field label={t('account', 'Opened (local time)')}><DateTimeField value={open} onChange={setOpen} /></Field>
+        <Field label={t('account', 'Closed (local time)')}><DateTimeField value={close} onChange={setClose} /></Field>
         <Field label={t('account', 'Entry price')}><input value={entry} onChange={(e) => setEntry(e.target.value)} /></Field>
         <Field label={t('account', 'Exit price')}><input value={exit} onChange={(e) => setExit(e.target.value)} /></Field>
         <Field label={t('account', 'Size (lots)')}><input value={lots} onChange={(e) => setLots(e.target.value)} /></Field>

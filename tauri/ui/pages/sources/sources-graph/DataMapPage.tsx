@@ -302,7 +302,7 @@ export default function DataMapPage() {
         {phone ? null : <span title={t('sources', 'The number on a source is how many sub-tabs it feeds; on a sub-tab, how many sources it reads.')}
           style={{ font: '11px var(--sans)', color: c.textMute, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('sources', 'Hover a source or a tab to follow its links')}</span>}
       </div>
-      <div ref={scroller} className="map-scroll">
+      <div ref={scroller} className={`map-scroll${phone ? ' phone' : ''}`}>
         <canvas ref={ref} style={{ display: 'block', width: '100%', height: Math.max(height, L.bottom) }}
           onMouseMove={(e) => {
             if (forced || phone) return

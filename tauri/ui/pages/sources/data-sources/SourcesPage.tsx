@@ -211,7 +211,7 @@ export default function SourcesPage() {
   return (
     <div ref={root} className="src-page" style={{ background: c.bg }}>
       {scrollHead ? null : head}
-      <div className="src-list" style={{ paddingRight: phone ? 0 : 6 }}>
+      <div className={`src-list${phone ? ' phone' : ''}`} style={{ paddingRight: phone ? 0 : 6 }}>
         {scrollHead ? head : null}
         <CheckPanel phone={phone} />
         {all.filter(passes).map((s) => <Card key={s.id} s={s} retail={retail} phone={phone} reload={reload} />)}
