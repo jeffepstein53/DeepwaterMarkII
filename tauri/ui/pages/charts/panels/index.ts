@@ -8,7 +8,7 @@ import { locale } from '../../../core/i18n'
 import type { App } from '../app'
 import type { ChartPane } from '../pane'
 import { BY_ID } from '../defs'
-import { esc, tr, tx, ticker, exchange, fmtPrice, fmtPct, fmtNum, $, $$ } from '../util'
+import { trc, esc, tr, tx, ticker, exchange, fmtPrice, fmtPct, fmtNum, $, $$ } from '../util'
 import { ICON, svg } from '../icons'
 import { PRICE, OP_LABEL, outputsOf, ruleHtml, bindRules, readRules, compileRules } from './rules'
 import { Bottom } from './bottom'
@@ -140,9 +140,9 @@ export function initPanels(app: App): Panels {
     try { [list, log] = await Promise.all([api.alertsList(), api.alertsLog()]) } catch { /* down */ }
     if (my !== seq) return
     const trig: Record<string, string> = { once: tr('only once'), oncePerBar: tr('once per bar'), oncePerBarClose: tr('once per bar close') }
-    $('.al-list', side).innerHTML = list.map((a) => `<div class="card" data-id="${esc(a.id)}"><div class="top"><div><b>${a.watchlist ? esc(tr('Watchlist: %1', a.watchlist)) : esc(ticker(a.symbol))}</b> <span class="muted">${esc(a.tf)}</span><div>${esc(describeAlert(a))}</div><div class="sub">${a.active ? esc(tr('Active')) : esc(tr('Stopped'))} · ${esc(trig[a.trigger] || a.trigger)}${a.webhook ? ` · ${esc(tr('webhook'))}` : ''}${a.fired ? ` · ${esc(tr('fired %1x', a.fired))}` : ''}</div>${a.loadError ? `<div class="sub down">${esc(tx(a.loadError))}</div>` : ''}</div><div class="row-flex" style="flex-wrap:nowrap"><button class="btn small" data-act="toggle">${a.active ? esc(tr('Stop')) : esc(tr('Restart'))}</button><button class="btn small danger" data-act="del">${esc(tr('Delete'))}</button></div></div></div>`).join('') ||
+    $('.al-list', side).innerHTML = list.map((a) => `<div class="card" data-id="${esc(a.id)}"><div class="top"><div><b>${a.watchlist ? esc(tr('Watchlist: %1', a.watchlist)) : esc(ticker(a.symbol))}</b> <span class="muted">${esc(a.tf)}</span><div>${esc(describeAlert(a))}</div><div class="sub">${a.active ? esc(tr('Active')) : esc(tr('Stopped'))} · ${esc(trig[a.trigger] || a.trigger)}${a.webhook ? esc(tr('&nbsp;· webhook').replace('&nbsp;', ' ')) : ''}${a.fired ? esc(tr('&nbsp;· fired %1x', a.fired).replace('&nbsp;', ' ')) : ''}</div>${a.loadError ? `<div class="sub down">${esc(tx(a.loadError))}</div>` : ''}</div><div class="row-flex" style="flex-wrap:nowrap"><button class="btn small" data-act="toggle">${a.active ? esc(trc('Stop', 'alert: stop checking it')) : esc(tr('Restart'))}</button><button class="btn small danger" data-act="del">${esc(tr('Delete'))}</button></div></div></div>`).join('') ||
       `<div class="pad hint-text">${esc(tr('No alerts yet. They run inside the app, so they keep firing with this tab closed as long as the app is running.'))}</div>`
-    $('.al-log', side).innerHTML = log.slice(0, 30).map((e) => `<div class="card"><div>${esc(tx(e.text))}</div><div class="sub">${esc(new Date(e.at).toLocaleString('en-US'))}${e.webhook ? ` · ${esc(tr('webhook %1', tx(e.webhook)))}` : ''}</div></div>`).join('') ||
+    $('.al-log', side).innerHTML = log.slice(0, 30).map((e) => `<div class="card"><div>${esc(tx(e.text))}</div><div class="sub">${esc(new Date(e.at).toLocaleString('en-US'))}${e.webhook ? esc(tr('&nbsp;· webhook %1', tx(e.webhook)).replace('&nbsp;', ' ')) : ''}</div></div>`).join('') ||
       `<div class="pad hint-text">${esc(tr('Nothing has fired yet.'))}</div>`
     $('.al-list', side).onclick = async (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')
@@ -175,10 +175,10 @@ export function initPanels(app: App): Panels {
     const price = p?.shown.at(-1)?.close ?? 0
     const rules = preset.rules || [preset.rule || { left: { kind: 'price', field: 'close' }, op: 'crossesAbove', right: { kind: 'value', v: Number(price.toPrecision(6)) } }]
     const card = app.modal(tr('Create alert'),
-      `<div class="form-grid"><label class="field">${esc(tr('Symbol'))}<input data-sym value="${esc(preset.symbol || p?.cfg.symbol || '')}"></label><label class="field">${esc(tr('Check'))}<select data-scope><option value="">${esc(tr('Just this symbol'))}</option>${Object.keys(app.state.watchlists || {}).map((n) => `<option value="${esc(n)}">${esc(tr('Every symbol on %1', n))}</option>`).join('')}</select></label><label class="field">${esc(tr('Timeframe'))}<input data-tf value="${esc(p?.cfg.tf || '1h')}"></label></div>
+      `<div class="form-grid"><label class="field">${esc(tr('Symbol'))}<input data-sym value="${esc(preset.symbol || p?.cfg.symbol || '')}"></label><label class="field">${esc(trc('Check', 'alert: which symbols it checks'))}<select data-scope><option value="">${esc(tr('Just this symbol'))}</option>${Object.keys(app.state.watchlists || {}).map((n) => `<option value="${esc(n)}">${esc(tr('Every symbol on %1', n))}</option>`).join('')}</select></label><label class="field">${esc(tr('Timeframe'))}<input data-tf value="${esc(p?.cfg.tf || '1h')}"></label></div>
       <h4>${esc(tr('Conditions'))}</h4><div class="rules" data-rules>${rules.map(ruleHtml).join('')}</div>
       <div class="row-flex"><button class="btn small" data-add>${esc(tr('+ Condition'))}</button><label class="field" style="flex-direction:row;align-items:center;gap:6px">${esc(tr('Fire when'))}<select data-match><option value="all">${esc(tr('all are true'))}</option><option value="any">${esc(tr('any is true'))}</option></select></label><span class="hint-text">${esc(tr('Up to 5.'))}</span></div>
-      <div class="form-grid" style="margin-top:8px"><label class="field">${esc(tr('Trigger'))}<select data-trig><option value="once">${esc(tr('Only once'))}</option><option value="oncePerBar">${esc(tr('Once per bar'))}</option><option value="oncePerBarClose">${esc(tr('Once per bar close'))}</option></select></label><label class="field">${esc(tr('Message (optional)'))}<input data-msg placeholder="${esc(tr('BTC broke out'))}"></label></div>
+      <div class="form-grid" style="margin-top:8px"><label class="field">${esc(trc('Trigger', 'alert: when it fires'))}<select data-trig><option value="once">${esc(tr('Only once'))}</option><option value="oncePerBar">${esc(tr('Once per bar'))}</option><option value="oncePerBarClose">${esc(tr('Once per bar close'))}</option></select></label><label class="field">${esc(tr('Message (optional)'))}<input data-msg placeholder="${esc(tr('BTC broke out'))}"></label></div>
       <h4>${esc(tr('Also send to (optional)'))}</h4><div class="row-flex"><input class="in" data-hook placeholder="${esc(tr('Discord, Slack or Telegram webhook URL'))}" style="flex:1"><button class="btn" data-test>${esc(tr('Test'))}</button></div>
       <p class="hint-text">${esc(tr('Telegram: https://api.telegram.org/bot<token>/sendMessage?chat_id=<your id>. Alerts are checked every 15 seconds while the app runs.'))}</p>`,
       { foot: `<button class="btn primary" data-ok>${esc(tr('Create alert'))}</button>`, wide: true })
@@ -220,7 +220,7 @@ export function initPanels(app: App): Panels {
     const my = ++seq
     side.innerHTML = `<div class="pad row-flex"><select class="in" data-v><option value="economic">${esc(tr('Economic'))}</option><option value="earnings">${esc(tr('Earnings'))}</option><option value="dividends">${esc(tr('Dividends'))}</option></select><span class="spacer"></span>${
       calView === 'economic'
-        ? `<select class="in" data-f><option value="all">${esc(tr('All'))}</option><option value="Medium">${esc(tr('Medium + high'))}</option><option value="High">${esc(tr('High impact'))}</option></select>`
+        ? `<select class="in" data-f><option value="all">${esc(trc('All', 'calendar impact filter'))}</option><option value="Medium">${esc(tr('Medium + high'))}</option><option value="High">${esc(tr('High impact'))}</option></select>`
         : `<label class="hint-text" style="display:inline-flex;gap:5px;align-items:center"><input type="checkbox" data-mine ${calMine ? 'checked' : ''}> ${esc(tr('My watchlists'))}</label>`
     }</div><div class="cal-list pad hint-text">${esc(tr('Loading…'))}</div>`
     const vSel = $<HTMLSelectElement>('[data-v]', side)
@@ -246,7 +246,7 @@ export function initPanels(app: App): Panels {
           const d = new Date(r.date!)
           const label = d.toLocaleDateString(loc, { weekday: 'long', day: 'numeric', month: 'short' })
           const head = label !== day ? dayHead((day = label)) : ''
-          return `${head}<div class="card"><div class="top"><span><b>${esc(r.country)}</b> ${esc(r.title)}</span><span class="impact-${esc(r.impact)}">${esc(tr(r.impact || ''))}</span></div><div class="sub">${d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' })}${r.forecast ? ` · ${esc(tr('forecast %1', r.forecast))}` : ''}${r.previous ? ` · ${esc(tr('previous %1', r.previous))}` : ''}</div></div>`
+          return `${head}<div class="card"><div class="top"><span><b>${esc(r.country)}</b> ${esc(r.title)}</span><span class="impact-${esc(r.impact)}">${esc(trc(r.impact || '', 'economic calendar impact'))}</span></div><div class="sub">${d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' })}${r.forecast ? esc(tr(' · forecast %1', r.forecast)) : ''}${r.previous ? esc(tr(' · previous %1', r.previous)) : ''}</div></div>`
         }).join('') || `<div class="pad hint-text">${esc(tr('Nothing at this impact level this week.'))}</div>`
         return
       }
@@ -259,8 +259,8 @@ export function initPanels(app: App): Panels {
         const head = r.date !== day ? dayHead(fmtDay((day = r.date))) : ''
         const star = mine.has(r.symbol) ? ` <span class="up" title="${esc(tr('On your watchlist'))}">●</span>` : ''
         const sub = calView === 'earnings'
-          ? `${esc(tr(r.when || ''))}${r.epsForecast ? ` · ${esc(tr('EPS forecast %1', r.epsForecast))}` : ''}${r.lastYearEps ? ` · ${esc(tr('last year %1', r.lastYearEps))}` : ''}${r.marketCap ? ` · ${esc(tr('cap %1', fmtNum(r.marketCap)))}` : ''}`
-          : `${r.amount != null ? esc(tr('%1 a share', fmtPrice(Number(r.amount)))) : ''}${r.payDate ? ` · ${esc(tr('paid %1', r.payDate))}` : ''}${r.annual ? ` · ${esc(tr('%1 a year', fmtPrice(Number(r.annual))))}` : ''}`
+          ? `${esc(tr(r.when || ''))}${r.epsForecast ? esc(tr(' · EPS forecast %1', r.epsForecast)) : ''}${r.lastYearEps ? esc(tr(' · last year %1', r.lastYearEps)) : ''}${r.marketCap ? esc(tr(' · cap %1', fmtNum(r.marketCap))) : ''}`
+          : `${r.amount != null ? esc(tr('%1 a share', fmtPrice(Number(r.amount)))) : ''}${r.payDate ? esc(tr(' · paid %1', r.payDate)) : ''}${r.annual ? esc(tr(' · %1 a year', fmtPrice(Number(r.annual)))) : ''}`
         return `${head}<div class="card cal-row" data-sym="${esc(r.symbol)}" style="cursor:pointer"><div class="top"><span><b>${esc(r.ticker)}</b>${star} <span class="muted">${esc((r.name || '').slice(0, 34))}</span></span></div><div class="sub">${sub}</div></div>`
       }).join('') || `<div class="pad hint-text">${esc(calMine ? tr('None of your watchlist symbols in the next five trading days.') : tr('Nothing listed for the next five trading days.'))}</div>`
       list.onclick = (e) => { const row = (e.target as HTMLElement).closest<HTMLElement>('.cal-row'); if (row) app.setSymbol(row.dataset.sym!) }

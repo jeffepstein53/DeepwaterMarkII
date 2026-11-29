@@ -411,6 +411,31 @@ pub fn register(r: &mut Registry) {
     r.method("technicaldata.pairs", |_: Value| blocking(|| store().pairs()));
     r.method("technicaldata.pairSpec", |a: MarketArg| blocking(move || store().pair_spec(&a.market)));
     r.method("technicaldata.storedMarket", |a: SymbolArg| blocking(move || bars::stored_market(&a.symbol)));
+    // Charts › Strategy tester (the Qt TesterTab's stored bars): the stored history of a chart's market and timeframe,
+    // its newest bars, and the lower-timeframe bars of the bar magnifier
+    r.method("technicaldata.storedSource", |a: Value| {
+        blocking(move || {
+            let tf = bars::stored_timeframe(a["tfSeconds"].as_i64().unwrap_or(0) as i32);
+            let mk = if tf != 0 { bars::stored_market(a["symbol"].as_str().unwrap_or("")) } else { String::new() };
+            if mk.is_empty() {
+                return json!({ "market": "" });
+            }
+            let st = store().state(&mk, tf);
+            json!({ "market": mk, "tf": tf, "count": st.count, "first": st.first, "last": st.last })
+        })
+    });
+    r.method("technicaldata.newestBars", |a: Value| {
+        blocking(move || bars::newest_bars(a["market"].as_str().unwrap_or(""), a["tf"].as_i64().unwrap_or(0) as i32, a["max"].as_i64().unwrap_or(0)))
+    });
+    r.method("technicaldata.magnifierBars", |a: Value| {
+        blocking(move || {
+            // the test's first and last bar times are all magnifier_bars reads of them
+            let (from, to) = (a["from"].as_i64().unwrap_or(0), a["to"].as_i64().unwrap_or(0));
+            let span = [dw_charts::core::Bar { time: from, ..Default::default() }, dw_charts::core::Bar { time: to, ..Default::default() }];
+            let (sub, tf) = bars::magnifier_bars(a["market"].as_str().unwrap_or(""), a["tf"].as_i64().unwrap_or(0) as i32, &span, a["maxBars"].as_i64().unwrap_or(1_000_000));
+            json!({ "bars": sub, "tf": tf })
+        })
+    });
     r.method("technicaldata.setPaused", |a: PausedArg| async move {
         store().set_paused(&a.market, a.paused);
         Ok(())

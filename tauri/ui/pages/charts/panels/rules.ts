@@ -2,6 +2,7 @@
 // quant-terminal public/js/panels.js (MIT, Copyright (c) 2026 Lewis Jackson — docs/charts/NOTICE.md).
 import { INDICATORS, BY_ID } from '../defs'
 import { esc, tr, tx } from '../util'
+import { lang } from '../../../core/i18n'
 import type { IndicatorDef } from '../../../api/charts'
 
 export const PRICE = ['close', 'open', 'high', 'low', 'volume', 'hl2', 'hlc3', 'ohlc4']
@@ -12,6 +13,13 @@ export const OP_LABEL: Record<string, string> = {
 export type Operand = { kind: 'price'; field: string } | { kind: 'value'; v: number } | { kind: 'ind'; id: string; params: Record<string, any>; output: string } | { kind: 'line'; line: any; label?: string }
 export interface UiRule { left: Operand; op: string; right: Operand }
 
+/** An output as the lists show it: its label in French (the Qt RuleBuilder's outputLabel), its key in English. */
+export function outputLabel(def: IndicatorDef, key: string): string {
+  if (lang() !== 'fr') return key
+  const o = def.outputs.find((x) => x.key === key) as any
+  if (o?.label) return tx(o.label)
+  return key === 'direction' ? tr('direction') : key
+}
 /** Outputs a rule may read: no drawn-only layers, no reads-ahead outputs (they look at later bars). */
 export const outputsOf = (def: IndicatorDef) => [...def.outputs.map((o) => o.key).filter((k) => !(def.readsAhead || []).includes(k)), ...(def.id === 'supertrend' ? ['direction'] : [])]
 const mainInput = (def: IndicatorDef) => (def.inputs || []).find((i) => i.type === 'int' || i.type === 'float')
@@ -32,7 +40,7 @@ export function operandHtml(o: Operand): string {
     const mi = def && mainInput(def)
     if (mi) extra += `<input class="num" data-p="${mi.key}" type="number" step="any" title="${esc(tx(mi.label || mi.key))}" value="${o.params?.[mi.key] ?? mi.default}">`
     const outs = def ? outputsOf(def) : []
-    if (outs.length > 1) extra += `<select data-out>${outs.map((k) => `<option ${k === o.output ? 'selected' : ''}>${k}</option>`).join('')}</select>`
+    if (outs.length > 1) extra += `<select data-out>${outs.map((k) => `<option value="${esc(k)}" ${k === o.output ? 'selected' : ''}>${esc(outputLabel(def!, k))}</option>`).join('')}</select>`
   }
   const lineData = o.kind === 'line' ? ` data-line="${esc(JSON.stringify(o.line))}" data-label="${esc(o.label || 'Drawn line')}"` : ''
   return `<span class="operand"${lineData}><select data-kind>${opts}</select>${extra}</span>`

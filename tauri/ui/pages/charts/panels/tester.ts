@@ -1,15 +1,21 @@
 // The strategy tester (bottom tab) and its gold "Bonus: quant checks" box. Port of quant-terminal public/js/panels.js
 // renderTester / runTester / showResult and quantui.js (MIT, Copyright (c) 2026 Lewis Jackson — docs/charts/NOTICE.md),
 // with the Qt port's Pine strategies (custom .pine files that declare strategy()). Backtests and checks run in dw-charts.
+// Bars: Data › Technical data's stored history of the chart's market and timeframe when it holds more than the chart
+// (the newest 100 000 bars for rules, 20 000 for a Pine strategy; settings key testerStoredBars, on by default), else the
+// chart's own bars (in bar replay: up to the replayed bar).
 import { createChart, AreaSeries, LineSeries, type IChartApi, type Time } from 'lightweight-charts'
 import * as api from '../../../api/charts'
 import type { App } from '../app'
 import { v, MONO } from '../style'
-import { esc, tr, tx, ticker, fmtPrice, fmtPct, parseTf, download, $, $$ } from '../util'
+import { trc, esc, tr, tx, ticker, fmtPrice, fmtPct, parseTf, download, localeDate, localeNum, $, $$ } from '../util'
+import { call } from '../../../core/ipc'
 import { ruleHtml, bindRules, readRules, compileRules, toOperand, defaultRule, type UiRule } from './rules'
 
 const GROUPS = ['entryLong', 'exitLong', 'entryShort', 'exitShort'] as const
 const MONEY = ['initialCapital', 'positionPct', 'feePct', 'slippagePct', 'spreadPct', 'intrabar']
+const STORED_RULES = 100000, STORED_PINE = 20000   // newest stored bars a test takes (the gold box runs 26 more)
+interface StoredSource { market: string; tf?: number; count?: number; first?: number; last?: number }
 
 export class Tester {
   private groups: Record<string, UiRule[]> | null = null
@@ -24,6 +30,8 @@ export class Tester {
   private lastResult: any = null
   private equityChart: IChartApi | null = null
   private el: HTMLElement | null = null
+  private storedRunning = false
+  private runGen = 0
   constructor(private app: App) {
     api.exampleStrategies().then((x) => {
       this.examples = x
@@ -55,7 +63,9 @@ export class Tester {
     const pineOpts = this.pine.length ? `<optgroup label="${esc(tr('Pine strategies'))}">${this.pine.map((p) => `<option value="pn:${esc(p.file)}">${esc(p.file.replace(/\.pine$/, ''))}</option>`).join('')}</optgroup>` : ''
     el.innerHTML = `<div class="tester"><div class="left">
       <div class="row-flex"><select class="in" data-preset><option value="">${esc(tr('Load a strategy…'))}</option><optgroup label="${esc(tr('Examples'))}">${this.examples.map((x) => `<option value="ex:${esc(x.name)}">${esc(tr(x.name))}</option>`).join('')}</optgroup>${saved.length ? `<optgroup label="${esc(tr('Saved'))}">${saved.map((n) => `<option value="sv:${esc(n)}">${esc(n)}</option>`).join('')}</optgroup>` : ''}${pineOpts}</select><button class="btn primary" data-run>${esc(tr('Run on chart'))}</button></div>
-      ${this.pineStrategy ? `<p class="hint-text">${esc(tr('Pine strategies'))}: <b>${esc(this.pineStrategy.file)}</b></p>` : ''}
+      <div class="row-flex"><label class="field">${esc(tr('Bars'))}<select class="in" data-bars disabled><option>${esc(tr('The chart has no bars yet'))}</option></select></label></div>
+      ${this.pineStrategy ? `<p class="hint-text">${tr('<b>%1</b> is a Pine strategy: its own entries, exits, position size and costs apply, filled by PineTS as TradingView fills orders. Pick another strategy to go back to the rules. To change its inputs, edit the file in the Indicator editor.', esc(this.pineStrategy.file))}</p>` : ''}
+      <div data-rules-part${this.pineStrategy ? ' hidden' : ''}>
       <p class="hint-text">${esc(tr("Entry conditions must all be true. Exits can need all of theirs or just one. Leave a section empty to skip it. Signals use the bar's close and fill at the next bar's open."))}</p>
       ${group('entryLong', 'Buy (enter long) when')}${group('exitLong', 'Sell (exit long) when')}${group('entryShort', 'Enter short when')}${group('exitShort', 'Exit short when')}
       <h4>${esc(tr('Exits'))}</h4><div class="row-flex"><label class="field">${esc(tr('Exit when'))}<select class="in" data-s="exitMatch"><option value="all"${this.settings.exitMatch === 'any' ? '' : ' selected'}>${esc(tr('all exit conditions are true'))}</option><option value="any"${this.settings.exitMatch === 'any' ? ' selected' : ''}>${esc(tr('any one exit condition is true'))}</option></select></label>${num('maxBarsInTrade', 'Exit after this many bars (0 = off)', '1')}</div>
@@ -67,6 +77,7 @@ export class Tester {
       <h4>${esc(tr('Your own data'))}</h4><div class="row-flex"><button class="btn small" data-imp="bars">${esc(tr('Import bars (CSV)'))}</button><button class="btn small" data-imp="signal">${esc(tr('Import signal (CSV)'))}</button><input type="file" data-file accept=".csv,.txt,text/csv" hidden></div>
       <p class="hint-text">${esc(tr("Bars: time, open, high, low, close and volume, one symbol per file (an Alpaca export works as it is). They chart as CSV:NAME on their own timeframe and longer. Signal: time and position, 1 long, 0 flat, -1 short, from that bar's close. It loads here as rules, so Run on chart and the quant checks test your strategy as written."))}</p>
       <div class="row-flex" style="margin-top:12px"><button class="btn" data-save>${esc(tr('Save strategy'))}</button><button class="btn" data-json>${esc(tr('Edit as JSON'))}</button></div>
+      </div>
     </div><div class="right" data-out><div class="hint-text">${tr('Pick or build a strategy, then press <b>Run on chart</b>. It runs on the active chart\'s symbol and timeframe.')}</div></div></div>`
     for (const k of GROUPS) bindRules($(`[data-g="${k}"]`, el))
     $$<HTMLElement>('[data-add]', el).forEach((b) => { b.onclick = () => $(`[data-g="${b.dataset.add}"]`, el).insertAdjacentHTML('beforeend', ruleHtml(defaultRule())) })
@@ -91,6 +102,9 @@ export class Tester {
       this.render(el)
     }
     $('[data-run]', el).onclick = () => this.run(el)
+    const barsSel = $<HTMLSelectElement>('[data-bars]', el)
+    barsSel.onchange = () => { this.app.settings.testerStoredBars = barsSel.value === 'stored'; this.app.persist() }
+    void this.refreshBarsSource()
     const file = $<HTMLInputElement>('[data-file]', el)
     let impKind = 'bars'
     $$<HTMLElement>('[data-imp]', el).forEach((b) => { b.onclick = () => { impKind = b.dataset.imp!; file.value = ''; file.click() } })
@@ -164,9 +178,85 @@ export class Tester {
     } catch { /* none */ }
   }
 
+  private useStored() { return this.app.settings.testerStoredBars !== false }
+  /** Data › Technical data's history of the active chart's market and timeframe, when it holds more than the chart. */
+  private async storedSource(): Promise<StoredSource> {
+    const p = this.app.active
+    if (!p || p.replay) return { market: '' }   // bar replay tests up to the replayed bar: the chart's bars
+    let sec = 0
+    try { sec = parseTf(p.cfg.tf).seconds } catch { return { market: '' } }
+    const s = await call<StoredSource>('technicaldata.storedSource', { symbol: p.cfg.symbol, tfSeconds: sec }).catch((): StoredSource => ({ market: '' }))
+    if (!s.market || (s.count ?? 0) <= p.bars.length) return { market: '' }   // the chart already holds as much
+    return s
+  }
+  /** The Bars list: the stored history (when it holds more) and the chart's bars. */
+  async refreshBarsSource() {
+    const sel = this.el?.querySelector<HTMLSelectElement>('[data-bars]')
+    if (!sel) return
+    const p = this.app.active
+    const src = await this.storedSource()
+    if (!sel.isConnected) return
+    const cap = this.pineStrategy ? STORED_PINE : STORED_RULES
+    const opts: [string, string][] = []
+    if (src.market) {
+      const n = src.count ?? 0
+      opts.push(['stored', n > cap ? tr('Data › Technical data: the newest %1 of %2 stored bars', localeNum(cap), localeNum(n)) : tr('Data › Technical data: %1 bars since %2', localeNum(n), localeDate((src.first ?? 0) * 1000))])
+    }
+    if (p && p.bars.length) opts.push(['chart', p.replay ? tr("The chart's bars, up to the replayed bar") : tr("The chart's bars: %1 since %2", localeNum(p.bars.length), localeDate(p.bars[0].time * 1000))])
+    else opts.push(['chart', tr('The chart has no bars yet')])
+    sel.innerHTML = opts.map(([v2, t]) => `<option value="${v2}">${esc(t)}</option>`).join('')
+    sel.value = src.market && this.useStored() ? 'stored' : 'chart'
+    sel.disabled = opts.length < 2
+    sel.title = src.market ? tr("The stored history goes back to the exchange's first day; the bar magnifier then uses the stored lower-timeframe bars.")
+      : tr('Data › Technical data stores BTCUSDT (Binance) on 1m, 5m, 15m, 1h, 4h, 1D and 1W; other charts test on their own bars.')
+  }
+  /** A test on Data › Technical data's newest stored bars (the Qt TesterTab::runStored). */
+  private async runStored(el: HTMLElement, src: StoredSource) {
+    const p = this.app.active
+    if (!p) return
+    if (this.storedRunning) return this.app.toast(tr('The test is still running.'))
+    const pine = this.pineStrategy
+    let strat: api.Strategy | null = null
+    if (!pine) {
+      try { strat = this.read(el) } catch (e: any) { return this.app.toast(esc(e.message), 'err') }
+      if (!strat.entryLong?.length && !strat.entryShort?.length) return this.app.toast(tr('Add at least one entry condition.'), 'err')
+    }
+    this.storedRunning = true
+    const gen = ++this.runGen
+    this.app.toast(tr('Testing on Data › Technical data…'))
+    const cap = pine ? STORED_PINE : STORED_RULES
+    try {
+      const bars = await call<api.Bar[]>('technicaldata.newestBars', { market: src.market, tf: src.tf, max: cap })
+      let sub: api.Bar[] = [], subTf = ''
+      if (!pine && strat!.intrabar === 'magnifier' && bars.length) {
+        const m = await call<{ bars: api.Bar[]; tf: string }>('technicaldata.magnifierBars', { market: src.market, tf: src.tf, from: bars[0].time, to: bars[bars.length - 1].time, maxBars: 1000000 })
+        sub = m.bars; subTf = m.tf
+      }
+      if (gen !== this.runGen || this.app.active !== p) return   // the chart changed, or a newer run started meanwhile
+      if (!bars.length) return this.app.toast(tr('Data › Technical data has no bars for this chart yet.'), 'err')
+      const stored = src.count ?? bars.length
+      let note = stored > cap ? tr('Data › Technical data: the newest %1 of %2 stored bars', localeNum(cap), localeNum(stored)) : tr('Data › Technical data: the whole stored history')
+      if (sub.length) note += ' · ' + tr('magnifier on %1 stored %2 bars', localeNum(sub.length), subTf)
+      if (pine) {
+        this.app.toast(tr('Running %1…', esc(pine.file)))
+        const r = await api.pineStrategy(pine.code, { bars }, { chartSymbol: p.cfg.symbol, timeframe: undefined })
+        if (r.error) throw new Error(r.error)
+        this.finish(p, bars, { ...r.result }, { initialCapital: Number(r.config?.initial_capital ?? r.config?.initialCapital ?? 10000) }, null, pine, note)
+        return
+      }
+      const r = await api.backtest({ bars }, strat!, { subBars: sub.length ? sub : undefined })
+      this.finish(p, bars, r, strat, sub.length ? sub : null, null, note)
+    } catch (e: any) { this.app.toast(esc(tx(e.message)), 'err') } finally { this.storedRunning = false }
+  }
+
   private async run(el: HTMLElement) {
     const p = this.app.active
     if (!p?.bars.length) return this.app.toast(tr('The active chart has no data yet.'), 'err')
+    // Data › Technical data holds more of this market and timeframe than the chart: the test runs on the stored history
+    if (this.useStored()) {
+      const src = await this.storedSource()
+      if (src.market) return this.runStored(el, src)
+    }
     const bars = p.replay ? p.bars.slice(0, p.replay.index + 1) : p.bars
     if (this.pineStrategy) {
       try {
@@ -197,8 +287,8 @@ export class Tester {
       this.finish(p, bars, r, strat, subBars ?? null, null)
     } catch (e: any) { this.app.toast(esc(tx(e.message)), 'err') }
   }
-  private finish(p: any, bars: api.Bar[], r: any, strat: any, subBars: api.Bar[] | null, pine: { file: string; code: string } | null) {
-    this.lastResult = { ...r, symbol: p.cfg.symbol, tf: p.cfg.tf, bars, strat, subBars, pine }
+  private finish(p: any, bars: api.Bar[], r: any, strat: any, subBars: api.Bar[] | null, pine: { file: string; code: string } | null, dataNote = '') {
+    this.lastResult = { ...r, symbol: p.cfg.symbol, tf: p.cfg.tf, bars, strat, subBars, pine, dataNote }
     p.extraMarkers = (r.trades as api.Trade[]).flatMap((t) => [
       { time: t.entryTime, position: t.side === 'long' ? 'belowBar' : 'aboveBar', shape: t.side === 'long' ? 'arrowUp' : 'arrowDown', color: t.side === 'long' ? '#2962ff' : '#ff6d00', text: t.side === 'long' ? tr('Buy') : tr('Short') },
       { time: t.exitTime, position: t.side === 'long' ? 'aboveBar' : 'belowBar', shape: 'circle', color: t.pnl >= 0 ? '#089981' : '#f23645', text: `${t.pnlPct >= 0 ? '+' : ''}${t.pnlPct.toFixed(1)}%` },
@@ -213,12 +303,12 @@ export class Tester {
     const s: api.Stats = r.stats
     const stat = (k: string, val: any, cls = '') => `<div class="stat"><div class="k">${esc(tr(k))}</div><div class="v ${cls}">${val ?? '—'}</div></div>`
     const pc = (val: number | null) => (val == null ? '—' : `${val >= 0 ? '+' : ''}${val}%`)
-    const day = (t: number) => new Date(t * 1000).toLocaleDateString('en-US')
-    out.innerHTML = `<div class="row-flex"><b>${esc(ticker(r.symbol))} ${esc(r.tf)}</b><span class="hint-text">${r.bars.length} ${esc(tr('Bars').toLowerCase())} · ${day(r.bars[0].time)} – ${day(r.bars[r.bars.length - 1].time)}${s.feesAndSlippage ? ` · ${esc(tx(s.feesAndSlippage))}` : ''}${s.fills ? ` · ${esc(tx(s.fills))}` : ''}</span><span class="spacer"></span><button class="btn small" data-csv>${esc(tr('Export trades (CSV)'))}</button><button class="btn small" data-clear>${esc(tr('Clear chart marks'))}</button></div>
+    const day = (t: number) => localeDate(t * 1000)
+    out.innerHTML = `<div class="row-flex"><b>${esc(ticker(r.symbol))} ${esc(r.tf)}</b><span class="hint-text">${r.bars.length} ${esc(tr('Bars').toLowerCase())} · ${day(r.bars[0].time)} – ${day(r.bars[r.bars.length - 1].time)}${r.dataNote ? ` · ${esc(r.dataNote)}` : ''}${s.feesAndSlippage ? ` · ${esc(tx(s.feesAndSlippage))}` : ''}${s.fills ? ` · ${esc(tx(s.fills))}` : ''}</span><span class="spacer"></span><button class="btn small" data-csv>${esc(tr('Export trades (CSV)'))}</button><button class="btn small" data-clear>${esc(tr('Clear chart marks'))}</button></div>
       <div class="stats">${stat('Net profit', pc(s.netProfitPct), (s.netProfitPct ?? 0) >= 0 ? 'up' : 'down')}${stat('Buy and hold', pc(s.buyHoldPct), (s.buyHoldPct ?? 0) >= 0 ? 'up' : 'down')}${stat('Max drawdown', s.maxDrawdownPct == null ? '—' : `-${s.maxDrawdownPct}%`, 'down')}${stat('Trades', s.totalTrades)}${stat('Win rate', s.winRatePct == null ? '—' : `${s.winRatePct}%`)}${stat('Profit factor', s.profitFactor)}${stat('Sharpe', s.sharpe)}${stat('Sortino', s.sortino)}${stat('Avg trade', pc(s.avgTradePct))}${stat('Time in market', s.exposurePct == null ? '—' : `${s.exposurePct}%`)}</div>
       <div class="equity" data-eq></div>
       <div data-quant></div>
-      <table class="t"><thead><tr><th>${esc(tr('Side'))}</th><th>${esc(tr('Entry'))}</th><th>${esc(tr('Exit'))}</th><th>${esc(tr('Entry price'))}</th><th>${esc(tr('Exit price'))}</th><th>${esc(tr('P&L %'))}</th><th>${esc(tr('Bars'))}</th><th class="l">${esc(tr('Exit reason'))}</th></tr></thead><tbody>${(r.trades as api.Trade[]).slice().reverse().slice(0, 300)
+      <table class="t"><thead><tr><th>${esc(tr('Side'))}</th><th>${esc(tr('Entry'))}</th><th>${esc(trc('Exit', 'trade exit time'))}</th><th>${esc(tr('Entry price'))}</th><th>${esc(tr('Exit price'))}</th><th>${esc(tr('P&L %'))}</th><th>${esc(tr('Bars'))}</th><th class="l">${esc(tr('Exit reason'))}</th></tr></thead><tbody>${(r.trades as api.Trade[]).slice().reverse().slice(0, 300)
         .map((t) => `<tr><td>${esc(tr(t.side))}</td><td>${new Date(t.entryTime * 1000).toLocaleString('en-US')}</td><td>${new Date(t.exitTime * 1000).toLocaleString('en-US')}</td><td>${fmtPrice(t.entryPrice)}</td><td>${fmtPrice(t.exitPrice)}</td><td class="${t.pnl >= 0 ? 'up' : 'down'}">${t.pnlPct.toFixed(2)}%</td><td>${t.bars}</td><td class="l">${esc(tx(t.exitReason))}</td></tr>`).join('')}</tbody></table>`
     $('[data-csv]', out).onclick = async () => {
       const csv = r.csv ?? (await api.backtest({ bars: r.bars }, r.strat).then((x) => x.csv).catch(() => ''))

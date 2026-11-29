@@ -6,7 +6,7 @@ import * as api from '../../../api/charts'
 import type { App } from '../app'
 import type { ChartPane } from '../pane'
 import type { Panels } from './index'
-import { esc, tr, ticker, fmtPrice, fmtPct, fmtNum, $ } from '../util'
+import { trc, esc, tr, ticker, fmtPrice, fmtPct, fmtNum, $ } from '../util'
 
 const freshAccount = () => ({ initial: 100000, cash: 100000, feePct: 0.05, positions: {} as Record<string, { qty: number; avg: number }>, orders: [] as any[], history: [] as any[] })
 
@@ -75,7 +75,7 @@ export class Paper {
     const pos = el.querySelector('[data-pos]')
     if (pos) pos.innerHTML = Object.entries(p.positions).map(([s, x]: [string, any]) => {
       const px = this.price(s) ?? x.avg, pnl = x.qty * (px - x.avg)
-      return `<tr data-s="${esc(s)}"><td><b>${esc(ticker(s))}</b></td><td>${esc(x.qty > 0 ? tr('Long') : tr('Short'))}</td><td>${fmtNum(Math.abs(x.qty), 4)}</td><td>${fmtPrice(x.avg)}</td><td>${fmtPrice(px)}</td><td class="${pnl >= 0 ? 'up' : 'down'}">${fmtPrice(pnl)} (${fmtPct(((px - x.avg) / x.avg) * 100 * Math.sign(x.qty))})</td><td><button class="btn small" data-close="${esc(s)}">${esc(tr('Close'))}</button></td></tr>`
+      return `<tr data-s="${esc(s)}"><td><b>${esc(ticker(s))}</b></td><td>${esc(x.qty > 0 ? tr('Long') : tr('Short'))}</td><td>${fmtNum(Math.abs(x.qty), 4)}</td><td>${fmtPrice(x.avg)}</td><td>${fmtPrice(px)}</td><td class="${pnl >= 0 ? 'up' : 'down'}">${fmtPrice(pnl)} (${fmtPct(((px - x.avg) / x.avg) * 100 * Math.sign(x.qty))})</td><td><button class="btn small" data-close="${esc(s)}">${esc(trc('Close', 'close a position'))}</button></td></tr>`
     }).join('') || `<tr><td colspan="7" class="l muted">${esc(tr('No open positions.'))}</td></tr>`
   }
   render(el: HTMLElement) {
@@ -84,8 +84,8 @@ export class Paper {
     const sym = this.app.active?.cfg.symbol || ''
     const px = this.price(sym) ?? this.app.active?.bars.at(-1)?.close
     el.innerHTML = `<div class="tester"><div class="left">
-      <h4 style="margin-top:0">${esc(tr('Order ticket · %1', ticker(sym)))} ${px ? `<span class="muted">${fmtPrice(px)}</span>` : ''}</h4>
-      <div class="row-flex"><label class="field">${esc(tr('Type'))}<select data-type><option value="market">${esc(tr('Market'))}</option><option value="limit">${esc(tr('Limit'))}</option><option value="stop">${esc(tr('Stop'))}</option></select></label><label class="field">${esc(tr('Price'))}<input data-price type="number" step="any" value="${px ? Number(px.toPrecision(6)) : ''}" style="width:110px"></label><label class="field">${esc(tr('Amount ($)'))}<input data-amt type="number" step="any" value="1000" style="width:100px"></label></div>
+      <h4 style="margin-top:0">${esc(tr('Order ticket') + ' · ' + ticker(sym))} ${px ? `<span class="muted">${fmtPrice(px)}</span>` : ''}</h4>
+      <div class="row-flex"><label class="field">${esc(tr('Type'))}<select data-type><option value="market">${esc(trc('Market', 'order type'))}</option><option value="limit">${esc(tr('Limit'))}</option><option value="stop">${esc(tr('Stop'))}</option></select></label><label class="field">${esc(tr('Price'))}<input data-price type="number" step="any" value="${px ? Number(px.toPrecision(6)) : ''}" style="width:110px"></label><label class="field">${esc(tr('Amount ($)'))}<input data-amt type="number" step="any" value="1000" style="width:100px"></label></div>
       <div class="row-flex" style="margin-top:6px"><label class="field">${esc(tr('Stop loss % (optional)'))}<input data-sl type="number" step="any" style="width:90px"></label><label class="field">${esc(tr('Take profit % (optional)'))}<input data-tp type="number" step="any" style="width:90px"></label></div>
       <div class="row-flex" style="margin-top:10px"><button class="btn primary" data-buy style="background:var(--c-up);border-color:var(--c-up)">${esc(tr('Buy'))}</button><button class="btn primary" data-sell style="background:var(--c-down);border-color:var(--c-down)">${esc(tr('Sell / short'))}</button></div>
       <h4>${esc(tr('Account'))}</h4><div class="row-flex"><label class="field">${esc(tr('Starting balance'))}<input data-init type="number" value="${p.initial}" style="width:110px"></label><label class="field">${esc(tr('Fee % per trade'))}<input data-fee type="number" step="any" value="${p.feePct}" style="width:80px"></label><button class="btn danger" data-reset style="align-self:end">${esc(tr('Reset account'))}</button></div>

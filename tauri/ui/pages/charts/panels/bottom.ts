@@ -79,9 +79,13 @@ export class Bottom {
       if (!this.collapsed && this.tab === 'financials') void this.financials.render(this.body)
     }
     if (this.tab === 'paper' && !this.collapsed) this.paper.render(this.body)
+    if (this.tab === 'tester' && !this.collapsed) void this.tester.refreshBarsSource()
   }
   onTheme() { this.render() }
-  onReplayChange() { if (this.tab === 'paper' && !this.collapsed) this.paper.render(this.body) }
+  onReplayChange() {
+    if (this.tab === 'paper' && !this.collapsed) this.paper.render(this.body)
+    if (this.tab === 'tester' && !this.collapsed) void this.tester.refreshBarsSource()
+  }
   onReplayBar(pane: ChartPane, bar: api.Bar) { this.paper.onReplayBar(pane, bar, this.tab === 'paper' && !this.collapsed ? this.body : null) }
   onCustomChanged() {
     void this.tester.refreshPine().then(() => { if (this.tab === 'tester' && !this.collapsed) this.tester.render(this.body) })
