@@ -3,6 +3,8 @@
 // drawings stay put when you change timeframe.
 import type { ISeriesApi, SeriesType, SeriesAttachedParameter, Time, IPrimitivePaneView, ISeriesPrimitive } from 'lightweight-charts'
 import { SANS } from './style'
+import { tr } from './util'
+import { lang } from '../../core/i18n'
 
 export interface Tool { id: string; label: string; points?: number; icon: string }
 export const TOOLS: Tool[] = [
@@ -142,7 +144,10 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         const bars = Math.round((this.pane.logicalOf(b.time) ?? 0) - (this.pane.logicalOf(a.time) ?? 0))
         const diff = b.price - a.price, pct = (diff / a.price) * 100
         ctx.fillStyle = (up ? COLORS.up : COLORS.down) + '1)'
-        label(`${diff >= 0 ? '+' : ''}${price(diff)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)  ${bars} bars`, (a.x + b.x) / 2, b.y + (up ? -14 : 14), 'center',
+        // n only picks the French singular / plural ("barre" / "barres"); the English text is the source
+        let mtext = tr('%1%2 (%3%4%)  %5 bars', diff >= 0 ? '+' : '', price(diff), pct >= 0 ? '+' : '', pct.toFixed(2), bars)
+        if (lang() === 'fr' && Math.abs(bars) < 2) mtext = mtext.replace(/ barres$/, ' barre')
+        label(mtext, (a.x + b.x) / 2, b.y + (up ? -14 : 14), 'center',
           (up ? COLORS.up : COLORS.down) + '0.9)')
         break
       }
@@ -158,15 +163,15 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
         ctx.fillStyle = COLORS.down + '0.18)'; ctx.fillRect(x1, a.y, w, ys - a.y)
         ctx.strokeStyle = '#787b86'; line(x1, a.y, x1 + w, a.y)
         ctx.fillStyle = COLORS.up + '1)'
-        label(`Target ${price(target)} (${(((target - a.price) / a.price) * 100 * dir).toFixed(2)}%)`, x1 + w / 2, yt + (dir > 0 ? 10 : -10), 'center', COLORS.up + '0.9)')
-        label(`Stop ${price(stop)} (${(((a.price - stop) / a.price) * 100 * dir).toFixed(2)}%)`, x1 + w / 2, ys + (dir > 0 ? -10 : 10), 'center', COLORS.down + '0.9)')
+        label(tr('Target %1 (%2%)', price(target), (((target - a.price) / a.price) * 100 * dir).toFixed(2)), x1 + w / 2, yt + (dir > 0 ? 10 : -10), 'center', COLORS.up + '0.9)')
+        label(tr('Stop %1 (%2%)', price(stop), (((a.price - stop) / a.price) * 100 * dir).toFixed(2)), x1 + w / 2, ys + (dir > 0 ? -10 : 10), 'center', COLORS.down + '0.9)')
         ctx.fillStyle = '#787b86'
-        label(`Entry ${price(a.price)}  R:R ${(d.rr || 2).toFixed(1)}`, x1 + 4, a.y - 9)
+        label(tr('Entry %1  R:R %2', price(a.price), (d.rr || 2).toFixed(1)), x1 + 4, a.y - 9)
         break
       }
       case 'text':
         ctx.font = `13px ${SANS}`
-        label(d.text || 'Note', a.x, a.y, 'left', d.color || COLORS.line)
+        label(d.text || tr('Note'), a.x, a.y, 'left', d.color || COLORS.line)
         break
     }
     if (active) {

@@ -49,6 +49,13 @@ pub fn liquidation_price(entry: f64, lev: f64, long: bool, mmr: f64, cum: f64, n
     if long { (entry * (1.0 - 1.0 / lev) - per_unit) / (1.0 - mmr) } else { (entry * (1.0 + 1.0 / lev) + per_unit) / (1.0 + mmr) }
 }
 
+/// The same for an inverse contract (COIN-M: margin and profit in the coin). From the margin equation — margin + profit =
+/// maintenance, all in coin, maintenance on the value at the liquidation price:
+///   long  LP = E · (1 + mmr) / (1 + 1/lev)        short  LP = E · (1 − mmr) / (1 − 1/lev)   (maintenance amount ignored)
+pub fn liquidation_price_inverse(entry: f64, lev: f64, long: bool, mmr: f64) -> f64 {
+    if long { entry * (1.0 + mmr) / (1.0 + 1.0 / lev) } else { entry * (1.0 - mmr) / (1.0 - 1.0 / lev) }
+}
+
 #[derive(Clone, Debug)]
 pub struct LiqParams {
     pub leverages: Vec<(f64, f64)>,
@@ -57,11 +64,13 @@ pub struct LiqParams {
     pub candle_bias: f64,
     pub decay_half_life_bars: f64,
     pub consume: f64,
+    /// COIN-M contracts (liquidation_price_inverse)
+    pub inverse: bool,
 }
 impl Default for LiqParams {
     fn default() -> Self {
         LiqParams { leverages: vec![(5.0, 0.30), (10.0, 0.30), (25.0, 0.20), (50.0, 0.12), (100.0, 0.08)], position_notional: 10000.0, brackets: vec![],
-            candle_bias: 0.0, decay_half_life_bars: 0.0, consume: 1.0 }
+            candle_bias: 0.0, decay_half_life_bars: 0.0, consume: 1.0, inverse: false }
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -106,7 +115,11 @@ impl LiquidationModel {
                 continue;
             }
             let lev = maxl.map(|m| lev.min(m)).unwrap_or(lev);
-            levels.push((liquidation_price(1.0, lev, true, mmr, cum, p.position_notional), liquidation_price(1.0, lev, false, mmr, cum, p.position_notional), w / total));
+            if p.inverse {
+                levels.push((liquidation_price_inverse(1.0, lev, true, mmr), liquidation_price_inverse(1.0, lev, false, mmr), w / total));
+            } else {
+                levels.push((liquidation_price(1.0, lev, true, mmr, cum, p.position_notional), liquidation_price(1.0, lev, false, mmr, cum, p.position_notional), w / total));
+            }
         }
         let decay = if p.decay_half_life_bars > 0.0 { (-1.0 / p.decay_half_life_bars).exp2() } else { 1.0 };
         LiquidationModel { grid, p, levels, decay, longs: vec![0.0; rows], shorts: vec![0.0; rows], long_cols: vec![], short_cols: vec![], liq_long: vec![], liq_short: vec![],
@@ -251,6 +264,10 @@ mod tests {
         assert!((liquidation_price(100.0, 10.0, false, 0.0, 0.0, 1e4) - 110.0).abs() < 1e-9);
         let b = binance_brackets("BTCUSDT");
         assert_eq!(b[1].cum, 50000.0 * (0.005 - 0.004));
+        // inverse (COIN-M): 10× long from 100, no maintenance: 100 / 1.1; short: 100 / 0.9
+        assert!((liquidation_price_inverse(100.0, 10.0, true, 0.0) - 100.0 / 1.1).abs() < 1e-9);
+        assert!((liquidation_price_inverse(100.0, 10.0, false, 0.0) - 100.0 / 0.9).abs() < 1e-9);
+        assert!((liquidation_price_inverse(100.0, 10.0, true, 0.004) - 100.0 * 1.004 / 1.1).abs() < 1e-9);
     }
     #[test]
     fn rising_oi_deposits_and_price_consumes() {

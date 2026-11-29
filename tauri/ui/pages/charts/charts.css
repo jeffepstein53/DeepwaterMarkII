@@ -302,3 +302,7 @@
 .cht .form-grid .field input[type=color] { width: 64px; min-width: 0; }
 .cht .form-grid .field .row { margin-top: 4px; }
 .cht .rule select, .cht-float .rule select { padding-right: 18px; }
+/* a chart style colour and its opacity (%), as the Qt colour dialog with its alpha channel */
+.cht .col-alpha { display: inline-flex; gap: 3px; align-items: center; }
+.cht .form-grid .field .row .col-alpha input[type=color] { width: 44px; }
+.cht .col-alpha input[type=number] { height: 28px; }

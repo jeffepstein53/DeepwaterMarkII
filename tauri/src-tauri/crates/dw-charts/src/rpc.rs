@@ -100,6 +100,11 @@ struct BacktestArgs {
     /// the strategy's JSON text, for the order of its indicators (the quant checks' tunables)
     strategy_text: Option<String>,
     mc_runs: Option<usize>,
+    /// Charts › Tester: the run is written to the trial registry (its line comes back as `trial`)
+    record: Option<crate::trials::tester::RecordArg>,
+    /// the quant checks of a recorded run: every other strategy tried on the same data counts (its `trial` family / config)
+    family: String,
+    config: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -115,6 +120,9 @@ struct PineArgs {
     chart_symbol: Option<String>,
     timeout_ms: Option<u64>,
     mc_runs: Option<usize>,
+    record: Option<crate::trials::tester::RecordArg>,
+    family: String,
+    config: String,
 }
 impl PineArgs {
     fn options(&self) -> pine::Options {
@@ -292,6 +300,9 @@ pub fn register(r: &mut Registry) {
             let r = bt::backtest(&bars, &a.strategy, &a.sub_bars)?;
             let mut out = r.to_json();
             out["csv"] = json!(bt::trades_csv(&r.trades)?);
+            if let Some(rec) = &a.record {
+                out["trial"] = json!(crate::trials::tester::record(rec, &a.strategy, None, &r));
+            }
             if let Some(c) = &c {
                 out["candles"] = json!({ "symbol": c.symbol, "tf": c.tf, "provider": c.provider, "notes": c.notes, "bars": bars.len() });
             }
@@ -313,17 +324,35 @@ pub fn register(r: &mut Registry) {
         let raw = a.to_string().into_bytes();
         api::run_backtest(a.as_object().unwrap_or(&Map::new()), &raw).await.map_err(err)
     });
+    // a newer run stops the one still running (Qt QuantChecks cancelPrevious); its answer is { cancelled: true }
     r.method("charts.quantChecks", |a: BacktestArgs| async move {
         let (bars, _) = a.src.load().await?;
+        let cancel = crate::trials::tester::supersede();
         blocking(move || {
             let o = quant::Options {
                 mc_runs: a.mc_runs.unwrap_or(2000),
                 sub_bars: a.sub_bars.clone(),
                 indicator_order: a.strategy_text.as_deref().map(|t| quant::indicator_order(t.as_bytes())).unwrap_or_default(),
             };
-            Ok(quant::quant_checks(&bars, &a.strategy, &o, None)?.to_json())
+            let mut ch = quant::quant_checks(&bars, &a.strategy, &o, Some(&cancel))?;
+            if ch.cancelled {
+                return Ok(json!({ "cancelled": true }));
+            }
+            if !a.family.is_empty() {
+                // every other strategy tried on this data (the run's equity, kept when it was recorded, else again)
+                let eq = match crate::trials::tester::kept_equity(&a.family, &a.config) {
+                    Some(e) => e,
+                    None => std::sync::Arc::new(bt::backtest(&bars, &a.strategy, &a.sub_bars)?.equity),
+                };
+                crate::trials::tester::with_registry(&mut ch, &eq, &a.family, &a.config);
+            }
+            Ok(ch.to_json())
         })
         .await
+    });
+    r.method("charts.quantChecks.cancel", |_: Value| async {
+        crate::trials::tester::cancel_running();
+        Ok(Value::Null)
     });
     r.method("charts.exampleStrategies", |_: Value| async { Ok(Value::Array(bt::example_strategies().iter().map(|(n, s)| json!({ "name": n, "strategy": s })).collect())) });
     r.method("charts.magnifierTf", |a: Value| async move {
@@ -345,6 +374,17 @@ pub fn register(r: &mut Registry) {
 
     // ------------------------------------------------------------------ store (state.json: layouts, watchlists, drawings, paper account)
     r.method("charts.stateGet", |_: Value| async { Ok(store::read("state", json!({})).0) });
+    // the keys of an object of state.json in the file's order (JS Object.keys; serde_json sorts them): the watchlists'
+    // order is read once a session (Qt SidePanel listOrder)
+    r.method("charts.stateKeyOrder", |a: Value| async move {
+        let path: Vec<String> = a["path"].as_array().map(|x| x.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
+        blocking(move || {
+            let raw = std::fs::read(store::data_dir().join("state.json")).unwrap_or_default();
+            let p: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
+            Ok(json!(market_info::json_keys_in_order(&raw, &p)))
+        })
+        .await
+    });
     r.method("charts.statePut", |a: S| async move {
         let (next, e) = store::merge_state(&a.patch);
         if let Some(e) = e {
@@ -433,14 +473,32 @@ pub fn register(r: &mut Registry) {
     r.method("charts.pine.strategy", |a: PineArgs| async move {
         let (bars, _) = a.src.load().await?;
         let o = a.options();
-        blocking(move || Ok(pine_strategy::run_strategy(&a.source, &bars, &o).to_json())).await
+        blocking(move || {
+            let sr = pine_strategy::run_strategy(&a.source, &bars, &o);
+            let mut out = sr.to_json();
+            if let (true, Some(rec)) = (sr.ok(), &a.record) {
+                let cap = sr.config.get("initial_capital").and_then(|v| v.as_f64()).unwrap_or(1_000_000.0);
+                let strat: Params = json!({ "pine": rec.pine_file, "initialCapital": cap }).as_object().cloned().unwrap_or_default();
+                out["trial"] = json!(crate::trials::tester::record(rec, &strat, Some(&a.source), &sr.result));
+            }
+            Ok(out)
+        })
+        .await
     });
     r.method("charts.pine.quantChecks", |a: PineArgs| async move {
         let (bars, _) = a.src.load().await?;
         let o = a.options();
         let mc = a.mc_runs.unwrap_or(2000);
+        let cancel = crate::trials::tester::supersede();
         blocking(move || {
-            let q = pine_strategy::quant_checks(&a.source, &bars, &o, mc, None);
+            let mut q = pine_strategy::quant_checks(&a.source, &bars, &o, mc, Some(cancel));
+            if let (Some(ch), false, false) = (q.checks.as_mut(), a.family.is_empty(), q.cancelled) {
+                let eq = match crate::trials::tester::kept_equity(&a.family, &a.config) {
+                    Some(e) => e,
+                    None => std::sync::Arc::new(pine_strategy::run_strategy(&a.source, &bars, &o).result.equity),
+                };
+                crate::trials::tester::with_registry(ch, &eq, &a.family, &a.config);
+            }
             Ok(json!({ "error": q.error, "checks": q.checks.map(|c| c.to_json()), "runs": q.runs, "seconds": q.seconds, "cancelled": q.cancelled }))
         })
         .await

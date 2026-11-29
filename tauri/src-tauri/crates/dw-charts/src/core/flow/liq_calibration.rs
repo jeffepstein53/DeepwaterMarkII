@@ -28,6 +28,91 @@ pub struct LiqEvent {
     pub long_liquidated: bool,
 }
 
+// ---- long histories (Binance's public archive, data.binance.vision; Qt LiqCalibration.h) ----
+// Archive files (CSV inside daily zips), as published:
+//   klines         open_time,open,high,low,close,volume,close_time,…   (older files have no header line)
+//   metrics        create_time (UTC "YYYY-MM-DD HH:MM:SS", end of the 5 min period),symbol,sum_open_interest,
+//                  sum_open_interest_value,count_toptrader_long_short_ratio,sum_toptrader_long_short_ratio,
+//                  count_long_short_ratio,sum_taker_long_short_vol_ratio — rows not always in time order; the
+//                  accounts ratio is empty for COIN-M
+//   liquidationSnapshot (COIN-M only, 2023-06-25 … 2024-10-14)  time,side,order_type,time_in_force,original_quantity,
+//                  price,average_price,order_status,last_fill_quantity,accumulated_fill_quantity — some lines repeated
+//                  exactly (one fill reported twice): kept once
+fn each_row(csv: &[u8], mut f: impl FnMut(&[&str])) {
+    for line in String::from_utf8_lossy(csv).lines() {
+        let line = line.trim_end_matches('\r');
+        if line.is_empty() {
+            continue;
+        }
+        let cells: Vec<&str> = line.split(',').map(|c| c.trim()).collect();
+        f(&cells);
+    }
+}
+fn num(s: &str) -> f64 {
+    s.parse().unwrap_or(0.0)
+}
+/// klines: the bars in time order (open time in seconds).
+pub fn parse_archive_klines(csv: &[u8]) -> Vec<Bar> {
+    let mut out = vec![];
+    each_row(csv, |c| {
+        if c.len() < 6 {
+            return;
+        }
+        let Ok(t) = c[0].parse::<i64>() else { return }; // the header line
+        out.push(Bar { time: t / 1000, open: num(c[1]), high: num(c[2]), low: num(c[3]), close: num(c[4]), volume: num(c[5]) });
+    });
+    out.sort_by_key(|b| b.time);
+    out
+}
+/// metrics: open interest (ms, contracts, value) and the accounts ratio (ms, long/short, long share), by time, one per time.
+pub fn parse_archive_metrics(csv: &[u8]) -> (Vec<(i64, f64, f64)>, Vec<(i64, f64, f64)>) {
+    let (mut oi, mut ratios) = (vec![], vec![]);
+    each_row(csv, |c| {
+        if c.len() < 4 {
+            return;
+        }
+        let Ok(t) = chrono::NaiveDateTime::parse_from_str(c[0], "%Y-%m-%d %H:%M:%S") else { return }; // the header line
+        let ms = t.and_utc().timestamp_millis();
+        if let Ok(o) = c[2].parse::<f64>() {
+            oi.push((ms, o, num(c[3])));
+        }
+        if c.len() > 6 {
+            if let Ok(r) = c[6].parse::<f64>() {
+                if r > 0.0 {
+                    ratios.push((ms, r, r / (1.0 + r)));
+                }
+            }
+        }
+    });
+    oi.sort_by_key(|x| x.0);
+    ratios.sort_by_key(|x| x.0);
+    oi.dedup_by_key(|x| x.0);
+    ratios.dedup_by_key(|x| x.0);
+    (oi, ratios)
+}
+/// liquidationSnapshot: the filled liquidation orders, by time, each once.
+pub fn parse_archive_liquidations(csv: &[u8]) -> Vec<LiqEvent> {
+    let mut out: Vec<LiqEvent> = vec![];
+    each_row(csv, |c| {
+        if c.len() < 10 {
+            return;
+        }
+        let Ok(t) = c[0].parse::<i64>() else { return };
+        let mut price = num(c[6]);
+        if !(price > 0.0) {
+            price = num(c[5]);
+        }
+        let e = LiqEvent { time_ms: t, long_liquidated: c[1] == "SELL", price, qty: num(c[9]) };
+        if e.qty > 0.0 && e.price > 0.0 {
+            out.push(e);
+        }
+    });
+    let key = |a: &LiqEvent| (a.time_ms, a.long_liquidated, a.price, a.qty);
+    out.sort_by(|a, b| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal));
+    out.dedup_by(|a, b| key(a) == key(b));
+    out
+}
+
 /// One forceOrder message → the event and its symbol. None for anything else, or an order not filled at all.
 pub fn parse_force_order(json: &[u8]) -> Option<(LiqEvent, String)> {
     let root: serde_json::Value = serde_json::from_slice(json).ok()?;
@@ -453,5 +538,32 @@ mod tests {
         for m in &all {
             assert!((m.iter().map(|l| l.1).sum::<f64>() - 1.0).abs() < 1e-12);
         }
+    }
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::*;
+    #[test]
+    fn archive_files() {
+        let k = b"open_time,open,high,low,close,volume,close_time\n1700000060000,2,3,1,2.5,10,1\n1700000000000,1,2,0.5,1.5,5,1\n";
+        let bars = parse_archive_klines(k);
+        assert_eq!(bars.len(), 2);
+        assert_eq!(bars[0].time, 1_700_000_000);
+        assert_eq!(bars[1].close, 2.5);
+        let m = b"create_time,symbol,sum_open_interest,sum_open_interest_value,a,b,count_long_short_ratio,c\n\
+2024-01-01 00:05:00,BTCUSD_PERP,100,5000000,1,1,1.5,1\n2024-01-01 00:00:00,BTCUSD_PERP,90,4500000,1,1,,1\n2024-01-01 00:05:00,BTCUSD_PERP,100,5000000,1,1,1.5,1\n";
+        let (oi, ratios) = parse_archive_metrics(m);
+        assert_eq!(oi.len(), 2);
+        assert_eq!(oi[0].0, 1_704_067_200_000);
+        assert_eq!(oi[1].1, 100.0);
+        assert_eq!(ratios.len(), 1, "an empty ratio (COIN-M) is left out");
+        assert!((ratios[0].2 - 0.6).abs() < 1e-12);
+        let l = b"time,side,order_type,time_in_force,original_quantity,price,average_price,order_status,last_fill_quantity,accumulated_fill_quantity\n\
+1700000000000,SELL,LIMIT,IOC,3,100,99,FILLED,3,3\n1700000000000,SELL,LIMIT,IOC,3,100,99,FILLED,3,3\n1700000001000,BUY,LIMIT,IOC,2,101,0,FILLED,2,2\n1700000002000,BUY,LIMIT,IOC,2,101,0,EXPIRED,0,0\n";
+        let ev = parse_archive_liquidations(l);
+        assert_eq!(ev.len(), 2, "a line repeated is kept once, an unfilled order left out");
+        assert!(ev[0].long_liquidated && ev[0].price == 99.0 && ev[0].qty == 3.0);
+        assert!(!ev[1].long_liquidated && ev[1].price == 101.0, "no average price: the order's price");
     }
 }

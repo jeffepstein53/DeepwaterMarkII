@@ -3,14 +3,14 @@
 // Copyright (c) 2026 Lewis Jackson — docs/charts/NOTICE.md) as the Qt app has them (src/pages/charts/panels). The PTQ
 // tab is left out (user's choice).
 import * as api from '../../../api/charts'
-import { openWebLink } from '../../../core/ipc'
+import { openWebLink, call } from '../../../core/ipc'
 import { locale } from '../../../core/i18n'
 import type { App } from '../app'
 import type { ChartPane } from '../pane'
 import { BY_ID } from '../defs'
 import { trc, esc, tr, tx, ticker, exchange, fmtPrice, fmtPct, fmtNum, $, $$, localeDate, localeDateTime } from '../util'
 import { ICON, svg } from '../icons'
-import { PRICE, OP_LABEL, outputsOf, ruleHtml, bindRules, readRules, compileRules } from './rules'
+import { PRICE, OP_LABEL, outputsOf, outputLabel, fieldLabel, ruleHtml, bindRules, readRules, compileRules } from './rules'
 import { Bottom } from './bottom'
 import { fitTabs } from './tabfit'
 
@@ -30,6 +30,9 @@ export interface Panels {
   quotes: Record<string, api.Quote>
   paperSymbols(): string[]
   refreshQuotes(): Promise<void>
+  /** test steps of the side panel (Qt SidePanel::runUiStep): wl:<list>, cal:<view>, calf:<filter>, alert, alert3, alert-create */
+  sideStep(k: string, arg: string): boolean
+  bottom: Bottom
 }
 
 export function initPanels(app: App): Panels {
@@ -54,9 +57,21 @@ export function initPanels(app: App): Panels {
   // ======================= WATCHLIST =======================
   P.quotes = {}
   const wlSymbols = (): string[] => app.state.watchlists[app.state.activeWatchlist] || []
+  // Watchlist key order: state.json comes back from Rust with sorted keys; the JS keeps insertion order (Object.keys).
+  // The order is read once from state.json's text, then kept for the session (new lists at the end; Qt listOrder).
+  let listOrder: string[] = []
+  call<string[]>('charts.stateKeyOrder', { path: ['watchlists'] }).then((o) => {
+    listOrder = [...o, ...listOrder.filter((k) => !o.includes(k))]
+    if (sideTab === 'watchlist') renderWatchlist()
+  }).catch(() => {})
+  const orderedNames = (lists: Record<string, any>) => {
+    const out = listOrder.filter((k) => k in lists)
+    for (const k of Object.keys(lists)) if (!out.includes(k)) { out.push(k); listOrder.push(k) }
+    return [...new Set(out)]
+  }
   function renderWatchlist() {
     seq++
-    const names = Object.keys(app.state.watchlists)
+    const names = orderedNames(app.state.watchlists)
     side.innerHTML = `<div class="wl-head"><select class="in" data-wl>${names.map((n) => `<option ${n === app.state.activeWatchlist ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><button class="btn small" data-new title="${esc(tr('New list'))}">${esc(tr('+ List'))}</button><button class="btn small" data-del title="${esc(tr('Delete this list'))}">${esc(tr('Delete'))}</button></div>
       <div style="padding:8px"><input class="in" data-add placeholder="${esc(tr('Add symbol (Enter)'))}" style="width:100%"></div><div class="wl-rows"></div>`
     $<HTMLSelectElement>('[data-wl]', side).onchange = (e) => { app.state.activeWatchlist = (e.target as HTMLSelectElement).value; app.persist(); renderWatchlist(); void refreshQuotes() }
@@ -72,7 +87,7 @@ export function initPanels(app: App): Panels {
       if (names.length < 2) return app.toast(tr('Keep at least one list.'))
       if (!(await app.confirm(tr('Delete the list "%1"?', app.state.activeWatchlist)))) return
       delete app.state.watchlists[app.state.activeWatchlist]
-      app.state.activeWatchlist = Object.keys(app.state.watchlists)[0]
+      app.state.activeWatchlist = orderedNames(app.state.watchlists)[0]
       app.persist()
       renderWatchlist()
     }
@@ -117,14 +132,33 @@ export function initPanels(app: App): Panels {
     const p = app.state.paper
     return p ? [...Object.keys(p.positions || {}), ...(p.orders || []).map((o: any) => o.symbol)] : []
   }
+  // The quotes every 5 s: the watchlist and the paper account's symbols while the page is shown; while it is hidden only
+  // the symbols of pending paper orders, so limit / stop / stop-loss / take-profit orders keep filling on another page
+  // (Qt SidePanel::syncQuoteTimer, the user's choice of 2026-11-19).
+  let pageShown = true
+  const pendingOrderSymbols = () => bottom.paper.orderSymbols()
+  function syncQuoteTimer() {
+    const want = pageShown || pendingOrderSymbols().length > 0
+    if (want && !quoteTimer) quoteTimer = window.setInterval(refreshQuotes, 5000)
+    else if (!want && quoteTimer) { clearInterval(quoteTimer); quoteTimer = 0 }
+  }
   async function refreshQuotes() {
-    const syms = [...new Set([...wlSymbols(), ...P.paperSymbols()])]
+    let syms: string[]
+    if (pageShown) syms = [...wlSymbols(), ...P.paperSymbols()]
+    else {
+      // page hidden: only what can fill (the watchlist and the positions' marks wait for the page to be shown)
+      syms = pendingOrderSymbols()
+      if (!syms.length) { clearInterval(quoteTimer); quoteTimer = 0; return }
+    }
+    syms = [...new Set(syms)].filter(Boolean).slice(0, 200)
     if (!syms.length) return
     try {
       const q = await api.quotes(syms)
-      Object.assign(P.quotes, q)
-      for (const [s, x] of Object.entries(q)) if (x.price) app.onPrice(s, x.price)
-      if (sideTab === 'watchlist') drawRows()
+      for (const [s, x] of Object.entries(q)) {
+        P.quotes[s] = x.error ? {} as api.Quote : x
+        if (!x.error && x.price && Number.isFinite(x.price)) app.onPrice(s, x.price)
+      }
+      if (sideTab === 'watchlist' && pageShown) drawRows()   // the page's show asks again and redraws
     } catch { /* offline */ }
   }
   P.refreshQuotes = refreshQuotes
@@ -160,11 +194,16 @@ export function initPanels(app: App): Panels {
     if (a.message) return a.message
     const name = (x: any) => {
       if (typeof x === 'number') return fmtPrice(x)
-      if (PRICE.includes(x)) return x === 'close' ? tr('Price') : x
+      if (PRICE.includes(x)) return x === 'close' ? tr('Price') : fieldLabel(x)
       const [k, out] = String(x).split('.')
       const s = a.indicators?.[k]
       const def = BY_ID[s?.id]
-      return def ? `${tx(def.name).replace(/ \(.*\)$/, '')} ${Object.values(s.params || {}).join(' ')}${out && outputsOf(def).length > 1 ? ` ${out}` : ''}` : x
+      if (!def) return x
+      // the values in the indicator's input order (the alert comes back from Rust with sorted keys: MACD 12 9 26)
+      const params: Record<string, any> = s.params || {}
+      const ins = (def.inputs || []).map((i) => i.key)
+      const keys = [...ins.filter((kk) => kk in params), ...Object.keys(params).filter((kk) => !ins.includes(kk))]
+      return `${tx(def.name).replace(/ \(.*\)$/, '')} ${keys.map((kk) => params[kk]).join(' ')}${out && outputsOf(def).length > 1 ? ` ${outputLabel(def, out)}` : ''}`
     }
     const conds = a.conditions?.length ? a.conditions : [{ left: a.left, op: a.op, right: a.right }]
     const nm = (x: any) => (x && typeof x === 'object' && x.line ? tr('your drawn line') : name(x))
@@ -286,7 +325,7 @@ export function initPanels(app: App): Panels {
       if (my !== seq || app.active?.cfg.symbol !== sym) return
       $('[data-note]', side).textContent = tx(r.note)
       const listEl = $('[data-list]', side)
-      listEl.innerHTML = r.items.map((n, i) => `<a class="card news" data-i="${i}"><div class="news-title">${esc(n.title)}</div><div class="sub">${esc(n.source || '')}${n.time || n.ago ? ` · ${esc(n.ago || ago(n.time))}` : ''}</div>${n.summary ? `<div class="sub news-sum">${esc(n.summary)}</div>` : ''}</a>`).join('')
+      listEl.innerHTML = r.items.map((n, i) => `<a class="card news" data-i="${i}" title="${esc(n.url || '')}"><div class="news-title">${esc(n.title)}</div><div class="sub">${esc(n.source || '')}${n.time || n.ago ? ` · ${esc(n.ago || ago(n.time))}` : ''}</div>${n.summary ? `<div class="sub news-sum">${esc(n.summary)}</div>` : ''}</a>`).join('')
       listEl.onclick = (e) => { const a = (e.target as HTMLElement).closest<HTMLElement>('[data-i]'); if (a) void openWebLink(r.items[Number(a.dataset.i)].url) }
     } catch (e: any) {
       if (my !== seq) return
@@ -314,10 +353,39 @@ export function initPanels(app: App): Panels {
   P.onReplayBar = (pane, bar) => bottom.onReplayBar(pane, bar)
   P.onCustomChanged = () => bottom.onCustomChanged()
   P.setVisible = (on) => {
-    clearInterval(quoteTimer)
-    if (on) { quoteTimer = window.setInterval(refreshQuotes, 5000); void refreshQuotes() }
+    pageShown = on
+    if (on) {
+      clearInterval(quoteTimer)   // restarts the 5 s count: refreshQuotes just below asks
+      quoteTimer = window.setInterval(refreshQuotes, 5000)
+      void refreshQuotes()
+    } else syncQuoteTimer()
   }
   P.rerender = () => { renderSide(); bottom.render() }
+  P.bottom = bottom
+  P.sideStep = (k, arg) => {
+    if (k === 'wl') {
+      if (!(arg in (app.state.watchlists || {}))) return false
+      app.state.activeWatchlist = arg
+      showSide('watchlist')
+      void refreshQuotes()
+      return true
+    }
+    if (k === 'cal') { calView = arg; showSide('calendar'); return true }
+    if (k === 'calf') { calFilter = arg; showSide('calendar'); return true }
+    if (k === 'alert') { openAlertDialog(); return true }
+    if (k === 'alert3' || k === 'alert-create') {   // the dialog with three conditions (RSI, price), then "Create alert"
+      const v = Number((app.active?.shown.at(-1)?.close ?? 0).toPrecision(6))
+      const rsi = BY_ID.rsi
+      openAlertDialog({ rules: [
+        { left: { kind: 'price', field: 'close' }, op: 'crossesAbove', right: { kind: 'value', v } },
+        { left: { kind: 'ind', id: 'rsi', params: {}, output: rsi ? outputsOf(rsi)[0] : 'rsi' }, op: '>', right: { kind: 'value', v } },
+        { left: { kind: 'price', field: 'close' }, op: '>', right: { kind: 'value', v } },
+      ] })
+      if (k === 'alert-create') app.root.querySelector<HTMLElement>('.modal [data-ok]')?.click()
+      return true
+    }
+    return false
+  }
   P.destroy = () => { clearInterval(quoteTimer); bottom.destroy() }
   showSide('watchlist')
   return P

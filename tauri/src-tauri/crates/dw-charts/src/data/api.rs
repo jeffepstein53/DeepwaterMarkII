@@ -26,6 +26,27 @@ pub const DEFAULT_BODY_LIMIT: usize = 2_000_000;
 static PORT: AtomicU16 = AtomicU16::new(0);
 static CHECKER: AtomicBool = AtomicBool::new(false);
 
+/// Pages another domain serves on the local API (Qt Server::setPage: the Windows TV pane at /squawk-tv on localhost):
+/// GET <path> answers the HTML. An empty page removes it.
+pub fn set_page(path: &str, html: Vec<u8>) {
+    let mut p = pages().lock();
+    if html.is_empty() {
+        p.remove(path);
+    } else {
+        p.insert(path.to_string(), html);
+    }
+}
+fn pages() -> &'static parking_lot::Mutex<std::collections::HashMap<String, Vec<u8>>> {
+    static P: OnceLock<parking_lot::Mutex<std::collections::HashMap<String, Vec<u8>>>> = OnceLock::new();
+    P.get_or_init(Default::default)
+}
+/// The API's URL ("http://localhost:<port>"), empty while it does not listen.
+pub fn url() -> String {
+    match port() {
+        0 => String::new(),
+        p => format!("http://localhost:{p}"),
+    }
+}
 /// The port the API listens on (0 = not listening).
 pub fn port() -> u16 {
     PORT.load(Ordering::Relaxed)
@@ -307,6 +328,11 @@ async fn route(method: &str, path: &str, q: std::collections::HashMap<String, St
         if p == "/" || p == "/index.html" {
             return send_json(200, &json!({ "ok": true, "app": "quant-terminal", "server": "Deepwater",
                 "message": "The Charts tab's local API (same routes as Quant Terminal), served by Deepwater while it runs. There is no web page here: use the Charts tab, or call /api/... (docs/charts/api.md)." }));
+        }
+        if m == "GET" {
+            if let Some(html) = pages().lock().get(p).cloned() {
+                return send_raw(200, html, "text/html; charset=utf-8", "no-cache");
+            }
         }
         if let Some(rest) = p.strip_prefix("/custom/") {
             let base = imports::custom_dir();
@@ -640,17 +666,29 @@ pub fn launch() {
     }
     tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-        let _ = tokio::task::spawn_blocking(custom_files::load_all_custom).await;
+        // the server starts alongside the load: a slow .pine file (seconds each) does not keep the API down
+        if dw_core::settings::bool("charts.api", true) {
+            tokio::spawn(async {
+                if let Err(e) = start(20).await {
+                    log::warn!("[charts] local API not started: {e}");
+                }
+            });
+        }
+        // The custom indicators, the .pine ones checked off the async runtime; the alerts checker starts once they are
+        // registered, so a rule naming one finds it. A Charts page already open refreshes its definitions when the .js
+        // files are in and for each Pine file (charts.customChanged { file, startup, error }), and reports a failure.
+        let _ = tokio::task::spawn_blocking(|| {
+            custom_files::load_all_custom_with(
+                |file, error| dw_core::events::emit("charts.customChanged", serde_json::json!({ "file": file, "startup": true, "error": error })),
+                || dw_core::events::emit("charts.customChanged", serde_json::json!({ "file": "", "startup": true, "error": "" })),
+            )
+        })
+        .await;
         if take_checker_lock() {
             CHECKER.store(true, Ordering::Relaxed);
         } else {
             log::warn!("[charts] another Deepwater checks the alerts of this data folder: not checking them here");
         }
         alerts::start(15000);
-        if dw_core::settings::bool("charts.api", true) {
-            if let Err(e) = start(20).await {
-                log::warn!("[charts] local API not started: {e}");
-            }
-        }
     });
 }

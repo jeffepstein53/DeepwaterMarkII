@@ -17,7 +17,7 @@ import { BY_ID } from './defs'
 import { DrawingLayer, TOOL_BY_ID, type Drawing, type Pt } from './drawings'
 import { VolumeProfile, SessionVolumeProfile } from './vp'
 import { Navigator } from './navigator'
-import { v, MONO } from './style'
+import { v, MONO, argbCss, withAlpha, alphaOf, lumOf } from './style'
 import { trc, esc, fmtPrice, fmtPct, ticker, exchange, tr, tx, parseTf, tfSeconds, isIntraday, newUid, periodKey, shortName, bucketStart } from './util'
 import { ICON, svg } from './icons'
 import { FlowLayers } from './flow/layers'
@@ -128,9 +128,7 @@ class Countdown implements ISeriesPrimitive<Time> {
     const up = !b || b.close >= (['line', 'linemarkers', 'step', 'area', 'baseline', 'kagi'].includes(this.pane.cfg.type) ? (p?.close ?? b.open) : b.open)
     const t = this.pane.cfg.type
     const bg = ['line', 'linemarkers', 'step', 'area', 'kagi'].includes(t) ? ACCENT : up ? this.pane.upC : this.pane.downC
-    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(bg)
-    const lum = m ? (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255 : 0
-    return [bg, lum > 0.62 ? '#000000' : '#ffffff']   // fmt::textOn: black on a light label, white on a dark one
+    return [bg, lumOf(bg) > 0.62 ? '#000000' : '#ffffff']   // fmt::textOn: black on a light label, white on a dark one
   }
 }
 
@@ -149,6 +147,9 @@ export class ChartPane {
   replay: Replay | null = null
   provider = ''
   notes: string[] = []
+  /** the market and timeframe the bars were loaded for (cfg names the new one while a switch loads; Qt barsKey) */
+  barsSymbol = ''
+  barsTf = ''
   chart!: IChartApi
   main!: ISeriesApi<SeriesType>
   volume: ISeriesApi<SeriesType> | null = null
@@ -162,8 +163,13 @@ export class ChartPane {
   private legendEl: HTMLElement
   private msgEl: HTMLElement
   private indSeries = new Map<string, ISeriesApi<SeriesType>[]>()
+  /** the indicator that opens each pane ('' = the price pane): the heights the user dragged survive a rebuild */
+  private paneOwners: string[] = ['']
   private vpPrims: VolumeProfile[] = []
   private compareSeries = new Map<string, ISeriesApi<SeriesType>>()
+  /** the compared symbols' chart times (sorted, unique): with the shown bars' times they make the chart's time scale */
+  private comparePts: number[] = []
+  private scaleCache: { key: string; pts: number[] } | null = null
   private compareData: Record<string, Bar[]> = {}
   private mtf: Record<string, { bars?: Bar[]; error?: string; at: number }> = {}
   private mtfLoading: Record<string, boolean> = {}
@@ -181,8 +187,12 @@ export class ChartPane {
   private lastFull = 0
   private mtfCheckedAt = 0
   private replayTimer = 0
+  private replayStartedAt = 0
+  private sizeObs: ResizeObserver | null = null
   private visible = true
   private loadFailed = false
+  private loadFailures = 0   // failed loads in a row (retry backoff)
+  private retryTimer = 0
   private destroyed = false
   flow: FlowLayers
 
@@ -201,7 +211,7 @@ export class ChartPane {
     this.countdown = new Countdown(this)
     this.createChart()
     this.flow = new FlowLayers(this)
-    this.nav = new Navigator(el.querySelector('.nav')!, this.chart, () => this.shown.map((b) => b.close), FRESH_PAD)
+    this.nav = new Navigator(el.querySelector('.nav')!, this.chart, () => this.navCloses(), FRESH_PAD)
     el.addEventListener('mousedown', () => app.setActive(this), true)
     el.addEventListener('touchstart', () => app.setActive(this), { capture: true, passive: true })
     this.bindLegend()
@@ -209,7 +219,8 @@ export class ChartPane {
 
   // ---------- chart style (settings › chart style): absent keys follow the theme ----------
   private style() { return (this.app.settings.chartStyle || {}) as Record<string, any> }
-  private sc(key: string, theme: string) { const c = this.style()[key]; return typeof c === 'string' && c ? c : theme }
+  // colours are saved as the Qt app saves them (#AARRGGBB, with an alpha channel)
+  private sc(key: string, theme: string) { const c = this.style()[key]; return typeof c === 'string' && c ? argbCss(c) : theme }
   private sf(key: string, theme: boolean) { const x = this.style()[key]; return typeof x === 'boolean' ? x : theme }
   fontSize() { return Math.max(9, Math.min(16, Number(this.style().fontSize) || 11)) }
 
@@ -237,6 +248,12 @@ export class ChartPane {
       // month names in the interface language (the Qt port's fmt::monthShort: "juil.", "sept." in French)
       localization: { priceFormatter: (p: number) => fmtPrice(p), locale: lang() === 'fr' ? 'fr-FR' : 'en-US' },
     } as any)
+    // the deepest zoom (wheel, pinch) shows 5 bars, as the navigator's narrowest window (Qt timeScale minVisibleBars = 5)
+    this.sizeObs = new ResizeObserver(() => {
+      const w = this.chart.timeScale().width()
+      if (w > 0) this.chart.applyOptions({ timeScale: { maxBarSpacing: Math.max(1, w / 5) } })
+    })
+    this.sizeObs.observe(this.chartEl)
     this.chart.subscribeCrosshairMove((p) => this.onCrosshair(p))
     this.chart.subscribeClick((p) => { if (this.app.tool === 'cursor') this.onClick(p) })
     // Lightweight Charts drops a second click that lands within 500ms of the first (it waits for a double-click), so
@@ -274,7 +291,7 @@ export class ChartPane {
     const upWick = this.sc('upWick', up), downWick = this.sc('downWick', down)
     this.upC = up; this.downC = down
     const recoloured = 'upBody' in this.style() || 'downBody' in this.style()
-    const fade = (c: string) => { const m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(c); if (!m) return c; const a = m[2] ? parseInt(m[2], 16) / 255 : 1; return `rgba(${parseInt(m[1].slice(0, 2), 16)},${parseInt(m[1].slice(2, 4), 16)},${parseInt(m[1].slice(4, 6), 16)},${(a * 0.45).toFixed(3)})` }
+    const fade = (c: string) => withAlpha(c, alphaOf(c) * 0.45)
     this.volUp = recoloured ? fade(up) : 'rgba(8,153,129,0.45)'
     this.volDown = recoloured ? fade(down) : 'rgba(242,54,69,0.45)'
     const t = this.cfg.type
@@ -306,8 +323,51 @@ export class ChartPane {
   get shift() { return isIntraday(this.cfg.tf) && !this.app.settings.utc ? -new Date().getTimezoneOffset() * 60 : 0 }
   get step() { return this.times.length > 1 ? this.times[this.times.length - 1] - this.times[this.times.length - 2] : tfSeconds(this.cfg.tf) }
   toChart(t: number) { return t + this.shift }
+  /** The chart's time scale: one point per shown bar, unless a compared symbol on another calendar (AAPL beside BTCUSDT)
+   *  added points of its own (Lightweight Charts merges every series' times). A logical index is a position on that
+   *  scale, not an index into shown / times (Qt scalePoints). */
+  scalePoints(): number[] {
+    const T = this.times, C = this.comparePts
+    if (!C.length || !T.length) return T
+    const key = `${T.length}|${T[0]}|${T[T.length - 1]}|${C.length}|${C[0]}|${C[C.length - 1]}`
+    if (this.scaleCache?.key === key) return this.scaleCache.pts
+    const pts: number[] = []
+    let i = 0, j = 0
+    while (i < T.length || j < C.length) {
+      const t = j >= C.length || (i < T.length && T[i] <= C[j]) ? T[i++] : C[j++]
+      if (!pts.length || pts[pts.length - 1] !== t) pts.push(t)
+    }
+    this.scaleCache = { key, pts }
+    return pts
+  }
+  /** The logical index of shown bar i. */
+  logicalOfBar(i: number): number {
+    const P = this.scalePoints(), T = this.times
+    if (P.length === T.length || i < 0 || i >= T.length) return i
+    let lo = 0, hi = P.length
+    while (lo < hi) { const m = (lo + hi) >> 1; if (P[m] < T[i]) lo = m + 1; else hi = m }
+    return Math.min(lo, P.length - 1)
+  }
+  /** The shown bar at a logical index: the main bar in force at that point's time (a point only the compared symbol has:
+   *  the bar before it). -1 with no bars. */
+  barAtLogical(l: number): number {
+    const n = this.shown.length
+    if (!n) return -1
+    const P = this.scalePoints(), r = Math.round(l)
+    if (this.times.length !== n || P.length === n) return Math.max(0, Math.min(n - 1, r))
+    const t = P[Math.max(0, Math.min(P.length - 1, r))]
+    let lo = 0, hi = this.times.length
+    while (lo < hi) { const m = (lo + hi) >> 1; if (this.times[m] <= t) lo = m + 1; else hi = m }
+    return Math.max(0, lo - 1)
+  }
+  /** One close per point of the time scale (the navigator's curve). */
+  private navCloses(): number[] {
+    const P = this.scalePoints()
+    if (P.length === this.shown.length) return this.shown.map((b) => b.close)
+    return P.map((_, k) => this.shown[this.barAtLogical(k)]?.close ?? NaN)
+  }
   logicalOf(utc: number): number | null {
-    const T = this.times, t = utc + this.shift, n = T.length
+    const T = this.scalePoints(), t = utc + this.shift, n = T.length
     if (!n) return null
     if (t <= T[0]) return (t - T[0]) / this.step
     if (t >= T[n - 1]) return n - 1 + (t - T[n - 1]) / this.step
@@ -316,8 +376,8 @@ export class ChartPane {
     return lo + (t - T[lo]) / (T[hi] - T[lo])
   }
   timeOfLogical(l: number): number | null {
-    const T = this.times, n = T.length
-    if (!n) return null
+    const T = this.scalePoints(), n = T.length
+    if (!n || !Number.isFinite(l)) return null
     let t: number
     if (l <= 0) t = T[0] + l * this.step
     else if (l >= n - 1) t = T[n - 1] + (l - (n - 1)) * this.step
@@ -346,9 +406,16 @@ export class ChartPane {
     this.showMsg(tr('Loading %1…', ticker(this.cfg.symbol)))
     try {
       const limit = this.app.settings.bars || 3000
-      const r = await api.candles(this.cfg.symbol, this.cfg.tf, limit)
+      const tf = this.cfg.tf
+      const r = await api.candles(this.cfg.symbol, tf, limit)
       if (token !== this.loadToken || this.destroyed) return
+      // a chart leading a synced replay leaves it on a reload: its followers must not stay frozen on "Synced replay"
+      const ledReplay = !!this.replay && !this.replay.follower
+      clearTimeout(this.retryTimer)
+      this.loadFailures = 0
       this.cfg.symbol = r.symbol
+      this.barsSymbol = r.symbol
+      this.barsTf = tf
       this.provider = r.provider
       this.notes = r.notes || []
       this.bars = r.candles
@@ -357,6 +424,7 @@ export class ChartPane {
       this.loadFailed = false
       if (this.replay) { clearInterval(this.replayTimer); this.replay = null }
       this.el.querySelector('.replay-bar')?.remove()
+      if (ledReplay) this.app.onReplayStop(this)
       this.drawings.setItems(this.app.getDrawings(r.symbol))
       this.showMsg(this.bars.length ? '' : tr('No data for this symbol and timeframe.'))
       await this.loadCompare()
@@ -367,10 +435,24 @@ export class ChartPane {
       this.app.onPaneLoaded(this)
     } catch (e: any) {
       if (token !== this.loadToken || this.destroyed) return
+      const ledReplay = !!this.replay && !this.replay.follower
+      const sym = this.cfg.symbol, tf = this.cfg.tf
       this.bars = []
+      this.provider = ''   // the legend and the order-flow layers must not keep the previous load's source
+      this.notes = []
+      if (this.replay) { clearInterval(this.replayTimer); this.replay = null }
+      this.el.querySelector('.replay-bar')?.remove()
       this.loadFailed = true
       await this.render(true)
-      this.showMsg(tr("Couldn't load %1 on %2.\n%3", this.cfg.symbol, this.cfg.tf, tx(String(e?.message ?? e))))
+      this.showMsg(tr("Couldn't load %1 on %2.\n%3", sym, tf, tx(String(e?.message ?? e))))
+      // asked again (app started offline, network back later): 15 s, 30 s … at most 5 min; a newer load cancels it
+      const delayS = Math.min(300, 15 << Math.min(this.loadFailures, 5))
+      this.loadFailures++
+      clearTimeout(this.retryTimer)
+      this.retryTimer = window.setTimeout(() => {
+        if (token === this.loadToken && !this.bars.length && this.visible && !this.destroyed) void this.load({ keepView })   // hidden: setVisible reloads
+      }, delayS * 1000)
+      if (ledReplay) this.app.onReplayStop(this)
     }
   }
   private async loadCompare() {
@@ -423,7 +505,7 @@ export class ChartPane {
     if (seq !== this.renderSeq || this.destroyed) return
     const ts = this.chart.timeScale()
     const prevRange = ts.getVisibleLogicalRange()
-    const atEnd = prevRange && this.shown.length && prevRange.to >= this.shown.length - 3
+    const atEnd = prevRange && this.shown.length && prevRange.to >= this.logicalOfBar(this.shown.length - 1) + 1 - 3
     if (this.mainType !== this.cfg.type || !!this.volume !== this.wantVolume()) this.makeMainSeries()
     this.shown = shown
     this.times = shown.map((b) => this.toChart(b.time))
@@ -437,12 +519,13 @@ export class ChartPane {
     this.chart.priceScale('right').applyOptions({ mode: this.cfg.compare.length ? PriceScaleMode.Percentage : this.cfg.log ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal })
     this.renderCompare()
     this.drawings.update()
-    const n = shown.length
+    // the view in time-scale points (a compared symbol on another calendar adds some)
+    const n = shown.length ? this.logicalOfBar(shown.length - 1) + 1 : 0
     if (resetView && n) {
       const fresh = () => ts.setVisibleLogicalRange({ from: Math.max(0, n - FRESH_BARS), to: n + FRESH_PAD - 1 } as LogicalRange)
       fresh()
       if (!ts.width()) {   // not laid out yet (a page shown later, a phone's hidden pane): the fresh view once it has a size
-        const ro = new ResizeObserver(() => { if (ts.width()) { ro.disconnect(); if (this.shown.length === n) fresh() } })
+        const ro = new ResizeObserver(() => { if (ts.width()) { ro.disconnect(); if (this.shown === shown) fresh() } })
         ro.observe(this.chartEl)
       }
     }
@@ -461,13 +544,18 @@ export class ChartPane {
     for (const s of this.compareSeries.values()) this.chart.removeSeries(s)
     this.compareSeries.clear()
     const palette = ['#ff9800', '#e91e63', '#00bcd4', '#8bc34a', '#9c27b0']
+    const pts = new Set<number>()
     this.cfg.compare.forEach((sym, k) => {
       const lastT = this.shown.at(-1)?.time ?? Infinity
       const data = (this.compareData?.[sym] || []).filter((b) => !this.replay || b.time <= lastT)
       const s = this.chart.addSeries(LineSeries, { color: palette[k % palette.length], lineWidth: 2, priceLineVisible: false, title: ticker(sym) })
-      s.setData(data.map((b) => ({ time: this.toChart(b.time) as Time, value: b.close })))
+      const line = data.map((b) => ({ time: this.toChart(b.time) as Time, value: b.close }))
+      s.setData(line)
+      for (const x of line) pts.add(x.time as number)
       this.compareSeries.set(sym, s)
     })
+    this.comparePts = [...pts].sort((a, b) => a - b)
+    this.scaleCache = null
   }
 
   // Indicator values: on the chart's bars, on another indicator's output (source "ind:<uid>:<output>"), or on a higher
@@ -551,6 +639,11 @@ export class ChartPane {
     this.indSeries.clear()
     for (const vp of this.vpPrims) { try { this.main.detachPrimitive(vp) } catch { /* gone */ } }
     this.vpPrims = []
+    // the heights the user gave the panes (a dragged separator) survive the rebuild below, by the indicator that opens
+    // each pane; without this every live refresh (1.5 s) snapped them back to the defaults
+    const stretchOf = new Map<string, number>()
+    this.chart.panes().forEach((pn, i) => { if (i < this.paneOwners.length) stretchOf.set(this.paneOwners[i], pn.getStretchFactor()) })
+    this.paneOwners = ['']
     while (this.chart.panes().length > 1) this.chart.removePane(this.chart.panes().length - 1)
     this.indResults = results
     const timeAt = (i: number) => (i < n ? this.times[i] : this.times[n - 1] + (i - n + 1) * this.step)
@@ -572,8 +665,10 @@ export class ChartPane {
       const def = BY_ID[ind.id]
       if (!def) continue
       const res = results[ind.uid] || {}
+      if (ind.hidden) this.flow.hiddenIndicator(ind)
       if (ind.hidden || !n) continue
-      if (res.markers && !ind.tf) markers.push(...res.markers)
+      // marker texts (candle patterns, crosses) in the interface language (Qt fmt::tx)
+      if (res.markers && !ind.tf) markers.push(...res.markers.map((m: any) => (m?.text ? { ...m, text: tx(String(m.text)) } : m)))
       if (Array.isArray(res.barColors) && !ind.tf) res.barColors.forEach((c, i) => { if (c && i < n) barColorAt.set(bars[i].time, c) })
       if (res.volumeProfile) { const vp = new VolumeProfile(this, res.volumeProfile); this.main.attachPrimitive(vp); this.vpPrims.push(vp) }
       if (res.sessionProfile) {
@@ -588,13 +683,16 @@ export class ChartPane {
       const src = String(ind.params?.source || '')
       const parentPane = src.startsWith('ind:') ? paneOf[src.split(':')[1]] : undefined
       const pane = parentPane !== undefined ? parentPane : def.overlay ? 0 : ++paneIdx
+      if (pane === paneIdx && pane > 0 && parentPane === undefined) this.paneOwners[pane] = ind.uid
       paneOf[ind.uid] = pane
       const list: ISeriesApi<SeriesType>[] = []
       for (const out of outs) {
         const color = ind.colors?.[out.key] || out.color || ACCENT
         const opts: any = {
           ...(def.noAutoscale ? { autoscaleInfoProvider: () => null } : {}),
-          ...(def.volumeFormat ? { priceFormat: { type: 'volume' } } : {}),
+          // the axis ticks never step below the format's minMove (default 0.01): an indicator whose values span less
+          // than that (ATR or a ratio on a cheap coin) got no ticks. The labels use fmtPrice either way.
+          priceFormat: def.volumeFormat ? { type: 'volume' } : { type: 'price', precision: 8, minMove: 1e-8 },
           color, priceLineVisible: false, lastValueVisible: pane > 0, crosshairMarkerVisible: false, title: '',
         }
         const s = out.kind === 'histogram'
@@ -615,7 +713,7 @@ export class ChartPane {
       this.barColorAt = recolor
       this.main.setData(bars.map((b, i) => this.pointFor(b, i)))
     }
-    this.chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 1 : 0.28))
+    this.chart.panes().forEach((p, i) => p.setStretchFactor(stretchOf.get(this.paneOwners[i] ?? '') ?? (i === 0 ? 1 : 0.28)))
     const lastT = this.times[this.times.length - 1]
     const all = [...markers, ...this.extraMarkers]
       .map((m) => ({ ...m, time: this.toChart(m.time) }))
@@ -660,7 +758,8 @@ export class ChartPane {
     const nums = (def.inputs || []).filter((x) => x.type !== 'source').map((x) => {
       const v0 = ind.params?.[x.key] ?? x.default
       if (x.type !== 'time') return x.type === 'select' ? tx(String(v0)) : v0
-      return v0 ? new Date(v0 * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : tr('pick a bar')
+      // "Nov 3, 2026", in French "3 nov. 2026" (Qt: d MMM yyyy)
+      return v0 ? new Date(v0 * 1000).toLocaleDateString(lang() === 'fr' ? 'fr-FR' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : tr('pick a bar')
     }).join(' ')
     const src = String(ind.params?.source || '')
     let onTxt = ''
@@ -678,14 +777,19 @@ export class ChartPane {
       const pt = this.pointAt(p)
       if (pt) { this.drawings.temp.points[this.drawings.temp.points.length - 1] = pt; this.drawings.update() }
     }
-    const i = p.logical != null && p.point ? Math.max(0, Math.min(this.shown.length - 1, Math.round(p.logical))) : -1
+    const i = p.logical != null && p.point ? this.barAtLogical(p.logical) : -1   // the union scale's index is not a bar index
     this.hoverIndex = i
     this.updateLegend(i)
     this.flow.onCrosshair(p)
-    if (this.app.settings.syncCrosshair && p.time && p.point && p.logical != null) this.app.syncCrosshair(this, p.logical)
+    if (this.app.settings.syncCrosshair) {
+      if (p.time && p.point && p.logical != null) this.app.syncCrosshair(this, p.logical)
+      else   // the mouse left this chart (or its bars): the synced crosshairs go too instead of staying at the last spot
+        for (const o of this.app.panes) if (o !== this) o.clearCrosshair()
+    }
   }
+  clearCrosshair() { this.chart.clearCrosshairPosition() }
   setCrosshairAtLogical(l: number) {
-    const i = Math.max(0, Math.min(this.shown.length - 1, Math.round(l)))
+    const i = this.barAtLogical(l)
     const b = this.shown[i]
     if (b) this.chart.setCrosshairPosition(b.close, this.times[i] as Time, this.main)
   }
@@ -722,6 +826,13 @@ export class ChartPane {
     this.legendEl.innerHTML = html
   }
   private bindLegend() {
+    // over the legend's rows the crosshair goes and the legend shows the last bar (Qt: the legend's hover)
+    this.legendEl.addEventListener('mouseover', () => {
+      if (this.hoverIndex === -1) return
+      this.chart.clearCrosshairPosition()
+      this.hoverIndex = -1
+      this.updateLegend()
+    })
     this.legendEl.onclick = (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')
       if (!btn) return
@@ -982,9 +1093,14 @@ export class ChartPane {
   startReplay(index: number) {
     this.stopLive()
     if (!this.bars.length) return
+    if (!this.replay) this.replayStartedAt = Date.now()
     this.replay = { index: Math.max(1, Math.min(index, this.bars.length - 1)), playing: false, speed: 2 }
+    clearInterval(this.replayTimer)
     let bar = this.el.querySelector<HTMLElement>('.replay-bar')
     if (bar?.classList.contains('follower')) { bar.remove(); bar = null }
+    // "Jump to…" while playing: the new replay starts paused
+    const play = bar?.querySelector('[data-r="play"]')
+    if (play) play.innerHTML = '&#9654;'
     if (!bar) {
       bar = document.createElement('div')
       bar.className = 'replay-bar'
@@ -1028,6 +1144,7 @@ export class ChartPane {
     while (i > 0 && this.bars[i].time + sec > endTime) i--
     if (!this.replay) {
       this.stopLive()
+      this.replayStartedAt = Date.now()
       this.replay = { index: i, playing: false, speed: 2, follower: true }
       this.el.querySelector('.replay-bar')?.remove()
       const tag = document.createElement('div')
@@ -1058,9 +1175,22 @@ export class ChartPane {
     const wasFollower = this.replay?.follower
     this.replay = null
     this.el.querySelector('.replay-bar')?.remove()
-    void this.render(true)
-    this.startLive()
+    // live bars were not merged during the replay: when a bar closed meanwhile, reload (or a hole stays in the chart)
+    const closed = this.bars.length > 0 && this.barClosedSince(this.replayStartedAt)
+    this.replayStartedAt = 0
+    if (closed) void this.load()
+    else {
+      void this.render(true)
+      this.startLive()
+    }
     if (!wasFollower) this.app.onReplayStop(this)
+  }
+
+  /** A bar of the chart's timeframe closed since `sinceMs`. */
+  private barClosedSince(sinceMs: number) {
+    if (!sinceMs) return false
+    const now = Date.now()
+    try { return bucketStart(Math.floor(sinceMs / 1000), this.cfg.tf) !== bucketStart(Math.floor(now / 1000), this.cfg.tf) } catch { return now - sinceMs > tfSeconds(this.cfg.tf) * 1000 }
   }
 
   // ---------- export ----------
@@ -1075,6 +1205,8 @@ export class ChartPane {
 
   destroy() {
     this.destroyed = true
+    this.sizeObs?.disconnect()
+    clearTimeout(this.retryTimer)
     this.stopLive()
     clearInterval(this.replayTimer)
     this.flow.destroy()

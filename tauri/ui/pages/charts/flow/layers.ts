@@ -50,7 +50,9 @@ export class FlowLayers {
   attachMain() {
     const main = this.pane.main
     if (!main) return
-    for (const l of [this.fp, ...this.bt.values(), ...this.heat.values(), ...this.liq.values(), ...this.smc.values()]) if (l) try { main.attachPrimitive(l) } catch { /* attached */ }
+    if (this.fp) try { main.attachPrimitive(this.fp) } catch { /* attached */ }
+    for (const m of [this.bt, this.heat, this.liq, this.smc] as Map<string, any>[])
+      for (const [uid, l] of m) if (!this.hiddenKept.has(uid)) try { main.attachPrimitive(l) } catch { /* attached */ }
   }
   detachMain() {
     const main = this.pane.main
@@ -84,7 +86,10 @@ export class FlowLayers {
 
   // ---------- indicator layers (built per render from compute's parameters) ----------
   private used = new Set<string>()
-  beginIndicators() { this.used.clear() }
+  /** indicators hidden with the eye: their models stay while the chart's market is the one they read (Qt hiddenKept) */
+  private hiddenKept = new Set<string>()
+  beginIndicators() { this.used.clear(); this.hiddenKept.clear() }
+  hiddenIndicator(ind: IndCfg) { this.hiddenKept.add(ind.uid) }
   indicator(ind: IndCfg, def: IndicatorDef, res: IndResult) {
     const main = this.pane.main
     if (res.bigTrades) {
@@ -129,8 +134,24 @@ export class FlowLayers {
   }
   endIndicators() {
     const main = this.pane.main
-    for (const m of [this.bt, this.heat, this.liq, this.smc] as Map<string, any>[])
-      for (const [uid, l] of [...m]) if (!this.used.has(uid)) { try { main.detachPrimitive(l) } catch { /* gone */ } l.destroy(); m.delete(uid) }
+    // Removed indicators go. A hidden one keeps its model while the chart's market is still the one it reads: hiding
+    // threw away a history (Big Trades, a liquidation calibration) or a heatmap's book (and its recording), all redone
+    // at the next click on the eye. Detached, it draws nothing; a hidden Big Trades fires no alert.
+    const sym = this.pane.cfg.symbol, base = (s: string) => s.replace(/\.P$/, '')
+    const market = this.binance()
+    const keep = (kind: string, uid: string, l: any) => {
+      if (!this.hiddenKept.has(uid)) return false
+      if (kind === 'smc') return true
+      if (kind === 'heat') return market && base(l.symbol) === base(sym)
+      return (kind === 'liq' || market) && l.symbol === sym
+    }
+    for (const [kind, m] of [['bt', this.bt], ['heat', this.heat], ['liq', this.liq], ['smc', this.smc]] as [string, Map<string, any>][])
+      for (const [uid, l] of [...m]) {
+        if (this.used.has(uid)) continue
+        try { main.detachPrimitive(l) } catch { /* gone */ }
+        if (keep(kind, uid, l)) { if (kind === 'bt') l.mute(); continue }
+        l.destroy(); m.delete(uid)
+      }
   }
   legendStatus(ind: IndCfg): string | null {
     const res = this.pane.indResults[ind.uid]

@@ -112,6 +112,23 @@ export function colorOf(c: string) {
 }
 /** colour with alpha 0..1 */
 export function withAlpha(c: string, a: number) { const x = parse(c); return rgbaCss({ ...x, a }) }
+/** A CSS colour's alpha 0..1. */
+export const alphaOf = (c: string) => parse(c).a
+/** Relative luminance 0..1 of a CSS colour (fmt::textOn). */
+export function lumOf(c: string) { const x = parse(c); return 0.299 * x.r + 0.587 * x.g + 0.114 * x.b }
+/** A chart style colour as saved by the Qt app, #AARRGGBB (QColor::HexArgb, settings.chartStyle), as CSS; any other
+ *  form passes through. */
+export function argbCss(c: string) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{6})$/i.exec(c.trim())
+  return m ? rgbaCss({ ...parse(`#${m[2]}`), a: parseInt(m[1], 16) / 255 }) : c
+}
+/** A CSS colour as the Qt app saves it: #aarrggbb. */
+export function toArgb(c: string) {
+  const x = parse(c), h = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 255).toString(16).padStart(2, '0')
+  return `#${h(x.a)}${h(x.r)}${h(x.g)}${h(x.b)}`
+}
+/** #rrggbb of a CSS colour (alpha left out). */
+export function rgbHex(c: string) { const x = parse(c), h = (n: number) => Math.round(n * 255).toString(16).padStart(2, '0'); return `#${h(x.r)}${h(x.g)}${h(x.b)}` }
 
 export const MONO = '"JetBrains Mono", ui-monospace, monospace'
 export const SANS = 'Inter, system-ui, sans-serif'

@@ -31,6 +31,9 @@ export default function ChartsPage() {
       app.setVisible(activeRef.current)
       const steps = hook('DW_CHARTS_STEPS')
       if (steps) void runSteps(app, steps)
+      // the side panel's own steps (Qt DW_CHARTS_SIDE: side:, wl:, cal:, calf:, alert, alert3, alert-create)
+      const side = hook('DW_CHARTS_SIDE')
+      if (side) void runSteps(app, side)
     }).catch((e) => { console.error('[charts]', e); el.textContent = `Startup failed: ${e?.message ?? e}` })
     return () => { dead = true; app.destroy(); appRef.current = null }
   }, [])

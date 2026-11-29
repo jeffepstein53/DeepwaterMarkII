@@ -99,13 +99,20 @@ pub fn load_custom(file: &str) -> String {
 }
 /// server.js start: every file of the folder, .js first (quick), then the .pine ones.
 pub fn load_all_custom() {
+    load_all_custom_with(|_, _| {}, || {});
+}
+/// load_all_custom, telling each .pine file once it is loaded (its error, empty = registered) and when the .js files are
+/// done (the Qt app's launch(): the charts refresh for each Pine file through customChanged, a failure is reported).
+pub fn load_all_custom_with(mut pine_done: impl FnMut(&str, &str), js_done: impl FnOnce()) {
     seed();
     let files: Vec<String> = list_custom().iter().map(|e| e["file"].as_str().unwrap_or("").to_string()).collect();
     for f in files.iter().filter(|f| !is_pine(f)) {
         load_custom(f);
     }
+    js_done();
     for f in files.iter().filter(|f| is_pine(f)) {
-        load_custom(f);
+        let e = load_custom(f);
+        pine_done(f, &e);
     }
 }
 /// customErrors[file] (empty = none)

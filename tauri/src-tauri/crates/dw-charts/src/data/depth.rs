@@ -68,6 +68,36 @@ struct State {
     saved_keep: i64,
     last_prune: i64,
     resyncs: i32,
+    /// the exchange's clock: the last event time (E) and when it came (monotonic); the last column's time
+    clock: ExchangeClock,
+}
+/// Columns are stamped with the exchange's clock (Qt DepthStream::exchangeNow): the last event time plus the time since
+/// it came, on the sampling grid, never going back. No column until an event time is known: starting from the local
+/// clock would stamp every column of the session late by however far the PC's clock is ahead of the exchange.
+#[derive(Default)]
+struct ExchangeClock {
+    last_event_ms: i64,
+    at: Option<std::time::Instant>,
+    last_sample: i64,
+}
+impl ExchangeClock {
+    fn on_event(&mut self, event_ms: i64, now: std::time::Instant) {
+        if event_ms > 0 {
+            self.last_event_ms = event_ms;
+            self.at = Some(now);
+        }
+    }
+    /// the column time, or None while no event time is known
+    fn now(&mut self, now: std::time::Instant) -> Option<i64> {
+        let at = self.at?;
+        let mut t = self.last_event_ms + now.saturating_duration_since(at).as_millis() as i64;
+        t -= t.rem_euclid(SAMPLE_MS);
+        if t <= self.last_sample {
+            t = self.last_sample + SAMPLE_MS;
+        }
+        self.last_sample = t;
+        Some(t)
+    }
 }
 struct Shared {
     market: FlowMarket,
@@ -83,6 +113,15 @@ impl Drop for Stream {
             t.abort();
         }
         if let Some(w) = self.shared.state.lock().writer.as_mut() {
+            w.flush();
+        }
+    }
+}
+/// At quit: what the recording streams buffered is written (Qt: the writers' destructors).
+pub fn flush_all() {
+    let live: Vec<Arc<Stream>> = registry().lock().values().filter_map(|w| w.upgrade()).collect();
+    for s in live {
+        if let Some(w) = s.shared.state.lock().writer.as_mut() {
             w.flush();
         }
     }
@@ -115,6 +154,7 @@ pub fn open(id: &str, symbol: &str, record: bool, keep_days: i64) -> Result<(), 
                         sampler: DepthSampler::default(), live: VecDeque::new(), hist: VecDeque::new(), feed: "closed", error: String::new(), events: 0,
                         snapshots: 0, want_snapshot: false, record, keep_days: keep_days.clamp(1, 3650), writer: None, cover_bid: 0, cover_ask: 0,
                         bands: VecDeque::new(), wishes: HashMap::new(), saved_keep: 0, last_prune: 0, resyncs: 0,
+                        clock: ExchangeClock::default(),
                     }),
                 });
                 let s = Arc::new(Stream { shared: shared.clone(), task: Mutex::new(None) });
@@ -211,18 +251,53 @@ fn header(m: &FlowMarket, tick: &Decimal, interval_ms: u32) -> [u8; HEADER] {
     h
 }
 /// Hourly files of fixed-size records; a file of the hour with another header is moved aside, never appended to.
+/// One writer per folder across processes (Qt HeatmapWriter::lock, <dir>/.lock): two Deepwaters on one data folder
+/// would both append to the same hourly file and interleave their records. The lock is held while the writer lives
+/// (the OS drops it with a process that is gone); a writer that cannot take it writes nothing and asks again.
 struct Writer {
     dir: PathBuf,
     head: [u8; HEADER],
     hour: i64,
     file: Option<std::io::BufWriter<std::fs::File>>,
     last_flush: i64,
+    lock: Option<std::fs::File>,
+    /// why nothing is written ("recorded by another Deepwater on this data folder"), empty while it writes
+    error: String,
 }
 impl Writer {
-    fn new(dir: PathBuf, head: [u8; HEADER]) -> Self { Writer { dir, head, hour: i64::MIN, file: None, last_flush: 0 } }
+    fn new(dir: PathBuf, head: [u8; HEADER]) -> Self { Writer { dir, head, hour: i64::MIN, file: None, last_flush: 0, lock: None, error: String::new() } }
+    fn take_lock(&mut self) -> bool {
+        if self.lock.is_some() {
+            return true;
+        }
+        let _ = std::fs::create_dir_all(&self.dir);
+        let f = match std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(self.dir.join(".lock")) {
+            Ok(f) => f,
+            Err(_) => return self.fail("cannot lock the recording folder"),
+        };
+        match f.try_lock() {
+            Ok(()) => {
+                self.lock = Some(f);
+                self.error.clear();
+                true
+            }
+            Err(std::fs::TryLockError::WouldBlock) => self.fail("recorded by another Deepwater on this data folder"),
+            Err(_) => self.fail("cannot lock the recording folder"),
+        }
+    }
+    fn fail(&mut self, why: &str) -> bool {
+        if self.error != why {
+            log::warn!("[charts] heatmap recording in {}: {why}", self.dir.display());
+            self.error = why.into();
+        }
+        false
+    }
     fn open_for(&mut self, hour_ms: i64) -> bool {
         self.flush();
         self.file = None;
+        if !self.take_lock() {
+            return false;
+        }
         let _ = std::fs::create_dir_all(&self.dir);
         let path = self.dir.join(file_name(hour_ms));
         if let Ok(mut f) = std::fs::File::open(&path) {
@@ -281,6 +356,40 @@ impl Writer {
         }
     }
 }
+#[cfg(test)]
+mod writer_tests {
+    use super::*;
+    #[test]
+    fn columns_follow_the_exchange_clock() {
+        let mut c = ExchangeClock::default();
+        let t0 = std::time::Instant::now();
+        assert_eq!(c.now(t0), None, "no column before an event time");
+        c.on_event(1_700_000_000_050, t0);
+        assert_eq!(c.now(t0), Some(1_700_000_000_000));
+        // 230 ms later on the local monotonic clock: on the 100 ms grid
+        assert_eq!(c.now(t0 + Duration::from_millis(230)), Some(1_700_000_000_200));
+        // never back, never twice the same column
+        assert_eq!(c.now(t0 + Duration::from_millis(231)), Some(1_700_000_000_300));
+        c.on_event(1_700_000_000_100, t0 + Duration::from_millis(300));   // an older event time
+        assert_eq!(c.now(t0 + Duration::from_millis(300)), Some(1_700_000_000_400));
+    }
+    #[test]
+    fn one_writer_per_folder() {
+        let dir = std::env::temp_dir().join(format!("dw-hm-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let head = [7u8; HEADER];
+        let mut a = Writer::new(dir.clone(), head);
+        let mut b = Writer::new(dir.clone(), head);
+        assert!(a.open_for(0));
+        assert!(!b.open_for(0), "a second writer on the folder must not append");
+        assert_eq!(b.error, "recorded by another Deepwater on this data folder");
+        drop(a);
+        assert!(b.open_for(0), "the lock is free once the first writer is gone");
+        assert!(b.error.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// The records with from_ms ≤ time < to_ms in the hourly files of dir, in time order (files of another tick size left out).
 pub fn load_range(dir: &std::path::Path, from_ms: i64, to_ms: i64, head: Option<&[u8; HEADER]>) -> Vec<Record> {
     let mut out = vec![];
@@ -451,6 +560,7 @@ fn on_message(sh: &Shared, body: &[u8]) {
         bids: levels(&v["b"], &st.scale), asks: levels(&v["a"], &st.scale),
     };
     st.events += 1;
+    st.clock.on_event(e.event_ms, std::time::Instant::now());
     let State { sync, book, .. } = &mut *st;
     if sync.on_event(e, book) == SyncResult::Gap {
         st.want_snapshot = true;
@@ -518,8 +628,8 @@ async fn sample_loop(sh: Arc<Shared>) {
     iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         iv.tick().await;
-        let t = now_ms() / SAMPLE_MS * SAMPLE_MS;
         let mut st = sh.state.lock();
+        let Some(t) = st.clock.now(std::time::Instant::now()) else { continue };   // the exchange's clock is not known yet
         let synced = st.sync.synced;
         let State { sampler, book, .. } = &mut *st;
         let r = sampler.sample(book, synced, t);

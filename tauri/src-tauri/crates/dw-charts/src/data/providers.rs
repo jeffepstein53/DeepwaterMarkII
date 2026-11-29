@@ -244,6 +244,8 @@ pub enum RowKind {
     Stock,
     Crypto,
     CryptoNoRange,
+    /// a fixture's row, given as it is (offline mode)
+    Raw,
 }
 /// Stocks: {ticker, symbol, name, price, changePct, volume, marketCap, sector, industry, country, live}
 /// Crypto (Binance): {ticker, symbol, name, price, changePct, volume, high, low, sector}; Kraken has no high/low.
@@ -263,10 +265,13 @@ pub struct ScreenerRow {
     pub low: f64,
     pub live: bool,
     pub kind: RowKind,
+    /// RowKind::Raw: the row itself
+    pub raw: Value,
 }
 impl ScreenerRow {
     pub fn to_json(&self) -> Value {
         match self.kind {
+            RowKind::Raw => self.raw.clone(),
             RowKind::Stock => json!({ "ticker": self.ticker, "symbol": self.symbol, "name": self.name, "price": jnum(self.price), "changePct": jnum(self.change_pct),
                 "volume": jnum(self.volume), "marketCap": jnum(self.market_cap), "sector": self.sector, "industry": self.industry, "country": self.country, "live": self.live }),
             RowKind::Crypto => json!({ "ticker": self.ticker, "symbol": self.symbol, "name": self.name, "price": jnum(self.price), "changePct": jnum(self.change_pct),
@@ -278,6 +283,57 @@ impl ScreenerRow {
 }
 pub fn rows_to_json(rows: &[ScreenerRow]) -> Value {
     Value::Array(rows.iter().map(|r| r.to_json()).collect())
+}
+
+// ------------------------------------------------------------------------------------------------ offline fixtures
+// The JS QT_OFFLINE=1 mode (Qt charts::data::testing::setOffline, the stand-alone harness's --offline): the providers
+// answer from quant-terminal/test/fixtures (btc-1d.json for every chart, resampled to its timeframe; screener-us.json,
+// screener-crypto.json; Binance lists BTCUSDT and ETHUSDT; no calendar, no search beyond the built-in lists), so
+// screenshots and checks chart with no network. On with DW_CHARTS_OFFLINE=1 (the repository's fixtures) or
+// DW_CHARTS_OFFLINE=<folder>, or set_offline(); it also sets QT_OFFLINE=1 for market_info (news, earnings: empty).
+fn fixtures_dir() -> &'static Mutex<Option<std::path::PathBuf>> {
+    static D: OnceLock<Mutex<Option<std::path::PathBuf>>> = OnceLock::new();
+    D.get_or_init(|| {
+        Mutex::new(std::env::var("DW_CHARTS_OFFLINE").ok().filter(|v| !v.is_empty() && v != "0").map(|v| {
+            std::env::set_var("QT_OFFLINE", "1");
+            if v == "1" { default_fixtures() } else { std::path::PathBuf::from(v) }
+        }))
+    })
+}
+/// quant-terminal/test/fixtures of this repository
+pub fn default_fixtures() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../quant-terminal/test/fixtures")
+}
+/// Offline from now on (Some), or online again (None).
+pub fn set_offline(dir: Option<std::path::PathBuf>) {
+    if dir.is_some() {
+        std::env::set_var("QT_OFFLINE", "1");
+    } else {
+        std::env::remove_var("QT_OFFLINE");
+    }
+    *fixtures_dir().lock() = dir;
+}
+pub fn offline() -> bool {
+    fixtures_dir().lock().is_some()
+}
+fn fixture(name: &str) -> Value {
+    let Some(d) = fixtures_dir().lock().clone() else { return Value::Null };
+    std::fs::read(d.join(name)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+}
+fn fixture_rows(name: &str) -> Vec<ScreenerRow> {
+    fixture(name)
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|o| ScreenerRow { ticker: js_str(&o["ticker"]), symbol: js_str(&o["symbol"]), kind: RowKind::Raw, raw: o, ..Default::default() })
+        .collect()
+}
+fn fixture_candles(sym: &Symbol, tf: &str, limit: usize) -> DResult<CandlesResult> {
+    let bars: Bars = serde_json::from_value(fixture("btc-1d.json")).unwrap_or_default();
+    let bars = if tf == "1D" { bars } else { series::resample(&bars, tf).map_err(|e| DataError::bad_input(e.to_string()))? };
+    let from = bars.len().saturating_sub(limit);
+    Ok(CandlesResult { symbol: sym.id.clone(), tf: tf.into(), provider: "fixture".into(), candles: bars[from..].to_vec(), notes: vec![] })
 }
 
 // ------------------------------------------------------------------------------------------------ Binance
@@ -494,6 +550,13 @@ fn last_binance_symbols() -> &'static Mutex<Option<BinanceSymbols>> {
 }
 /// Binance spot symbols that are TRADING; never fails: empty when Binance is unreachable.
 pub async fn binance_symbol_map() -> BinanceSymbols {
+    if offline() {
+        let mut s = BinanceSymbols::default();
+        s.order = vec!["BTCUSDT".into(), "ETHUSDT".into()];
+        s.map.insert("BTCUSDT".into(), ("BTC".into(), "USDT".into()));
+        s.map.insert("ETHUSDT".into(), ("ETH".into(), "USDT".into()));
+        return s;
+    }
     let r = cached("binance:symbols", 6 * 3600000, async {
         // The symbol list is large (~10 MB); the disk cache keeps it across restarts for the same 6 hours.
         let j = binance_get("/api/v3/exchangeInfo", GetOpts { ttl_sec: 6 * 3600, stale_on_error: false }, Hosts::All).await?;
@@ -521,6 +584,9 @@ pub async fn binance_symbol_map() -> BinanceSymbols {
 }
 /// Binance USD-M perpetuals; never fails.
 pub async fn perp_symbols() -> HashSet<String> {
+    if offline() {
+        return ["BTCUSDT".to_string(), "ETHUSDT".to_string()].into_iter().collect();
+    }
     cached("binance:perps", 6 * 3600000, async {
         let j = binance_futures_get("/fapi/v1/exchangeInfo", GetOpts { ttl_sec: 6 * 3600, stale_on_error: false }).await?;
         Ok(j["symbols"]
@@ -943,6 +1009,9 @@ async fn nasdaq_candles(ticker: String, tf: String, limit: usize) -> DResult<Bar
 
 /// The full screener list (last-close data, with sectors), without the live overlay.
 async fn full_screener(kind: &str) -> DResult<Vec<ScreenerRow>> {
+    if offline() {
+        return Ok(fixture_rows("screener-us.json"));
+    }
     let k = kind.to_string();
     let r = cached(&format!("nq:screener-full:{kind}"), 6 * 3600000, async move {
         let j = get_json(&format!("https://api.nasdaq.com/api/screener/{k}?tableonly=true&limit=25&offset=0&download=true"), &NQ_HEADERS, GetOpts::default()).await?;
@@ -1330,6 +1399,9 @@ pub fn get_candles(raw_symbol: &str, tf: &str, limit_in: usize) -> BoxFuture<'st
                 .map(|c| CandlesResult { symbol: c.symbol, tf: c.tf, provider: c.provider, candles: c.candles, notes: c.notes })
                 .map_err(|e| DataError::status(e.message, e.status));
         }
+        if offline() {
+            return fixture_candles(&sym, &tf, limit);
+        }
         let key = format!("candles:{}:{tf}:{limit}", sym.id);
         cached(&key, ttl_for(&tf), load_candles(sym, tf, limit)).await
     }
@@ -1466,7 +1538,7 @@ pub async fn get_quotes(symbols: &[String]) -> Quotes {
     let resolved: Vec<Option<Symbol>> = join_all(symbols.iter().map(|s| resolve(s))).await.into_iter().map(|r| r.ok()).collect();
     let mut out = Quotes::new();
     let mut binance: Vec<String> = resolved.iter().flatten().filter(|r| r.exchange == "BINANCE" && !r.ticker.ends_with(".P")).map(|r| r.ticker.clone()).collect();
-    if !binance.is_empty() {
+    if !binance.is_empty() && !offline() {
         binance.sort();
         let json = format!("[{}]", binance.iter().map(|b| format!("\"{b}\"")).collect::<Vec<_>>().join(","));
         let url = format!("/api/v3/ticker/24hr?symbols={}", encode_uri_component(&json));
@@ -1480,7 +1552,7 @@ pub async fn get_quotes(symbols: &[String]) -> Quotes {
         }
     }
     let us: Vec<Symbol> = resolved.iter().flatten().filter(|r| r.exchange == "US").cloned().collect();
-    if !us.is_empty() {
+    if !us.is_empty() && !offline() {
         let tickers: Vec<String> = us.iter().map(|s| s.ticker.clone()).collect();
         if let Ok(live) = nasdaq_live_quotes(&tickers, "").await {
             for s in &us {
@@ -1582,7 +1654,7 @@ pub async fn search(q: &str) -> Vec<SearchHit> {
         }
     }
     bases.truncate(3);
-    let (cbl, krl, perps) = if bases.is_empty() { (HashSet::new(), HashMap::new(), HashSet::new()) } else { futures::join!(coinbase_products(), kraken_pairs(), perp_symbols()) };
+    let (cbl, krl, perps) = if bases.is_empty() { (HashSet::new(), HashMap::new(), HashSet::new()) } else { if offline() { (HashSet::new(), HashMap::new(), perp_symbols().await) } else { futures::join!(coinbase_products(), kraken_pairs(), perp_symbols()) } };
     let mut feed_hits = vec![];
     for b in &bases {
         if cbl.contains(&format!("{b}-USD")) {
@@ -1656,7 +1728,7 @@ pub async fn search(q: &str) -> Vec<SearchHit> {
         }
         out
     };
-    let (n, y) = futures::join!(nq, yh);
+    let (n, y) = if offline() { (vec![], vec![]) } else { futures::join!(nq, yh) };
     results.extend(n);
     results.extend(y);
     let mut seen = HashSet::new();
@@ -1690,6 +1762,9 @@ fn group_thousands(n: i64) -> String {
 // ------------------------------------------------------------------------------------------------ screeners
 /// kind "stocks" | "etf": the full list with live quotes overlaid on the 200 biggest.
 pub async fn nasdaq_screener(kind: &str) -> DResult<Vec<ScreenerRow>> {
+    if offline() {
+        return full_screener(kind).await;
+    }
     let k = kind.to_string();
     cached(&format!("nq:screener:{kind}"), 60000, async move {
         let mut rows = full_screener(&k).await?;
@@ -1720,6 +1795,9 @@ pub async fn nasdaq_screener(kind: &str) -> DResult<Vec<ScreenerRow>> {
 }
 
 pub async fn crypto_screener() -> DResult<Vec<ScreenerRow>> {
+    if offline() {
+        return Ok(fixture_rows("screener-crypto.json"));
+    }
     cached("screener:crypto", 20000, async {
         let bin = binance_symbol_map().await;
         match binance_get("/api/v3/ticker/24hr", GetOpts::default(), Hosts::All).await {
@@ -1781,6 +1859,9 @@ pub async fn crypto_screener() -> DResult<Vec<ScreenerRow>> {
 // ------------------------------------------------------------------------------------------------ calendar, probes
 /// Forex Factory's weekly export, the events as it sends them ({title, country, date, impact, forecast, previous}).
 pub async fn economic_calendar() -> DResult<Vec<Value>> {
+    if offline() {
+        return Ok(vec![]);
+    }
     cached("calendar", 30 * 60000, async {
         // Same URL as the news calendar: the disk cache answers both within 30 minutes.
         let j = get_json("https://nfs.faireconomy.media/ff_calendar_thisweek.json", &[], GetOpts { ttl_sec: 30 * 60, stale_on_error: false }).await?;
@@ -1846,3 +1927,35 @@ pub fn reset() {
 }
 #[allow(dead_code)]
 fn _unused(_: Arc<()>) {}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::*;
+    #[test]
+    fn fixtures_answer_with_no_network() {
+        set_offline(Some(default_fixtures()));
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let (d, w, q, crypto, us, cal) = rt.block_on(async {
+            (
+                get_candles("BINANCE:BTCUSDT", "1D", 50).await,
+                get_candles("BINANCE:BTCUSDT", "1W", 10).await,
+                get_quotes(&["BINANCE:BTCUSDT".to_string()]).await,
+                crypto_screener().await,
+                nasdaq_screener("stocks").await,
+                economic_calendar().await,
+            )
+        });
+        set_offline(None);
+        let d = d.unwrap();
+        assert_eq!(d.provider, "fixture");
+        assert_eq!(d.candles.len(), 50);
+        let w = w.unwrap();
+        assert!(!w.candles.is_empty() && w.candles.len() <= 10);
+        assert!(w.candles[1].time - w.candles[0].time >= 7 * 86400 - 1);
+        assert!(q["BINANCE:BTCUSDT"].price > 0.0);
+        let c = crypto.unwrap();
+        assert_eq!(c[0].to_json()["ticker"], "BTCUSDT");
+        assert!(!us.unwrap().is_empty());
+        assert!(cal.unwrap().is_empty());
+    }
+}

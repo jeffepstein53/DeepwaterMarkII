@@ -4,7 +4,7 @@ import type { IChartApi, ISeriesApi, SeriesType, SeriesAttachedParameter, Time, 
 import type { Bar } from '../../api/charts'
 import { SANS } from './style'
 
-export interface VpHost { shown: Bar[]; chart: IChartApi }
+export interface VpHost { shown: Bar[]; chart: IChartApi; barAtLogical(l: number): number; logicalOfBar(i: number): number }
 interface Profile { lo: number; step: number; up: number[]; down: number[]; total: number[]; poc: number; vaLow: number; vaHigh: number; max: number }
 
 export class VolumeProfile implements ISeriesPrimitive<Time> {
@@ -56,7 +56,10 @@ export class VolumeProfile implements ISeriesPrimitive<Time> {
     const bars = this.pane.shown
     const range = this.pane.chart.timeScale().getVisibleLogicalRange()
     if (!bars?.length || !range || !this.series) return
-    const from = Math.max(0, Math.floor(range.from)), to = Math.min(bars.length - 1, Math.ceil(range.to))
+    // logical indexes are on the time scale (a compared symbol on another calendar adds points): bars through the pane
+    let from = Math.max(0, this.pane.barAtLogical(Math.floor(range.from)))
+    if (from + 1 < bars.length && this.pane.logicalOfBar(from) < Math.floor(range.from)) ++from
+    const to = Math.min(bars.length - 1, this.pane.barAtLogical(Math.ceil(range.to)))
     if (to <= from) return
     const prof = VolumeProfile.profile(bars.slice(from, to + 1), Math.max(4, Math.min(200, this.p.rows | 0)), this.p.valueArea)
     if (!prof) return
@@ -112,9 +115,10 @@ export class SessionVolumeProfile extends VolumeProfile {
     const rows = Math.max(4, Math.min(200, this.p.rows | 0))
     const spacing = ts.options().barSpacing || 6
     for (const s of SessionVolumeProfile.sessions(bars, period, this.keyOf)) {
-      if (s.to < range.from - 1 || s.from > range.to + 1) continue
+      const la = this.pane.logicalOfBar(s.from), lz = this.pane.logicalOfBar(s.to)
+      if (lz < range.from - 1 || la > range.to + 1) continue
       const prof = VolumeProfile.profile(bars.slice(s.from, s.to + 1), rows, this.p.valueArea)
-      const xa = ts.logicalToCoordinate(s.from as any), xz = ts.logicalToCoordinate(s.to as any)
+      const xa = ts.logicalToCoordinate(la as any), xz = ts.logicalToCoordinate(lz as any)
       if (!prof || xa == null || xz == null) continue
       const x0 = xa - spacing / 2, span = Math.max(spacing, xz - xa + spacing)
       const W = (span * Math.max(5, Math.min(100, this.p.width))) / 100
