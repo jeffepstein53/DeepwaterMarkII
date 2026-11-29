@@ -12,12 +12,13 @@ import {
 import * as api from '../../api/charts'
 import type { Bar, IndResult } from '../../api/charts'
 import { on } from '../../core/ipc'
+import { lang } from '../../core/i18n'
 import { BY_ID } from './defs'
 import { DrawingLayer, TOOL_BY_ID, type Drawing, type Pt } from './drawings'
 import { VolumeProfile, SessionVolumeProfile } from './vp'
 import { Navigator } from './navigator'
 import { v, MONO } from './style'
-import { esc, fmtPrice, fmtPct, ticker, exchange, tr, tx, parseTf, tfSeconds, isIntraday, newUid, periodKey, shortName, bucketStart } from './util'
+import { trc, esc, fmtPrice, fmtPct, ticker, exchange, tr, tx, parseTf, tfSeconds, isIntraday, newUid, periodKey, shortName, bucketStart } from './util'
 import { ICON, svg } from './icons'
 import { FlowLayers } from './flow/layers'
 import type { App } from './app'
@@ -233,7 +234,8 @@ export class ChartPane {
       ...this.themeOptions(),
       crosshair: { mode: CrosshairMode.Normal },
       timeScale: { borderColor: v().border, rightOffset: 8, timeVisible: true, secondsVisible: false, minBarSpacing: 0.05 },
-      localization: { priceFormatter: (p: number) => fmtPrice(p) },
+      // month names in the interface language (the Qt port's fmt::monthShort: "juil.", "sept." in French)
+      localization: { priceFormatter: (p: number) => fmtPrice(p), locale: lang() === 'fr' ? 'fr-FR' : 'en-US' },
     } as any)
     this.chart.subscribeCrosshairMove((p) => this.onCrosshair(p))
     this.chart.subscribeClick((p) => { if (this.app.tool === 'cursor') this.onClick(p) })
@@ -876,7 +878,7 @@ export class ChartPane {
     if (this.app.settings.countdown === false) return ''
     const s = this.secondsToClose()
     if (s < 0) return ''
-    if (s >= 86400) return tr('%1d %2h', Math.floor(s / 86400), String(Math.floor((s % 86400) / 3600)).padStart(2, '0'))
+    if (s >= 86400) return trc('%1d %2h', "days and hours to the bar's close", Math.floor(s / 86400), String(Math.floor((s % 86400) / 3600)).padStart(2, '0'))
     const hh = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60
     const two = (k: number) => String(k).padStart(2, '0')
     return hh ? `${two(hh)}:${two(m)}:${two(x)}` : `${two(m)}:${two(x)}`

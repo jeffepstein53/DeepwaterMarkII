@@ -2,11 +2,17 @@
 // docs/charts/NOTICE.md) as the Qt port has them (src/pages/charts/Format.{h,cpp}, DataText.cpp): fmtPrice, fmtNum,
 // fmtPct, esc, ticker, exchange, download, plus the timeframe helpers of lib/series.js and tx(), the display-time French
 // of texts built in English by the data layer (Rust).
-import { t, lang } from '../../core/i18n'
+import { t, lang, fill } from '../../core/i18n'
+import fr from '../../../i18n/fr.json'
 import { inTauri } from '../../core/ipc'
 
 /** QCoreApplication::translate("charts", …) */
-export const tr = (text: string, ...args: unknown[]) => t('charts', text, ...args)
+// Qt's disambiguated messages (translate("charts", text, comment)): i18n/fr.json keeps them under "text\u0004comment",
+// and the plain message of such a text under "text\u0004" (scripts/i18n.mjs).
+const FRC = (fr as Record<string, Record<string, string>>).charts ?? {}
+export const tr = (text: string, ...args: unknown[]) => (lang() === 'fr' && FRC[text + '\u0004'] ? fill(FRC[text + '\u0004'], args) : t('charts', text, ...args))
+/** translate("charts", text, comment) */
+export const trc = (text: string, comment: string, ...args: unknown[]) => fill((lang() === 'fr' && FRC[text + '\u0004' + comment]) || text, args)
 
 export const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)
@@ -216,3 +222,20 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<s
 }
 export const $ = <T extends Element = HTMLElement>(s: string, el: ParentNode) => el.querySelector(s) as T
 export const $$ = <T extends Element = HTMLElement>(s: string, el: ParentNode) => [...el.querySelectorAll(s)] as T[]
+
+/** A date as the Qt port's localeDate: M/D/YYYY in English, DD/MM/YYYY in French (local time). */
+export function localeDate(ms: number): string {
+  const d = new Date(ms)
+  const two = (k: number) => String(k).padStart(2, '0')
+  return lang() === 'fr' ? `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()}` : `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`
+}
+/** A whole number as QLocale().toString: 3,000 in English, 3 000 in French. */
+export function localeNum(n: number): string { return Math.round(n).toLocaleString(lang() === 'fr' ? 'fr-FR' : 'en-US') }
+/** A time as the Qt port's localeDateTime: "M/D/YYYY, h:mm:ss AM" in English, "DD/MM/YYYY HH:mm:ss" in French (local time). */
+export function localeDateTime(ms: number): string {
+  const d = new Date(ms)
+  const two = (k: number) => String(k).padStart(2, '0')
+  if (lang() === 'fr') return `${localeDate(ms)} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`
+  const h = d.getHours(), h12 = h % 12 === 0 ? 12 : h % 12
+  return `${localeDate(ms)}, ${h12}:${two(d.getMinutes())}:${two(d.getSeconds())} ${h < 12 ? 'AM' : 'PM'}`
+}

@@ -43,6 +43,7 @@ export class FootprintLayer implements ISeriesPrimitive<Time> {
   private candles = new Map<number, api.FootprintBar>()
   private group = 0
   private status: api.FlowStatus | null = null
+  private storedFrom = 0
   private ready = false
   private gText = { g: 0 }
   private gColour = { g: 0 }
@@ -100,11 +101,15 @@ export class FootprintLayer implements ISeriesPrimitive<Time> {
     const lastIdx = Math.min(n - 1, Math.ceil(r.to))
     const to = lastIdx >= n - 1 ? 0 : shown[lastIdx].time
     const g = this.groupFor()
+    const H = this.pane.chart.panes()[0]?.getHeight() || 400
+    const mid = this.series?.coordinateToPrice(H / 2) ?? undefined
     this.busy = true
     try {
-      const res = await api.flowFootprint(this.symbol, this.tf, from, to, this.settings, g)
+      const res = await api.flowFootprint(this.symbol, this.tf, from, to, this.settings, g, mid ?? undefined)
       this.status = res.status
       this.ready = res.ready
+      this.storedFrom = res.storedFrom ?? 0
+      if (res.storedPending) this.again = true   // more stored days to read
       if (res.tick) {
         const first = this.tick == null
         this.tick = res.tick
@@ -137,7 +142,12 @@ export class FootprintLayer implements ISeriesPrimitive<Time> {
     const d = new Date(since), today = new Date()
     const two = (k: number) => String(k).padStart(2, '0')
     const when = d.toDateString() === today.toDateString() ? `${two(d.getHours())}:${two(d.getMinutes())}` : `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })} ${two(d.getHours())}:${two(d.getMinutes())}`
-    let s = since === 0 ? tr('Footprint: waiting for trades…') : st.historyDone ? tr('Footprint from %1 (older bars: plain candles)', when) : tr('Footprint: loading trade history, back to %1 so far…', when)
+    // the footprint history of Data › Technical data
+    const storedDay = this.storedFrom ? new Date(this.storedFrom * 1000).toISOString().slice(0, 10) : ''
+    let s = since === 0 ? tr('Footprint: waiting for trades…')
+      : st.historyDone ? (storedDay ? tr('Footprint live from %1, stored history from %2 (1 bp levels)', when, storedDay) : tr('Footprint from %1 (older bars: plain candles)', when))
+        : tr('Footprint: loading trade history, back to %1 so far…', when)
+    if (since !== 0 && !st.historyDone && storedDay) s += tr(' · stored history from %1', storedDay)
     if (st.feed !== 'open') s += tr(' · live trades reconnecting')
     if (st.approximate) s += tr(' · aggressor sides estimated (tick rule)')
     return s

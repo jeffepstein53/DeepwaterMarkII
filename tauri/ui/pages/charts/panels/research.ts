@@ -6,7 +6,8 @@ import * as api from '../../../api/charts'
 import type { App } from '../app'
 import { v, MONO, SANS, withAlpha } from '../style'
 import { mix } from '../../../core/theme'
-import { esc, tr, tx, ticker, exchange, fmtPrice, fmtPct, fmtNum, $, $$ } from '../util'
+import { lang } from '../../../core/i18n'
+import { trc, esc, tr, tx, ticker, exchange, fmtPrice, fmtPct, fmtNum, $, $$ } from '../util'
 import { ruleHtml, bindRules, readRules, compileRules, type UiRule } from './rules'
 
 // ======================= SCREENER =======================
@@ -46,7 +47,7 @@ export class Screener {
       ${n('minPrice', 'Price from')}${n('maxPrice', 'Price to')}${n('minChg', 'Change % from', 70)}${n('maxChg', 'Change % to', 70)}${n('minVol', 'Min volume', 100)}${this.universe !== 'crypto' ? n('minCap', 'Min market cap', 110) : ''}
       ${sectors.length > 1 ? `<label class="field">${esc(tr('Sector'))}<select data-f="sector"><option value="">${esc(tr('All'))}</option>${sectors.map((s) => `<option ${s === this.filters.sector ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>` : ''}
       <button class="btn" data-refresh style="align-self:end">${esc(tr('Refresh'))}</button></div>
-      <div class="row-flex" style="margin-top:8px"><span class="hint-text">${esc(tr('Technical filter:'))}</span><div class="rules" data-rule style="margin:0">${ruleHtml(this.rule)}</div><label class="field">${esc(tr('On'))}<select data-tf>${['1h', '4h', '1D', '1W'].map((t) => `<option ${t === this.tf ? 'selected' : ''}>${t}</option>`).join('')}</select></label><button class="btn primary" data-scan style="align-self:end">${esc(tr('Scan top 100'))}</button>${this.scan ? `<button class="btn" data-clear style="align-self:end">${esc(tr('Clear scan'))}</button>` : ''}</div></div>
+      <div class="row-flex" style="margin-top:8px"><span class="hint-text">${esc(tr('Technical filter:'))}</span><div class="rules" data-rule style="margin:0">${ruleHtml(this.rule)}</div><label class="field">${esc(trc('On', 'screener: the timeframe it scans'))}<select data-tf>${['1h', '4h', '1D', '1W'].map((t) => `<option ${t === this.tf ? 'selected' : ''}>${t}</option>`).join('')}</select></label><button class="btn primary" data-scan style="align-self:end">${esc(tr('Scan top 100'))}</button>${this.scan ? `<button class="btn" data-clear style="align-self:end">${esc(tr('Clear scan'))}</button>` : ''}</div></div>
       <div data-table></div>`
     const u = $<HTMLSelectElement>('[data-u]', el)
     u.value = this.universe
@@ -87,7 +88,7 @@ export class Screener {
     const cols: [string, string][] = [['ticker', 'Symbol'], ['name', 'Name'], ['price', 'Price'], ['changePct', 'Change %'], ['volume', this.universe === 'crypto' ? 'Volume (USDT)' : 'Volume'],
       ...(this.universe !== 'crypto' ? [['marketCap', 'Market cap'], ['sector', 'Sector']] as [string, string][] : [])]
     box.innerHTML = `<table class="t"><thead><tr>${cols.map(([k, l]) => `<th data-k="${k}" class="${k === 'name' || k === 'sector' ? 'l' : ''}">${esc(tr(l))}${this.sort === k ? (this.dir < 0 ? ' ↓' : ' ↑') : ''}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 500)
-      .map((r) => `<tr data-s="${esc(r.symbol)}"><td><b>${esc(r.ticker)}</b></td><td class="l muted">${esc((r.name || '').slice(0, 40))}</td><td>${fmtPrice(r.price)}</td><td class="${(r.changePct ?? 0) >= 0 ? 'up' : 'down'}">${fmtPct(r.changePct)}</td><td>${fmtNum(r.volume, 0)}</td>${this.universe !== 'crypto' ? `<td>${fmtNum(r.marketCap, 0)}</td><td class="l muted">${esc(r.sector)}</td>` : ''}</tr>`).join('')}</tbody></table><div class="pad hint-text">${esc(rows.length === 1 ? tr('%1 match', rows.length) : tr('%1 matches', rows.length))}${rows.length > 500 ? esc(tr(' (showing 500)')) : ''}. ${esc(tr('Click a row to open its chart.'))}${this.universe !== 'crypto' ? ` ${esc(tr('Live prices for the 200 largest companies; the rest show the last close.'))}` : ''}</div>`
+      .map((r) => `<tr data-s="${esc(r.symbol)}"><td><b>${esc(r.ticker)}</b></td><td class="l muted">${esc((r.name || '').slice(0, 40))}</td><td>${fmtPrice(r.price)}</td><td class="${(r.changePct ?? 0) >= 0 ? 'up' : 'down'}">${fmtPct(r.changePct)}</td><td>${fmtNum(r.volume, 0)}</td>${this.universe !== 'crypto' ? `<td>${fmtNum(r.marketCap, 0)}</td><td class="l muted">${esc(r.sector)}</td>` : ''}</tr>`).join('')}</tbody></table><div class="pad hint-text">${esc((rows.length === 1 ? tr('%1 match%2. ', rows.length, rows.length > 500 ? tr(' (showing 500)') : '') : tr('%1 matches%2. ', rows.length, rows.length > 500 ? tr(' (showing 500)') : '')) + tr('Click a row to open its chart.'))}${this.universe !== 'crypto' ? ` ${esc(tr('Live prices for the 200 largest companies; the rest show the last close.'))}` : ''}</div>`
     $('thead', box).onclick = (e) => {
       const k = (e.target as HTMLElement).closest<HTMLElement>('th')?.dataset.k
       if (!k) return
@@ -219,7 +220,7 @@ export class Heatmap {
       if (!t) { this.tip?.remove(); this.tip = null; return }
       if (!this.tip) { this.tip = document.createElement('div'); this.tip.className = 'cht-tip'; this.app.root.appendChild(this.tip) }
       const r = t.row
-      this.tip.innerHTML = `<b>${esc(r.ticker)}</b> ${esc(r.name || '')}<br>${fmtPrice(r.price)} <span class="${(r.changePct ?? 0) >= 0 ? 'up' : 'down'}">${fmtPct(r.changePct)}</span>${r.marketCap ? `<br>${esc(tr('Market cap %1', fmtNum(r.marketCap)))}` : ''}`
+      this.tip.innerHTML = `<b>${esc(r.ticker)}</b> ${esc(r.name || '')}<br>${fmtPrice(r.price)} <span class="${(r.changePct ?? 0) >= 0 ? 'up' : 'down'}">${fmtPct(r.changePct)}</span>${r.marketCap ? `<br>${esc(tr('Market cap') + ' ' + fmtNum(r.marketCap))}` : ''}`
       this.tip.style.left = `${e.clientX + 14}px`; this.tip.style.top = `${e.clientY + 14}px`
     }
     c.onmouseleave = () => { this.tip?.remove(); this.tip = null }
@@ -239,7 +240,7 @@ export class Seasonals {
   async render(el: HTMLElement) {
     const my = ++this.seq
     const sym = this.app.active?.cfg.symbol || ''
-    el.innerHTML = `<div class="seas"><div class="seas-left"><div class="row-flex pad" style="padding-bottom:4px"><b>${esc(tr('%1 by calendar year', ticker(sym)))}</b><label class="field" style="flex-direction:row;align-items:center;gap:6px">${esc(tr('Years'))}<select data-years>${[3, 6, 10, 20].map((n) => `<option ${n === this.years ? 'selected' : ''}>${n}</option>`).join('')}</select></label><span class="hint-text" data-note>${esc(tr('Loading daily history…'))}</span></div><div class="seas-chart" data-chart></div><div class="seas-legend" data-legend></div></div><div class="seas-right" data-table></div></div>`
+    el.innerHTML = `<div class="seas"><div class="seas-left"><div class="row-flex pad" style="padding-bottom:4px"><b>${esc(ticker(sym) + ' ' + tr('by calendar year'))}</b><label class="field" style="flex-direction:row;align-items:center;gap:6px">${esc(tr('Years'))}<select data-years>${[3, 6, 10, 20].map((n) => `<option ${n === this.years ? 'selected' : ''}>${n}</option>`).join('')}</select></label><span class="hint-text" data-note>${esc(tr('Loading daily history…'))}</span></div><div class="seas-chart" data-chart></div><div class="seas-legend" data-legend></div></div><div class="seas-right" data-table></div></div>`
     $<HTMLSelectElement>('[data-years]', el).onchange = (e) => { this.years = Number((e.target as HTMLSelectElement).value); void this.render(el) }
     let s: api.Seasonals
     try { s = await api.seasonals({ symbol: sym, tf: '1D', limit: 8000 }) } catch (e: any) { if (my === this.seq) $('[data-note]', el).textContent = tx(e.message); return }
@@ -248,7 +249,8 @@ export class Seasonals {
     this.chart?.remove()
     const box = $('[data-chart]', el)
     const T0 = Date.UTC(2000, 0, 1) / 1000
-    const md = (t: number) => new Date(t * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    // "Mar 14", in French "14 mars" (the Qt port's md())
+    const md = (t: number) => new Date(t * 1000).toLocaleDateString(lang() === 'fr' ? 'fr-FR' : 'en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
     const V = v()
     this.chart = createChart(box, {
       autoSize: true,
@@ -320,7 +322,7 @@ export class Financials {
       bars = `<div class="fin-bars">${periods.map((x) => `<div class="fin-col"><div class="fin-stack"><div class="fin-bar rev" style="height:${(Math.abs(x.r || 0) / max) * 100}%" title="${esc(tr('Revenue %1', money(x.r)))}"></div><div class="fin-bar ni ${(x.n ?? 0) < 0 ? 'neg' : ''}" style="height:${(Math.abs(x.n || 0) / max) * 100}%" title="${esc(tr('Net income %1', money(x.n)))}"></div></div><div class="sub">${esc(x.p)}</div><div class="sub">${money(x.r)} · ${money(x.n)}</div></div>`).join('')}</div><div class="hint-text">${esc(tr('Blue: revenue. Green: net income.'))}</div>`
     }
     el.innerHTML = `<div class="tester"><div class="left">
-        <h4 style="margin-top:0">${esc(tr('%1 key stats', ticker(sym)))}</h4>
+        <h4 style="margin-top:0">${esc(ticker(sym) + ' ' + tr('key stats'))}</h4>
         <div class="fin-stats">${f.stats.map((x) => `<div><span class="muted">${esc(tx(x.label))}</span><b>${esc(x.value)}</b></div>`).join('')}</div>
         ${f.nextEarnings ? `<p class="hint-text">${esc(tx(f.nextEarnings))}</p>` : ''}
         ${bars}

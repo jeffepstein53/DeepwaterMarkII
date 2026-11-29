@@ -1255,7 +1255,8 @@
   "REMOVE": "RETIRER",
   "ADD": "AJOUTER",
   "Added but switched off: the client will say Deepwater is not reachable.": "Ajouté mais désactivé : le client dira que Deepwater est injoignable.",
-  "served while Deepwater is open · %n call(s) since launch": "servi tant que Deepwater est ouvert · %n appels depuis le lancement"
+  "served while Deepwater is open · %n call(s) since launch": "servi tant que Deepwater est ouvert · %n appels depuis le lancement",
+  "TRAINING\u0004": "ENTRAÎN."
 },
 "alerts": {
   "Forecast %1": "Attendu %1",
@@ -2714,7 +2715,14 @@
   "Up": "Hausse",
   "Down": "Baisse",
   "Footprint live from %1, stored history from %2 (1 bp levels)": "Footprint en direct depuis %1, historique stocké depuis le %2 (niveaux de 1 pb)",
-  " · stored history from %1": " · historique stocké depuis le %1"
+  " · stored history from %1": " · historique stocké depuis le %1",
+  "Close\u0004": "Fermer",
+  "Market\u0004": "Marché",
+  "On\u0004": "Oui",
+  "Exit\u0004": "Quitter",
+  "Stop\u0004": "Stop",
+  "Trigger\u0004": "Déclencheur",
+  "All\u0004": "Tous"
 },
 "checks": {
   "earlier estimate": "estimation précédente",
@@ -5125,7 +5133,9 @@
   "Reversal confirmation:": "Confirmation du retournement :",
   "WINDOW": "FENÊTRE",
   "HIGH\u0004session high column": "HAUT",
-  "LOW\u0004session low column": "BAS"
+  "LOW\u0004session low column": "BAS",
+  "HIGH\u0004": "ÉLEVÉE",
+  "LOW\u0004": "FAIBLE"
 },
 "theme": {
   "Deepwater": "Deepwater",
@@ -5398,7 +5408,11 @@
   "BONDS": "OBLIGATIONS",
   "%1 change: last %2 vs close of %3 (%4)": "Variation %1 : dernier %2 contre clôture du %3 (%4)",
   "ALL": "TOUS",
-  "No market pricing": "Pas de prix de marché"
+  "No market pricing": "Pas de prix de marché",
+  "1D\u0004": "1J",
+  "1W\u0004": "1S",
+  "1M\u0004": "1M",
+  "COMMODITIES\u0004": "MATIÈRES PREMIÈRES"
 },
 "wire": {
   "TOKYO": "TOKYO",

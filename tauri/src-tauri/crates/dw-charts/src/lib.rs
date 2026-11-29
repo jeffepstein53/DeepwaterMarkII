@@ -24,4 +24,12 @@ pub fn register(r: &mut Registry) {
     }
     rpc::register(r);
     r.on_start(data::api::launch);
+    // BTCUSDT's futures statistics (open interest, ratio, funding, real liquidations) recorded while Deepwater runs
+    r.on_start(data::futures::start_collector);
+    // the heatmap recordings of every market pruned with its saved days kept (folders of markets no longer opened too)
+    r.on_start(|| {
+        tokio::spawn(async {
+            let _ = tokio::task::spawn_blocking(|| data::depth::prune_all_recordings(chrono::Utc::now().timestamp_millis(), 7)).await;
+        });
+    });
 }

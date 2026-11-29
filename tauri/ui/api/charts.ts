@@ -263,10 +263,12 @@ export interface FlowEvent { symbol: string; market: string; appended: boolean; 
 /** rows: [price of the row's lowest tick, bid, ask, flags (1 buy imbalance, 2 sell imbalance, 4 POC)]. */
 export interface FootprintBar {
   time: number; open: number; high: number; low: number; close: number; volume: number; delta: number; bidVolume: number; askVolume: number
-  trades: number; approxTrades: number; partial: boolean; poc: number; maxRowVolume: number; maxAbsRowDelta: number
+  trades: number; approxTrades: number; partial: boolean; stored?: boolean; poc: number; maxRowVolume: number; maxAbsRowDelta: number
   rows: [number, number, number, number][]; stacks: { fromRow: number; toRow: number; side: 'buy' | 'sell' }[]
 }
-export interface Footprint { ready: boolean; tick?: number; rowPrice?: number; candles: FootprintBar[]; status: FlowStatus | null }
+/** stored: the bar comes from Data › Technical data's stored footprint (1 bp levels); storedFrom: its first day (Unix s);
+ *  storedPending: more stored days to read (ask again). */
+export interface Footprint { ready: boolean; tick?: number; rowPrice?: number; candles: FootprintBar[]; status: FlowStatus | null; storedFrom?: number; storedPending?: boolean }
 /** The pane's cfg.footprint: { mode, rows (0 = Auto), ratio, minVolume, stack, poc, totals, buyColor, sellColor, pocColor }. */
 export interface FootprintSettings { mode?: 'bidask' | 'delta' | 'profile'; rows?: number; ratio?: number; minVolume?: number; stack?: number; [k: string]: any }
 export interface Bubble { startMs: number; endMs: number; side: 'buy' | 'sell' | 'unknown'; volume: number; price: number; minPrice: number; maxPrice: number; executions: number; firstId: number; lastId: number; approximate: boolean; threshold: number }
@@ -274,9 +276,10 @@ export interface BigTrades { ready: boolean; bubbles: Bubble[]; status: FlowStat
 export const flowOpen = (id: string, symbol: string, budget?: number) => call<FlowStatus | null>('charts.flow.open', { id, symbol, budget })
 export const flowClose = (id: string) => call<void>('charts.flow.close', { id })
 export const flowStatus = (symbol: string) => call<FlowStatus | null>('charts.flow.status', { symbol })
-/** Bars of `tf` with time in [from, to] (Unix s; to 0 = the latest). groupTicks: ticks per row for the zoom when rows is Auto. */
-export const flowFootprint = (symbol: string, tf: string, from: number, to: number, settings: FootprintSettings = {}, groupTicks?: number) =>
-  call<Footprint>('charts.flow.footprint', { symbol, tf, from, to, settings, groupTicks })
+/** Bars of `tf` with time in [from, to] (Unix s; to 0 = the latest). groupTicks: ticks per row for the zoom when rows is Auto;
+ *  mid: the price in the middle of the chart (stored bars' rows are never finer than one basis-point level there). */
+export const flowFootprint = (symbol: string, tf: string, from: number, to: number, settings: FootprintSettings = {}, groupTicks?: number, mid?: number) =>
+  call<Footprint>('charts.flow.footprint', { symbol, tf, from, to, settings, groupTicks, mid })
 /** inputs: the `bigTrades` object of compute('bigtrades') (mode, percentile, window, volatility, min, max, aggWindow, aggPrice,
  *  alert, alertFactor). Bubbles whose start is in [fromMs, toMs) (toMs 0 = no end). */
 export const flowBigTrades = (symbol: string, inputs: Record<string, any>, fromMs = 0, toMs = 0) => call<BigTrades>('charts.flow.bigTrades', { symbol, inputs, fromMs, toMs })
@@ -287,6 +290,24 @@ export const flowTrades = (symbol: string, after = -1, max = 1000) => call<[numb
 /** Chart `id` holds the market's depth stream (record: 1 s columns written to <data>/charts/depth, keepDays). */
 export const heatmapOpen = (id: string, symbol: string, record = true, keepDays = 7) => call<null>('charts.heatmap.open', { id, symbol, record, keepDays })
 export const heatmapClose = (id: string) => call<null>('charts.heatmap.close', { id })
+/** The live order book (memory only unless record): `owner` holds the market's depth stream until depthRelease(owner).
+ *  Data › Technical data's live book and the AI's order book tool use it. */
+export interface DepthStatus {
+  kept: boolean; ready?: boolean; synced?: boolean; feed?: 'open' | 'connecting' | 'closed'; error?: string; events?: number; snapshots?: number
+  resyncs?: number; bookLevels?: number; bestBid?: number | null; bestAsk?: number | null; recording?: boolean; keepDays?: number
+  bands?: number; bandsFromMs?: number | null; bandsToMs?: number | null; liveColumns?: number; liveFromMs?: number | null; holders?: string[]
+}
+/** depth: cumulative base-asset depth from the mid, −5 −4 −3 −2 −1 −0.2 % (bids) then +0.2 +1 … +5 % (asks); null = no book.
+ *  coverBid / coverAsk: % from the mid the REST snapshot reached (bands beyond may be short; 0 = unknown). */
+export interface BookBands { timeMs: number; bestBid: number; bestAsk: number; mid: number; depth: (number | null)[]; coverBid: number; coverAsk: number }
+export interface BookWall { side: 'ask' | 'bid'; price: number; distancePct: number; qty: number; stoodPct: number | null }
+export const depthHold = (owner: string, symbol: string, record = false, keepDays = 7) => call<DepthStatus>('charts.depth.hold', { owner, symbol, record, keepDays })
+export const depthRelease = (owner: string) => call<null>('charts.depth.release', { owner })
+export const depthStatus = (symbol: string) => call<DepthStatus>('charts.depth.status', { symbol })
+/** The bands from sinceMs on, one every stepS seconds (the newest always), the newest `max` (0 = all; 24 h kept). */
+export const depthBands = (symbol: string, sinceMs = 0, stepS = 1, max = 0) => call<{ kept: boolean; percents: number[]; bands: BookBands[] }>('charts.depth.bands', { symbol, sinceMs, stepS, max })
+/** The 5 largest resting rows each side within ±0.5 % (asks first), and the share of the last 10 minutes each stood. */
+export const depthWalls = (symbol: string) => call<{ ok: boolean; error?: string; rowPrice?: number; mid?: number; spanS?: number; walls?: BookWall[] }>('charts.depth.walls', { symbol })
 /** The heatmap of the area on screen: xTimes (W + 1 ms), prices (H + 1, from the top), inputs, cutoffMs, from (0 = full;
  *  else the newest columns, with low / high given) → { ready, status, w, h, from, low, high, newest, idx (base64, a byte a
  *  pixel), colours (256 ARGB), bid, ask }. */

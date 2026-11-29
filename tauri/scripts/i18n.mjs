@@ -34,11 +34,17 @@ if (existsSync(dir)) {
         if (!t) continue
         const s = unescape(src[1])
         if (cm) { map[s + '\u0004' + unescape(cm[1])] = t; if (!plain[name]?.[s]) map[s] = t }
-        else { map[s] = t; (plain[name] ??= {})[s] = true }
+        else { map[s] = t; (plain[name] ??= {})[s] = t }
       }
     }
   }
 }
+// a plain message whose source also has a disambiguated twin is also kept under "source\u0004" (charts' tr/trc)
+for (const [name, map] of Object.entries(out))
+  for (const k of Object.keys(map)) {
+    const i = k.indexOf('\u0004')
+    if (i > 0 && plain[name]?.[k.slice(0, i)] != null) map[k.slice(0, i) + '\u0004'] = plain[name][k.slice(0, i)]
+  }
 // the French of texts only the Tauri app has (same shape; an entry there wins over the Qt one)
 const extra = join(here, '..', 'i18n', 'fr-tauri.json')
 if (existsSync(extra))
