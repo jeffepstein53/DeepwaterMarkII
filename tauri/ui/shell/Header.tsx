@@ -153,10 +153,11 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   const loc = locale()
   const pad2 = (n: number) => String(n).padStart(2, '0')
   const hms = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`
+  // QLocale's "ddd dd MMM": "Sun 29 Nov" in English, "dim. 29 nov." in French (as Intl writes them)
   const dayMon = () => {
-    const wd = new Intl.DateTimeFormat(loc, { weekday: 'short' }).format(now).replace('.', '')
-    const mo = new Intl.DateTimeFormat(loc, { month: 'short' }).format(now).replace('.', '')
-    return `${wd.charAt(0).toUpperCase() + wd.slice(1)} ${pad2(now.getDate())} ${mo.charAt(0).toUpperCase() + mo.slice(1)}  ${hms}`
+    const wd = new Intl.DateTimeFormat(loc, { weekday: 'short' }).format(now)
+    const mo = new Intl.DateTimeFormat(loc, { month: 'short' }).format(now)
+    return `${wd} ${pad2(now.getDate())} ${mo}  ${hms}`
   }
   const utc = `UTC ${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}`
   const tabX = tabsStart(fit.word)

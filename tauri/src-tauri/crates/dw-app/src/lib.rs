@@ -189,6 +189,24 @@ pub fn register(r: &mut Registry) {
         Ok(())
     });
 
+    // ---- the window's self-test (DW_SELFTEST=1, a test profile only): what the browser bridge cannot check — the rpc
+    // command and dw-event events in the webview, the plugins' permissions, the menu, the children killed on quit. The
+    // interface pings (an event comes back), then reports; the report goes to <data>/selftest.json and the app quits
+    // (src-tauri/src/lib.rs listens to `app.selftest.done`).
+    r.method("app.selftest.ping", |a: Value| async move {
+        dw_core::events::emit("app.selftest", json!({ "nonce": a.get("nonce").cloned().unwrap_or(Value::Null) }));
+        Ok(())
+    });
+    r.method("app.selftest.report", |a: Value| async move {
+        if !dw_core::settings::is_test_profile() || std::env::var_os("DW_SELFTEST").is_none() {
+            anyhow::bail!("self-test only in a test profile with DW_SELFTEST");
+        }
+        let f = dw_core::paths::data("").join("selftest.json");
+        dw_core::paths::write_atomic(&f, &serde_json::to_vec_pretty(&a)?)?;
+        dw_core::events::emit("app.selftest.done", json!({ "file": f.display().to_string() }));
+        Ok(f.display().to_string())
+    });
+
     // ---- notifications from the interface or another service (shown by the app shell)
     r.method("app.notify", |a: Value| async move {
         let s = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();

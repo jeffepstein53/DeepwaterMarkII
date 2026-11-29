@@ -12,6 +12,7 @@ import { UpdateDialog } from './UpdateDialog'
 import { notify } from './notify'
 import { apply as applyZoom, step as zoomStep } from './zoom'
 import { schedulePreloads } from './PageHost'
+import { runSelfTest } from './selftest'
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 let launchHandled = false
@@ -35,6 +36,9 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
     if (!hook('DW_NO_PRELOAD')) schedulePreloads(4000)
     if (launchHandled) return
     launchHandled = true
+    if (hook('DW_SELFTEST')) setTimeout(() => { runSelfTest().catch((e) => console.error('[selftest]', e)) }, 3000)
+    const go = hook('DW_GOTO')   // --goto tab/sub --goto-at ms
+    if (go) setTimeout(() => shellHooks.navigate(go), Number(hook('DW_GOTO_AT') ?? 5000))
     const o = hook('DW_SHELL_OPEN')
     if (!o) return
     setTimeout(() => {
@@ -71,9 +75,10 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
         onNavigate(pos.current.main, (pos.current.sub + (e.key === ']' ? 1 : -1) + n) % n)
         return
       }
+      // Cmd+? (QKeySequence::HelpContents): the menu's Help item has F1 only
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); openHelp(); return }
       if (menuDoes) return
       if (e.key === ',') { e.preventDefault(); shellHooks.openOptions() }
-      else if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); openHelp() }
       else if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomStep(1) }
       else if (e.key === '-') { e.preventDefault(); zoomStep(-1) }
       else if (e.key === '0') { e.preventDefault(); zoomStep(0) }
