@@ -16,6 +16,8 @@ name: Tauri
 on:
   push:
     tags: ['v*']
+    # the port's branch, while Tauri is not on main yet (workflow_dispatch only sees workflows of the default branch)
+    branches: [tauri]
   workflow_dispatch:
 
 permissions:
