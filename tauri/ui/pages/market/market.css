@@ -1,0 +1,9 @@
+/* Market tab pages (Markets Watch, Fundamental / Technical Heatmap, Liquidity): painted widgets in absolute boxes. */
+.mk-page { position: absolute; inset: 0; overflow: hidden; }
+.mk-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.mk-scroll::-webkit-scrollbar { display: none; }
+.mk-scroll-bar { overflow-y: auto; overflow-x: hidden; }
+.mw-search::placeholder { color: var(--ph); opacity: 1; }
+.mk-input { background: transparent !important; border: none !important; border-radius: 0 !important; padding: 0 !important; outline: none; }
+.mk-input::placeholder { color: var(--ph); opacity: 1; }
+.mk-menu { position: fixed; z-index: 6000; }
