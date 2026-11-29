@@ -40,6 +40,11 @@ function dlState(d: ai.Download): string {
   }
 }
 
+// the model file's folder (SHOW); a Windows path ('C:\…\models\owner/repo\file.gguf': the repo id keeps its '/') with backslashes only
+function folderOf(path: string) {
+  const dir = path.replace(/[\\/][^\\/]*$/, '')
+  return dir.includes('\\') ? dir.replace(/\//g, '\\') : dir
+}
 export default function LocalModels({ shown }: { shown: boolean }) {
   const [root, W, H] = useSize<HTMLDivElement>()
   const phone = compactWidth(W, 920) || (H > 0 && H < 420)
@@ -175,7 +180,7 @@ export default function LocalModels({ shown }: { shown: boolean }) {
             <Tip text={m.path}><span className="ai-mono10" style={{ color: 'var(--text-mute)', whiteSpace: phone ? 'pre-wrap' : 'pre', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {[m.repo, bytes(m.size), ...(m.license ? [m.license] : []), m.verified ? tr('SHA-256 verified') : tr('no checksum published')].join('  ·  ')}</span></Tip>
           </div>
-          <button className="ai-btn" onClick={() => openPath(m.path.replace(/\/[^/]*$/, ''))}>{tr('SHOW')}</button>
+          <button className="ai-btn" onClick={() => openPath(folderOf(m.path))}>{tr('SHOW')}</button>
           <button className="ai-btn" onClick={() => setAsk({ title: tr('Delete model'), text: tr('Delete %1 (%2) from this computer?', m.file, bytes(m.size)), yes: () => ai.hubRemove(m.repo, m.file).then(setHub) })}>{tr('DELETE')}</button>
         </div>
       ))}

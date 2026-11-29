@@ -6,6 +6,8 @@ pub mod audit;
 pub mod backup;
 pub mod updater;
 pub mod watchdog;
+#[cfg(windows)]
+mod winnotify;
 
 use dw_core::Registry;
 use serde::Deserialize;
@@ -101,6 +103,9 @@ struct KindOn {
 
 pub fn register(r: &mut Registry) {
     updater::register_sources(r);
+    updater::on_launch(); // --update-failed (Windows): the update window opens with the reason
+    #[cfg(windows)]
+    r.on_quit(winnotify::remove); // the notification-area icon goes with the app
     r.on_start(|| {
         // 2.5.0: the Myfxbook address and session an older version left in clear are sealed by Windows at launch, not only
         // once a Myfxbook page is opened (settings::secret_value seals on its first reading; nothing is logged)

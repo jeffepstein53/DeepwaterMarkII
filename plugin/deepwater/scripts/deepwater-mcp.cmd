@@ -7,12 +7,15 @@ if defined DEEPWATER_EXE if exist "%DEEPWATER_EXE%" (
   "%DEEPWATER_EXE%" --mcp-stdio
   exit /b %ERRORLEVEL%
 )
-rem 2. the installer's folder (Program Files), then a per-user one
+rem 2. the installer's folder (Program Files: the Qt installer and the Tauri one, for every user), then the per-user ones
+rem    (a Tauri installer run for this user only puts it in %LOCALAPPDATA%\Deepwater; an older one in ...\Programs\Deepwater)
 set "DW=%ProgramFiles%\Deepwater"
+if exist "%DW%\Deepwater.exe" goto run
+set "DW=%LOCALAPPDATA%\Deepwater"
 if exist "%DW%\Deepwater.exe" goto run
 set "DW=%LOCALAPPDATA%\Programs\Deepwater"
 if exist "%DW%\Deepwater.exe" goto run
-echo [deepwater plugin] Deepwater is not installed on this computer (no Deepwater.exe in "%ProgramFiles%\Deepwater"); set DEEPWATER_EXE to the path of Deepwater.exe 1>&2
+echo [deepwater plugin] Deepwater is not installed on this computer (no Deepwater.exe in "%ProgramFiles%\Deepwater" or "%LOCALAPPDATA%\Deepwater"); set DEEPWATER_EXE to the path of Deepwater.exe 1>&2
 exit /b 1
 :run
 "%DW%\Deepwater.exe" --mcp-stdio

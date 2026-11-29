@@ -61,6 +61,18 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
   useEvent<{ title: string; body: string; page: string; sound: boolean; warning: boolean }>('app.notify', (p) => notify(p.title, p.body, p.page, { sound: p.sound, warning: p.warning }))
   // a notification clicked: the window came forward (src-tauri), its page opens (the Qt app's Alerts::openRequested)
   useEvent<{ page: string }>('app.notification.clicked', (p) => { if (p.page) shellHooks.navigate(p.page) })
+  // Windows: an alert clicked in the notification area (dw-app winnotify, the Qt app's Alerts::openRequested) opens its page
+  useEvent<{ page: string }>('app.open', (p) => { if (p.page) shellHooks.navigate(p.page) })
+  // a file dropped on the window must not replace the page (Windows: Tauri's file-drop handler is off for the page's
+  // own drag and drop, src-tauri/src/lib.rs); no page takes file drops, as in the Qt app
+  useEffect(() => {
+    const files = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')
+    const over = (e: DragEvent) => { if (files(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'none' } }
+    const drop = (e: DragEvent) => { if (files(e)) e.preventDefault() }
+    window.addEventListener('dragover', over)
+    window.addEventListener('drop', drop)
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop) }
+  }, [])
   // keyboard: Cmd/Ctrl+1..9 the main tabs, Cmd+[ / Cmd+] the sub-tabs, F1 / Cmd+? the documentation, Cmd+, the options,
   // Cmd+= / Cmd+- / Cmd+0 the zoom (on macOS inside Tauri the menu's accelerators do the last ones)
   useEffect(() => {

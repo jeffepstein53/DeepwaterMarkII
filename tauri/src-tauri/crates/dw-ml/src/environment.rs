@@ -108,7 +108,14 @@ fn emit_env() {
 
 fn run_python(py: &str, args: &[&str], ms: u64) -> String {
     use std::io::Read;
-    let Ok(mut child) = std::process::Command::new(py).args(args).stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null()).spawn() else {
+    let mut cmd = std::process::Command::new(py);
+    cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console window (the Qt app's QProcess)
+    }
+    let Ok(mut child) = cmd.spawn() else {
         return String::new();
     };
     let start = std::time::Instant::now();
@@ -365,6 +372,8 @@ async fn run_one(exe: &str, args: &[String]) -> bool {
     let cancel = state().lock().cancel.clone();
     let mut cmd = tokio::process::Command::new(exe);
     cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console window for python / pip (the Qt app's QProcess)
     let Ok(mut child) = cmd.spawn() else { return false };
     let _proc_guard = dw_core::procs::track(child.id());
     let mut readers = vec![];

@@ -288,7 +288,10 @@ fn start() {
         changed(true, false);
         return;
     };
-    let child = tokio::process::Command::new(exe)
+    let mut cmd = tokio::process::Command::new(exe);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console window (the Qt app's QProcess)
+    let child = cmd
         .args(["en", "fr"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())

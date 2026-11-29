@@ -183,6 +183,8 @@ async fn run_claude(args: &[&str]) -> (i32, String) {
     let Some(bin) = claudecode::binary() else { return (-1, tr("ai", "Claude Code could not start.")) };
     let mut c = tokio::process::Command::new(bin);
     c.args(args).env_clear().envs(claudecode::environment()).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+    #[cfg(windows)]
+    c.creation_flags(crate::engine::CREATE_NO_WINDOW); // no console window for ADD / REMOVE (the Qt app's QProcess)
     let Ok(child) = c.spawn() else { return (-1, tr("ai", "Claude Code could not start.")) };
     match tokio::time::timeout(std::time::Duration::from_secs(30), child.wait_with_output()).await {
         Ok(Ok(o)) => {

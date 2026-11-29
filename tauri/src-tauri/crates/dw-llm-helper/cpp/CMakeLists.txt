@@ -20,6 +20,13 @@ set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(LLAMA_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)            # the app runs on other machines than the one that built it
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+if(MSVC)
+  # Windows: deepwater-llm.exe needs nothing beside it on a computer without the VC++ redistributable (the Qt app shipped
+  # msvcp140/vcruntime140 next to it, and never vcomp140): the C/C++ runtime linked in (/MT, with build.rs's static_crt)
+  # and ggml's own thread pool instead of OpenMP (vcomp140.dll)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>" CACHE STRING "" FORCE)
+  set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+endif()
 if(APPLE)
   set(GGML_METAL ON CACHE BOOL "" FORCE)
   set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)

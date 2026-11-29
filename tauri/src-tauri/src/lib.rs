@@ -329,12 +329,17 @@ pub fn run() {
             if flags.audit_min.map(|(w, h)| small(w, h)).unwrap_or(false) {
                 min = (1.0, 1.0);
             }
-            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+            let window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
                 .title("Deepwater")
                 .inner_size(wd, ht)
                 .min_inner_size(min.0, min.1)
-                .background_color(tauri::window::Color(6, 4, 2, 255))
-                .build()?;
+                .background_color(tauri::window::Color(6, 4, 2, 255));
+            // Windows: Tauri's file-drop handler replaces WebView2's own drop target, which stops the page's HTML5 drag and
+            // drop (AI › Agents: a model dragged into a cube or from one cube to another). Off: the page takes no file
+            // drops anyway (nor did the Qt app); the shell keeps a file dropped on the window from replacing the page.
+            #[cfg(windows)]
+            let window = window.disable_drag_drop_handler();
+            window.build()?;
             #[cfg(target_os = "macos")]
             menu(app)?;
             notification_clicks(app);

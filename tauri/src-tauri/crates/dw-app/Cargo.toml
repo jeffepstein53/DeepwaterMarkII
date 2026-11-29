@@ -24,3 +24,7 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 # the self-test's OCR check (--selftest): the on-device OCR of the RBA / RBNZ pictures
 dw-economy = { path = "../dw-economy" }
 libc = "0.2"
+
+# src/winnotify.rs: the notification-area icon, its alerts and their two-note sounds (the Qt app's platform/WinNotify.cpp)
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_LibraryLoader", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

@@ -141,6 +141,25 @@ pub fn free_space() -> u64 {
             return s.f_bavail as u64 * s.f_frsize as u64;
         }
     }
+    // Windows: GetDiskFreeSpaceExW, the bytes this user may still write there (QStorageInfo::bytesAvailable), asked
+    // of the nearest folder that exists (the models folder may not be made yet)
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetDiskFreeSpaceExW(dir: *const u16, free_to_caller: *mut u64, total: *mut u64, total_free: *mut u64) -> i32;
+        }
+        let dir = models_dir();
+        if let Some(d) = dir.ancestors().find(|d| d.is_dir()) {
+            let w: Vec<u16> = d.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+            let mut free: u64 = 0;
+            // SAFETY: a NUL-terminated wide path and one out value; the other two may be null.
+            if unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } != 0 {
+                return free;
+            }
+        }
+    }
     0
 }
 
