@@ -4,6 +4,7 @@
 //   import { notify } from '../shell/notify'; notify('USD · CPI m/m: 0.3%', 'Forecast 0.2%', 'news/calendar')
 import { inTauri } from '../core/ipc'
 
+const isAndroid = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent)
 let granted: boolean | null = null
 async function permission(): Promise<boolean> {
   if (granted !== null) return granted
@@ -18,6 +19,8 @@ export async function notify(title: string, body: string, page = '', opts: { sou
   try {
     if (!(await permission())) return
     const n = await import('@tauri-apps/plugin-notification')
-    n.sendNotification({ title, body: body || ' ', sound: opts.sound === false ? undefined : 'default', extra: page ? { page } : undefined })
+    n.sendNotification({ title, body: body || ' ', sound: opts.sound === false ? undefined : 'default', extra: page ? { page } : undefined,
+      // Android: the status bar's small icon, the globe (gen/android/app/src/main/res/drawable/ic_stat_deepwater.xml)
+      icon: isAndroid ? 'ic_stat_deepwater' : undefined })
   } catch (e) { console.warn('[notify]', e) }
 }

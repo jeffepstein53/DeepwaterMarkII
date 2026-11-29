@@ -57,6 +57,11 @@ pub fn status() -> Value {
 
 /// Once: a first look two minutes after it starts, then every hour.
 pub fn start() {
+    // not on a phone (the Qt app's 2.5.0, iOS; Android is the same phone app): Options shows no BACKUP section there,
+    // and a daily copy of the whole data folder, 14 days kept, would fill the phone's storage unseen
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        return;
+    }
     {
         let mut s = state().lock();
         if s.started {

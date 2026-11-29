@@ -16,6 +16,11 @@ fn main() {
         return;
     }
     let target = std::env::var("TARGET").unwrap();
+    // not on a phone (the Qt app's CMake `if(NOT IOS)` around llama.cpp): iOS and Android cannot start a helper program,
+    // AI › Agents says the runner is missing there (path() finds nothing)
+    if target.contains("-android") || target.contains("-apple-ios") {
+        return;
+    }
     let exe = if target.contains("windows") { "deepwater-llm.exe" } else { "deepwater-llm" };
     let mut cfg = cmake::Config::new("cpp");
     cfg.define("DW_ROOT", root.to_string_lossy().replace('\\', "/")).profile("Release").build_target("deepwater-llm");

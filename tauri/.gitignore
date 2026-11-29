@@ -1,6 +1,8 @@
 node_modules/
 dist/
 src-tauri/target/
-src-tauri/gen/
+src-tauri/gen/*
+# the mobile projects are kept (tauri android init / ios init made them; their own .gitignore leaves out build outputs)
+!src-tauri/gen/android/
 *.log
 .shots/

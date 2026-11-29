@@ -317,6 +317,18 @@ struct ParseArgs {
     #[serde(default)]
     offset_min: i64,
 }
+/// A file the system's picker handed as a URI the app cannot open by path (Android content://, iOS security-scoped
+/// URL): its bytes, read by the interface (plugin-fs), and its display name.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ParseDataArgs {
+    /// base64
+    data: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    offset_min: i64,
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReoffsetArgs {
@@ -504,6 +516,23 @@ pub fn register(r: &mut Registry) {
     // ---- import
     r.method("account.import.parse", |a: ParseArgs| async move {
         let res = tokio::task::spawn_blocking(move || importers::import_file(std::path::Path::new(&a.path), a.offset_min)).await?;
+        let token = Utc::now().timestamp_micros() as u64;
+        let p = preview(token, &res);
+        *pending().lock() = Some(Pending { token, res });
+        Ok(p)
+    });
+    // the same with the file's bytes (mobile pickers give a URI, not a path: the Qt app's QFile opened it there)
+    r.method("account.import.parseData", |a: ParseDataArgs| async move {
+        use base64::Engine;
+        let res = tokio::task::spawn_blocking(move || match base64::engine::general_purpose::STANDARD.decode(a.data.as_bytes()) {
+            Ok(bytes) => importers::import_bytes(&bytes, &a.name, a.offset_min),
+            Err(e) => {
+                let mut r = importers::ImportResult::new();
+                r.error = e.to_string();
+                r
+            }
+        })
+        .await?;
         let token = Utc::now().timestamp_micros() as u64;
         let p = preview(token, &res);
         *pending().lock() = Some(Pending { token, res });

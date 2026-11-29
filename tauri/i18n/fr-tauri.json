@@ -4,7 +4,8 @@
  },
  "ai": {
   "Cancel": "Annuler",
-  "Yes": "Oui"
+  "Yes": "Oui",
+  "Local models run on the Mac and on Windows: Android does not let Deepwater start the program that runs them, so they are not downloaded on this device.": "Les modèles locaux tournent sur Mac et sous Windows : Android ne permet pas à Deepwater de lancer le programme qui les fait tourner, ils ne sont donc pas téléchargés sur cet appareil."
  },
  "backup": {
   "To put them back: 1. quit Deepwater; 2. copy reglages.json into %1 under the name settings.json (the settings); 3. copy what is in the folder donnees into %1.": "Pour les remettre : 1. quitter Deepwater ; 2. copier reglages.json dans %1 sous le nom settings.json (les réglages) ; 3. copier le contenu du dossier donnees dans %1."
@@ -22,6 +23,10 @@
   "Size of the whole interface (Cmd+= / Cmd+- / Cmd+0).": "Taille de toute l'interface (Cmd+= / Cmd+- / Cmd+0)."
  },
  "update": {
-  "This copy does not run from the AppImage: install the new version from its release page.": "Cette copie ne tourne pas depuis l'AppImage : installez la nouvelle version depuis sa page de publication."
+  "This copy does not run from the AppImage: install the new version from its release page.": "Cette copie ne tourne pas depuis l'AppImage : installez la nouvelle version depuis sa page de publication.",
+  "Android does not let an app install itself: download the new .apk from its release page and open it.": "Android ne permet pas à une app de s'installer elle-même : téléchargez le nouvel .apk depuis sa page de publication et ouvrez-le."
+ },
+ "news": {
+  "English → French translation is not available on this device. Showing the original English.": "Traduction anglais → français indisponible sur cet appareil. Texte anglais d'origine affiché."
  }
 }

@@ -1,0 +1,9 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Deepwater is dark whatever the system's mode (its own themes are chosen in Options): the window behind the
+         webview takes the app's background (lib.rs: Color(6, 4, 2)), so no white flash at launch -->
+    <style name="Theme.deepwater" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/dw_window</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+</resources>

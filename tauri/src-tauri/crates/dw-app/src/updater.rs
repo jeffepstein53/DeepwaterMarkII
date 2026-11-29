@@ -90,6 +90,9 @@ pub fn platform_suffix() -> &'static str {
         "-macos.dmg"
     } else if cfg!(windows) {
         "-win64-setup.exe"
+    } else if cfg!(target_os = "android") {
+        // tauri-android.yml's Deepwater-X.Y.Z-android.apk; an app cannot install itself: the release page is offered
+        "-android.apk"
     } else if cfg!(target_os = "linux") {
         "-linux.AppImage"
     } else {

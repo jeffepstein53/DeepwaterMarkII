@@ -19,3 +19,4 @@ hex.workspace = true
 dirs.workspace = true
 regex = "1"
 sha1 = "0.10"
+base64 = "0.22"

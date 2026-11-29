@@ -5,6 +5,7 @@
 //! - macOS: `~/Library/Application Support/deepwater-terminal/Deepwater`
 //! - Windows: `%APPDATA%\deepwater-terminal\Deepwater`
 //! - Linux: `~/.local/share/deepwater-terminal/Deepwater`
+//! - Android: `/data/data/com.deepwater_terminal.Deepwater/files` (the app's private files folder)
 //!
 //! `DW_PROFILE=<dir>` moves user data under `<dir>/data` (tests: never touch the user's files).
 //! `DW_CACHE_DIR=<dir>` overrides the HTTP cache folder (tests may share one cache to spare the sources).
@@ -16,6 +17,12 @@ fn root() -> &'static PathBuf {
     R.get_or_init(|| {
         if let Some(p) = profile_dir() {
             return p.join("data");
+        }
+        // Android: the app's own files folder (Qt's AppDataLocation there: getFilesDir(), no organisation/app levels);
+        // HOME is unset, so dirs::data_dir() has nothing to offer
+        #[cfg(target_os = "android")]
+        if let Some(app) = android_app_dir() {
+            return app.join("files");
         }
         let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
         base.join("deepwater-terminal").join("Deepwater")
@@ -40,6 +47,20 @@ pub fn profile_dir() -> Option<PathBuf> {
         None
     })
     .clone()
+}
+
+/// Android: the app's private folder `/data/data/<package>` (its `files` and `cache` inside), from the package name the
+/// process carries (`/proc/self/cmdline`; a secondary process adds `:name`).
+#[cfg(target_os = "android")]
+pub fn android_app_dir() -> Option<PathBuf> {
+    let cmd = std::fs::read("/proc/self/cmdline").ok()?;
+    let name = String::from_utf8_lossy(cmd.split(|b| *b == 0).next()?).into_owned();
+    let pkg = name.split(':').next()?.trim();
+    if pkg.is_empty() || pkg.contains('/') {
+        return None;
+    }
+    let dir = PathBuf::from("/data/data").join(pkg);
+    dir.is_dir().then_some(dir)
 }
 
 fn ensure(p: PathBuf) -> PathBuf {
