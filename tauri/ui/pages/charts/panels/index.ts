@@ -12,6 +12,7 @@ import { esc, tr, tx, ticker, exchange, fmtPrice, fmtPct, fmtNum, $, $$ } from '
 import { ICON, svg } from '../icons'
 import { PRICE, OP_LABEL, outputsOf, ruleHtml, bindRules, readRules, compileRules } from './rules'
 import { Bottom } from './bottom'
+import { fitTabs } from './tabfit'
 
 export interface Panels {
   showBottom(tab: string, toggle?: boolean): void
@@ -36,6 +37,7 @@ export function initPanels(app: App): Panels {
   sideEl.innerHTML = `<div class="tabs side-tabs">${[['watchlist', 'Watchlist'], ['alerts', 'Alerts'], ['calendar', 'Calendar'], ['news', 'News']]
     .map(([id, l]) => `<button data-tab="${id}">${esc(tr(l))}</button>`).join('')}</div><div class="tab-body side-body"></div>`
   const side = $('.side-body', sideEl)
+  fitTabs($('.side-tabs', sideEl), app.root)
   let sideTab = 'watchlist'
   let seq = 0   // stale async answers (a newer render replaced the body)
   const P = {} as Panels

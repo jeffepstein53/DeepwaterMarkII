@@ -115,6 +115,8 @@
 .cht .tabs button:hover { background: var(--c-hover); color: var(--c-text); }
 .cht .tabs button.active { color: var(--c-text); background: var(--c-hover); }
 .cht .tabs .icon { padding: 0 6px; color: var(--c-text); display: inline-flex; align-items: center; }
+.cht .tabs.tight button[data-tab] { padding: 0 6px; }
+.cht .tabs .tab-more { flex: none; }
 .cht .tab-body { flex: 1; overflow: auto; min-height: 0; position: relative; }
 .cht .bottom { height: 320px; border-top: 1px solid var(--c-border); display: flex; flex-direction: column; flex: none; background: var(--c-bg); }
 .cht .bottom.collapsed { height: 39px; }

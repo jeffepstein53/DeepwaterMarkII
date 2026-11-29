@@ -11,6 +11,7 @@ import { Tester } from './tester'
 import { Screener, Heatmap, Seasonals, Financials } from './research'
 import { Paper } from './paper'
 import { Editor } from './editor'
+import { fitTabs } from './tabfit'
 
 const TABS: [string, string][] = [['tester', 'Strategy tester'], ['screener', 'Screener'], ['heatmap', 'Heatmap'], ['seasonals', 'Seasonals'], ['financials', 'Financials'], ['paper', 'Paper trading'], ['editor', 'Indicator editor']]
 
@@ -31,6 +32,7 @@ export class Bottom {
     host.outerHTML = `<div class="bottom collapsed"><div class="tabs bottom-tabs">${TABS.map(([id, l]) => `<button data-tab="${id}" class="${id === 'tester' ? 'active' : ''}">${esc(tr(l))}</button>`).join('')}<div class="spacer"></div><button class="icon toggle" title="${esc(tr('Show / hide panel'))}">${svg(ICON.chevronUp)}</button></div><div class="tab-body bottom-body"></div></div>`
     this.el = $('.bottom', app.root)
     this.body = $('.bottom-body', this.el)
+    fitTabs($('.bottom-tabs', this.el), app.root)   // short of room: tighter tabs, then the last ones in ⋯
     this.tester = new Tester(app)
     this.screener = new Screener(app)
     this.heatmap = new Heatmap(app)

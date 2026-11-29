@@ -17,7 +17,8 @@
 use super::fetch::{self, GetOpts};
 use crate::core::flow::big_trades::{self as bt, AggregatedTrade, Aggregator, AggregatorParams, Detector, DetectorParams, Mode};
 use crate::core::flow::binance_msg::{parse_agg_trade, parse_agg_trades_page, AggTrade};
-use crate::core::flow::footprint::{analyze, BucketFn, FootprintBook, FootprintParams, FootprintView};
+use crate::core::flow::footprint::{analyze, BucketFn, FootprintBook, FootprintCandle, FootprintParams, FootprintView};
+use crate::core::flow::fp_archive::{group_125_at_least, merge, min_group, tick_candle, Minute};
 use crate::core::flow::ticks::{parse_decimal_prefix, Decimal, TickScale};
 use crate::core::flow::trades::{Side, SideClassifier, SideFrom, Trade, TradeTape};
 use crate::core::series;
@@ -980,6 +981,22 @@ fn update_footprint(st: &mut State, tf: &str) {
     }
 }
 
+/// One analyzed candle as the UI draws it.
+fn candle_json(c: &FootprintCandle, p: &FootprintParams, view: &mut FootprintView, scale: &TickScale, time: i64, partial: bool, stored: bool) -> Value {
+    analyze(c, p, view);
+    let px = |t: i64| scale.price_of(t);
+    json!({
+        "time": time,
+        "open": px(view.open), "high": px(view.high), "low": px(view.low), "close": px(view.close),
+        "volume": view.volume, "delta": view.delta, "bidVolume": c.bid_volume, "askVolume": c.ask_volume,
+        "trades": c.trades, "approxTrades": c.approx_trades, "partial": partial, "stored": stored,
+        "poc": view.poc, "maxRowVolume": view.max_row_volume, "maxAbsRowDelta": view.max_abs_row_delta,
+        // [price of the row's lowest tick, bid, ask, flags (1 buy imbalance, 2 sell imbalance, 4 POC)]
+        "rows": view.rows.iter().map(|r| json!([px(r.ticks), r.bid, r.ask, r.flags])).collect::<Vec<_>>(),
+        "stacks": view.stacks.iter().map(|s| json!({ "fromRow": s.from_row, "toRow": s.to_row, "side": if s.side == Side::Buy { "buy" } else { "sell" } })).collect::<Vec<_>>(),
+    })
+}
+
 /// The footprint of the bars of `symbol` on `tf` whose time (Unix s) is in [from, to] (to 0 = no end), analyzed with
 /// `p`. Prices are the exchange's (tick multiples); partial = the bar began before the first trade in memory.
 pub fn footprint(symbol: &str, tf: &str, from: i64, to: i64, p: FootprintParams) -> Result<Value, String> {
@@ -1006,20 +1023,217 @@ pub fn footprint(symbol: &str, tf: &str, from: i64, to: i64, p: FootprintParams)
         if to > 0 && c.start_ms > to * 1000 {
             break;
         }
-        analyze(c, &p, &mut view);
-        let px = |t: i64| scale.price_of(t);
-        out.push(json!({
-            "time": c.start_ms / 1000,
-            "open": px(view.open), "high": px(view.high), "low": px(view.low), "close": px(view.close),
-            "volume": view.volume, "delta": view.delta, "bidVolume": c.bid_volume, "askVolume": c.ask_volume,
-            "trades": c.trades, "approxTrades": c.approx_trades, "partial": f.book.partial(c),
-            "poc": view.poc, "maxRowVolume": view.max_row_volume, "maxAbsRowDelta": view.max_abs_row_delta,
-            // [price of the row's lowest tick, bid, ask, flags (1 buy imbalance, 2 sell imbalance, 4 POC)]
-            "rows": view.rows.iter().map(|r| json!([px(r.ticks), r.bid, r.ask, r.flags])).collect::<Vec<_>>(),
-            "stacks": view.stacks.iter().map(|s| json!({ "fromRow": s.from_row, "toRow": s.to_row, "side": if s.side == Side::Buy { "buy" } else { "sell" } })).collect::<Vec<_>>(),
-        }));
+        out.push(candle_json(c, &p, &mut view, &scale, c.start_ms / 1000, f.book.partial(c), false));
     }
     Ok(json!({ "ready": true, "tick": scale.step, "rowPrice": scale.step * p.group_ticks.max(1) as f64, "candles": out, "status": status }))
+}
+
+// ------------------------------------------------------------------------------------------------ stored footprints
+// Bars the trades in memory do not cover come from the footprint history of Data › Technical data (the Qt app's
+// FootprintFeed, user's request 2026-11-20) when the pair records that market: only whole bars of a fixed length
+// (1m … 1D) whose days are all stored; rows never finer than one basis-point level. Read through the RPC registry
+// (technicaldata.pairSpec / footprintDay / footprint): dw-data depends on dw-charts, not the other way.
+
+struct StoredDays {
+    at_ms: i64,
+    days: Vec<i64>,
+}
+fn stored_days_cache() -> &'static Mutex<HashMap<String, StoredDays>> {
+    static C: OnceLock<Mutex<HashMap<String, StoredDays>>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+/// bar time (s) → candle (None: no trade); per market, venue, bar length and tick
+type BarCache = HashMap<String, HashMap<i64, Option<FootprintCandle>>>;
+fn stored_bars_cache() -> &'static Mutex<BarCache> {
+    static C: OnceLock<Mutex<BarCache>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+fn pair_venue(m: &FlowMarket) -> (String, &'static str) {
+    (format!("BINANCE:{}", m.symbol), if m.venue == Venue::BinanceUsdm { "perp" } else { "spot" })
+}
+
+/// The days (Unix s, midnight UTC) of the market's stored footprint, ascending; empty when the pair does not record it
+/// (or Data › Technical data is not there). Asked again after a minute.
+pub async fn stored_days(m: &FlowMarket) -> Vec<i64> {
+    let (pair, venue) = pair_venue(m);
+    let key = format!("{pair}|{venue}");
+    let now = now_ms();
+    if let Some(c) = stored_days_cache().lock().get(&key) {
+        if now - c.at_ms < 60_000 {
+            return c.days.clone();
+        }
+    }
+    let mut days = vec![];
+    if let Ok(spec) = dw_core::rpc::call("technicaldata.pairSpec", json!({ "market": pair })).await {
+        let venues = spec["footprint"]["venues"].as_array().cloned().unwrap_or_default();
+        if venues.iter().any(|v| v.as_str() == Some(venue)) {
+            if let Ok(d) = dw_core::rpc::call("technicaldata.footprintDay", json!({ "market": pair, "venue": venue, "day": 0 })).await {
+                days = d["days"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            }
+        }
+    }
+    let changed = {
+        let mut cache = stored_days_cache().lock();
+        let changed = cache.get(&key).map(|c| c.days != days).unwrap_or(false);
+        cache.insert(key.clone(), StoredDays { at_ms: now, days: days.clone() });
+        changed
+    };
+    if changed {
+        // bars that lacked a day
+        let prefix = format!("{key}|");
+        stored_bars_cache().lock().retain(|k, _| !k.starts_with(&prefix));
+    }
+    days
+}
+
+fn days_of(t: i64, bar_sec: i64) -> impl Iterator<Item = i64> {
+    let first = t - t.rem_euclid(86400);
+    (0..).map(move |k| first + k * 86400).take_while(move |d| *d < t + bar_sec)
+}
+
+/// The stored candles of these bar times (bar_sec long, every day they touch stored), from the cache or read now (at
+/// most `max_days` days read per call, the newest first; the rest at the next call). Returns the candles and whether
+/// some bars are still to read.
+async fn stored_candles(m: &FlowMarket, bar_sec: i64, bars: &[i64], days: &[i64], scale: &TickScale, max_days: usize) -> (Vec<(i64, FootprintCandle)>, bool) {
+    let (pair, venue) = pair_venue(m);
+    let key = format!("{pair}|{venue}|{bar_sec}|{}", scale.step);
+    let day_set: std::collections::HashSet<i64> = days.iter().copied().collect();
+    let mut found = vec![];
+    let mut missing: Vec<i64> = vec![];
+    {
+        let cache = stored_bars_cache().lock();
+        let c = cache.get(&key);
+        for &t in bars {
+            if !days_of(t, bar_sec).all(|d| day_set.contains(&d)) {
+                continue;
+            }
+            match c.and_then(|c| c.get(&t)) {
+                Some(Some(cd)) => found.push((t, cd.clone())),
+                Some(None) => {}
+                None => missing.push(t),
+            }
+        }
+    }
+    if missing.is_empty() {
+        return (found, false);
+    }
+    missing.sort_unstable();
+    let mut more = false;
+    let mut want: Vec<i64> = vec![];
+    'bars: for &t in missing.iter().rev() {
+        for d in days_of(t, bar_sec) {
+            if !want.contains(&d) {
+                if want.len() >= max_days {
+                    more = true;
+                    break 'bars;
+                }
+                want.push(d);
+            }
+        }
+    }
+    want.sort_unstable();
+    let mut minutes: Vec<Minute> = vec![];
+    for &d in &want {
+        let Ok(v) = dw_core::rpc::call("technicaldata.footprint", json!({ "market": pair, "venue": venue, "from": d, "to": d + 86400 })).await else { continue };
+        if let Some(a) = v.as_array() {
+            minutes.extend(a.iter().filter_map(Minute::from_json));
+        }
+    }
+    minutes.sort_by_key(|x| x.t);
+    let read: std::collections::HashSet<i64> = want.iter().copied().collect();
+    let scale = *scale;
+    let built = tokio::task::spawn_blocking(move || {
+        let mut out: Vec<(i64, Option<FootprintCandle>)> = vec![];
+        for t in missing {
+            if !days_of(t, bar_sec).all(|d| read.contains(&d)) {
+                continue;
+            }
+            let a = minutes.partition_point(|x| x.t < t);
+            let mut merged = Minute::default();
+            for x in minutes[a..].iter().take_while(|x| x.t < t + bar_sec) {
+                merge(&mut merged, x);
+            }
+            out.push((t, (merged.trades > 0).then(|| tick_candle(&merged, &scale, t * 1000))));
+        }
+        out
+    })
+    .await
+    .unwrap_or_default();
+    let mut cache = stored_bars_cache().lock();
+    if cache.values().map(|c| c.len()).sum::<usize>() > 50_000 {
+        cache.clear();
+    }
+    let c = cache.entry(key).or_default();
+    for (t, cd) in built {
+        if let Some(cd) = &cd {
+            found.push((t, cd.clone()));
+        }
+        c.insert(t, cd);
+    }
+    (found, more)
+}
+
+/// footprint() plus the stored history for the bars the trades in memory do not cover. `mid`: the price in the middle
+/// of the chart (with a stored bar on screen, rows are never finer than a basis-point level there). Adds storedFrom
+/// (the first stored day, Unix s) and storedPending (more stored days to read: ask again).
+pub async fn footprint_with_history(symbol: String, tf: String, from: i64, to: i64, mut p: FootprintParams, mid: Option<f64>) -> Result<Value, String> {
+    let (sym, tf2) = (symbol.clone(), tf.clone());
+    let live = tokio::task::spawn_blocking(move || footprint(&sym, &tf2, from, to, p)).await.map_err(|e| e.to_string())??;
+    let Some(m) = FlowMarket::from_chart_symbol(&symbol) else { return Ok(live) };
+    let (_, bar_sec) = buckets_for(&tf);
+    if bar_sec <= 0 || !live["ready"].as_bool().unwrap_or(false) || from <= 0 {
+        return Ok(live);
+    }
+    let days = stored_days(&m).await;
+    if days.is_empty() {
+        return Ok(live);
+    }
+    let Some(scale) = existing(&m).map(|s| s.shared.state.lock().scale) else { return Ok(live) };
+    if !scale.valid() {
+        return Ok(live);
+    }
+    // the bars on screen that the trades in memory do not cover (none, or partial)
+    let complete: std::collections::HashSet<i64> =
+        live["candles"].as_array().map(|a| a.iter().filter(|c| !c["partial"].as_bool().unwrap_or(true)).filter_map(|c| c["time"].as_i64()).collect()).unwrap_or_default();
+    let end = if to > 0 { to } else { now_ms() / 1000 };
+    let last_day = *days.last().unwrap() + 86400;
+    let mut want = vec![];
+    let mut t = (from - from.rem_euclid(bar_sec)).max(days[0] - days[0].rem_euclid(bar_sec));
+    while t <= end.min(last_day) && want.len() < 5000 {
+        if !complete.contains(&t) {
+            want.push(t);
+        }
+        t += bar_sec;
+    }
+    let (stored, more) = stored_candles(&m, bar_sec, &want, &days, &scale, 40).await;
+    let mut out = live;
+    out["storedFrom"] = json!(days[0]);
+    if more {
+        out["storedPending"] = json!(true);
+    }
+    if stored.is_empty() {
+        return Ok(out);
+    }
+    // stored bars: rows of at least one level (a 1-2-5 step that tall); the live bars on screen follow
+    let mid = mid.filter(|x| *x > 0.0).or_else(|| stored.last().map(|(_, c)| scale.price_of(c.close))).unwrap_or(0.0);
+    let lv = min_group(mid, scale.step);
+    if lv > p.group_ticks {
+        p.group_ticks = group_125_at_least(lv);
+        let (sym, tf2) = (symbol.clone(), tf.clone());
+        let again = tokio::task::spawn_blocking(move || footprint(&sym, &tf2, from, to, p)).await.map_err(|e| e.to_string())??;
+        out["candles"] = again["candles"].clone();
+        out["rowPrice"] = json!(scale.step * p.group_ticks as f64);
+    }
+    let mut view = FootprintView::default();
+    let stored_times: std::collections::HashSet<i64> = stored.iter().map(|(t, _)| *t).collect();
+    let mut candles: Vec<Value> = out["candles"].as_array().cloned().unwrap_or_default();
+    candles.retain(|c| !c["time"].as_i64().map(|t| stored_times.contains(&t)).unwrap_or(false));
+    for (t, c) in &stored {
+        candles.push(candle_json(c, &p, &mut view, &scale, *t, false, true));
+    }
+    candles.sort_by_key(|c| c["time"].as_i64().unwrap_or(0));
+    out["candles"] = Value::Array(candles);
+    Ok(out)
 }
 
 /// The pane's saved settings (cfg.footprint: rows 0 = Auto, ratio 1…100, minVolume ≥ 0, stack 2…20, as

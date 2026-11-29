@@ -10,9 +10,18 @@
 //!   recording  on by default (the heatmap's "Record to disk"): every whole second appended to the hourly file
 //!              <data>/charts/depth/<spot|usdm>-<SYMBOL>/<yyyy-MM-ddTHH>.dwhm (the Qt app's format, byte for byte),
 //!              flushed every 5 s; files older than the days kept are deleted when a stream starts.
-//! RPC: charts.heatmap.open / close (a chart holds the stream), charts.heatmap.frame (the picture of the area on screen).
+//!   bands      on every whole second of a synced book, the book reduced to Binance's bookDepth bands (core::flow::bands:
+//!              cumulative depth out to ±0.2 … ±5 % of the mid, and how far the REST snapshot reached), the last 24 hours,
+//!              in memory only (user's request 2026-11-20: the live book for live trading, never written anywhere).
+//!   holders    every user of a stream holds it under its own id (a chart's heatmap, Data › Technical data's live book,
+//!              the AI's order book tool) with its recording wish: the stream records while any wish says so and keeps
+//!              the files of the longest wish; it ends with its last holder. A recording stream saves its days kept in
+//!              its folder (file "retention-days"); at start every market's folder is pruned with its saved days.
+//! RPC: charts.heatmap.open / close (a chart holds the stream), charts.heatmap.frame (the picture of the area on screen);
+//! charts.depth.hold / release / status / bands / walls (the live book for Data › Technical data and the AI: see hold()).
 use super::fetch;
 use super::flow::{fetch_tick_size, FlowMarket, Venue};
+use crate::core::flow::bands::{book_bands, BookBands};
 use crate::core::flow::heatmap::*;
 use crate::core::flow::ticks::{parse_decimal, Decimal, TickScale};
 use futures::{SinkExt, StreamExt};
@@ -29,6 +38,9 @@ const SAMPLE_MS: i64 = 100;
 const LIVE_COLUMNS: usize = 10 * 60 * 10;
 const HISTORY_COLUMNS: usize = 6 * 3600;
 const HEADER: usize = 64;
+/// the bands kept: 24 hours at one a second
+pub const BANDS_KEPT: usize = 24 * 3600;
+const RETENTION_FILE: &str = "retention-days";
 
 fn now_ms() -> i64 { chrono::Utc::now().timestamp_millis() }
 
@@ -47,6 +59,15 @@ struct State {
     record: bool,
     keep_days: i64,
     writer: Option<Writer>,
+    /// the last snapshot's deepest bid / ask (ticks): how far the bands are complete
+    cover_bid: i64,
+    cover_ask: i64,
+    bands: VecDeque<BookBands>,
+    /// holder id → (record, days kept)
+    wishes: HashMap<String, (bool, i64)>,
+    saved_keep: i64,
+    last_prune: i64,
+    resyncs: i32,
 }
 struct Shared {
     market: FlowMarket,
@@ -92,7 +113,8 @@ pub fn open(id: &str, symbol: &str, record: bool, keep_days: i64) -> Result<(), 
                     state: Mutex::new(State {
                         scale: TickScale::new(Decimal::default()), book: OrderBook::default(), sync: BookSync::new(m.venue == Venue::BinanceUsdm),
                         sampler: DepthSampler::default(), live: VecDeque::new(), hist: VecDeque::new(), feed: "closed", error: String::new(), events: 0,
-                        snapshots: 0, want_snapshot: false, record, keep_days: keep_days.max(1), writer: None,
+                        snapshots: 0, want_snapshot: false, record, keep_days: keep_days.clamp(1, 3650), writer: None, cover_bid: 0, cover_ask: 0,
+                        bands: VecDeque::new(), wishes: HashMap::new(), saved_keep: 0, last_prune: 0, resyncs: 0,
                     }),
                 });
                 let s = Arc::new(Stream { shared: shared.clone(), task: Mutex::new(None) });
@@ -102,17 +124,71 @@ pub fn open(id: &str, symbol: &str, record: bool, keep_days: i64) -> Result<(), 
             }
         }
     };
-    {
-        let mut st = s.shared.state.lock();
-        st.record = st.record || record;
-        st.keep_days = st.keep_days.max(keep_days.max(1));
+    // a holder that moves to another market lets the old one go first
+    let old = holders().lock().insert(id.to_string(), s.clone());
+    if let Some(o) = old.filter(|o| !Arc::ptr_eq(o, &s)) {
+        let mut st = o.shared.state.lock();
+        st.wishes.remove(id);
+        apply_wishes(&o.shared.market, &mut st, false);
     }
-    holders().lock().insert(id.to_string(), s);
+    let mut st = s.shared.state.lock();
+    st.wishes.insert(id.to_string(), (record, keep_days.clamp(1, 3650)));
+    apply_wishes(&m, &mut st, record);
     Ok(())
 }
 pub fn close(id: &str) {
     let s = holders().lock().remove(id);
+    if let Some(s) = &s {
+        let mut st = s.shared.state.lock();
+        st.wishes.remove(id);
+        apply_wishes(&s.shared.market, &mut st, false);
+    }
     drop(s);
+}
+/// any(on) and max(days) over the holders' wishes (none: the stream's first settings stay). A shorter keep prunes now,
+/// but only from a holder that records (one with recording off never deletes files).
+fn apply_wishes(m: &FlowMarket, st: &mut State, may_prune: bool) {
+    if st.wishes.is_empty() {
+        return;
+    }
+    let on = st.wishes.values().any(|w| w.0);
+    let keep = st.wishes.values().map(|w| w.1).max().unwrap_or(1).max(1);
+    let before = st.keep_days;
+    st.record = on;
+    st.keep_days = keep;
+    if on {
+        save_retention(m, st);
+        if may_prune && keep < before {
+            prune(&record_dir(m), keep, now_ms());
+        }
+    }
+}
+fn save_retention(m: &FlowMarket, st: &mut State) {
+    if st.keep_days == st.saved_keep {
+        return;
+    }
+    let dir = record_dir(m);
+    let _ = std::fs::create_dir_all(&dir);
+    if dw_core::paths::write_atomic(&dir.join(RETENTION_FILE), format!("{}\n", st.keep_days).as_bytes()).is_ok() {
+        st.saved_keep = st.keep_days;
+    }
+}
+fn retention_of(dir: &std::path::Path) -> i64 {
+    std::fs::read_to_string(dir.join(RETENTION_FILE)).ok().and_then(|s| s.trim().parse::<i64>().ok()).filter(|d| *d > 0).unwrap_or(0)
+}
+/// At start: every market's folder under <data>/charts/depth pruned with its saved days (default_days without one), so
+/// the folders of markets no longer opened don't keep every hour recorded. Blocking file work. Returns the files deleted.
+pub fn prune_all_recordings(now: i64, default_days: i64) -> usize {
+    let root = dw_core::paths::data("charts/depth");
+    let Ok(rd) = std::fs::read_dir(&root) else { return 0 };
+    let mut n = 0;
+    for e in rd.flatten() {
+        if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            let saved = retention_of(&e.path());
+            n += prune(&e.path(), if saved > 0 { saved } else { default_days.max(1) }, now);
+        }
+    }
+    n
 }
 fn existing(m: &FlowMarket) -> Option<Arc<Stream>> { registry().lock().get(&m.key()).and_then(|w| w.upgrade()) }
 
@@ -378,6 +454,7 @@ fn on_message(sh: &Shared, body: &[u8]) {
     let State { sync, book, .. } = &mut *st;
     if sync.on_event(e, book) == SyncResult::Gap {
         st.want_snapshot = true;
+        st.resyncs += 1;
     }
 }
 
@@ -414,6 +491,9 @@ async fn snapshot_loop(sh: Arc<Shared>) {
             let (bids, asks) = (levels(&v["bids"], &st.scale), levels(&v["asks"], &st.scale));
             let id = v["lastUpdateId"].as_i64().unwrap_or(0);
             st.snapshots += 1;
+            // how far the snapshot reaches on each side: the bands past it count only the levels updated since
+            st.cover_bid = bids.iter().map(|l| l.ticks).min().unwrap_or(0);
+            st.cover_ask = asks.iter().map(|l| l.ticks).max().unwrap_or(0);
             let State { sync, book, .. } = &mut *st;
             let r = sync.on_snapshot(id, &bids, &asks, book);
             st.want_snapshot = r != SyncResult::Synced;
@@ -447,6 +527,21 @@ async fn sample_loop(sh: Arc<Shared>) {
             if st.record {
                 if let Some(w) = st.writer.as_mut() {
                     w.append(&r);
+                }
+                // the files past the days kept, hourly while recording
+                if t - st.last_prune >= 3_600_000 {
+                    st.last_prune = t;
+                    let keep = st.keep_days;
+                    prune(&record_dir(&sh.market), keep, t);
+                }
+            }
+            // the bands, on whole seconds of a synced book (memory only)
+            if synced {
+                let State { book, scale, cover_bid, cover_ask, .. } = &*st;
+                let b = book_bands(book, scale, *cover_bid, *cover_ask, t);
+                st.bands.push_back(b);
+                while st.bands.len() > BANDS_KEPT {
+                    st.bands.pop_front();
                 }
             }
             st.hist.push_back(r.clone());
@@ -631,4 +726,142 @@ pub fn frame(a: &Value) -> Result<Value, String> {
         "ready": true, "status": status, "w": w, "h": h, "from": from, "low": low, "high": high, "newest": newest,
         "idx": base64::engine::general_purpose::STANDARD.encode(&idx), "colours": colours, "bid": bid, "ask": ask,
     }))
+}
+
+// ------------------------------------------------------------------------------------------------ the live book (API)
+// For Data › Technical data's live book and the AI's order book tool (the Qt app's LiveBook and OrderFlowTools read
+// DepthStream::bands() / live() / status()). Rust: dw_charts::data::depth::{hold, release, book_status, bands_since,
+// bands_at, walls}; RPC: charts.depth.hold / release / status / bands / walls (same arguments, camelCase).
+
+/// `owner` holds the live book of `symbol` ("BINANCE:BTCUSDT" spot, "BINANCE:BTCUSDT.P" USD-M perpetual) until
+/// release(owner). record = false: memory only (Data › Technical data's rule: the live book is never stored; a heatmap
+/// on the same market keeps its own recording wish). keep_days: the files kept when recording.
+pub fn hold(owner: &str, symbol: &str, record: bool, keep_days: i64) -> Result<(), String> {
+    if owner.is_empty() {
+        return Err("hold: owner is empty".into());
+    }
+    open(owner, symbol, record, keep_days)
+}
+pub fn release(owner: &str) { close(owner) }
+/// The owners holding a stream now.
+pub fn holders_of(symbol: &str) -> Vec<String> {
+    let Some(m) = FlowMarket::from_chart_symbol(symbol) else { return vec![] };
+    let Some(s) = existing(&m) else { return vec![] };
+    let ids: Vec<String> = holders().lock().iter().filter(|(_, h)| Arc::ptr_eq(h, &s)).map(|(k, _)| k.clone()).collect();
+    ids
+}
+
+/// The stream's state: { kept, ready (tick size known), synced, feed ("open" | "connecting" | "closed"), error, events,
+/// snapshots, resyncs, bookLevels, bestBid, bestAsk, recording, keepDays, bands (how many kept), bandsFromMs, bandsToMs,
+/// liveColumns, liveFromMs }. kept = false: no stream for that market.
+pub fn book_status(symbol: &str) -> Value {
+    let Some(s) = FlowMarket::from_chart_symbol(symbol).and_then(|m| existing(&m)) else { return json!({ "kept": false }) };
+    let st = s.shared.state.lock();
+    let px = |t: Option<i64>| t.filter(|_| st.scale.valid()).map(|t| json!(st.scale.price_of(t))).unwrap_or(Value::Null);
+    json!({
+        "kept": true, "ready": st.scale.valid(), "synced": st.sync.synced, "feed": st.feed, "error": st.error,
+        "events": st.events, "snapshots": st.snapshots, "resyncs": st.resyncs, "bookLevels": st.book.levels(),
+        "bestBid": px(st.book.best_bid()), "bestAsk": px(st.book.best_ask()), "recording": st.record, "keepDays": st.keep_days,
+        "bands": st.bands.len(), "bandsFromMs": st.bands.front().map(|b| b.time_ms), "bandsToMs": st.bands.back().map(|b| b.time_ms),
+        "liveColumns": st.live.len(), "liveFromMs": st.live.front().map(|r| r.time_ms),
+    })
+}
+
+/// The bands kept (oldest first) from since_ms on, one every step_s seconds (≥ 1; the newest always included), at most
+/// `max` (the newest ones; 0 = all). None: no stream for that market.
+pub fn bands_since(symbol: &str, since_ms: i64, step_s: i64, max: usize) -> Option<Vec<BookBands>> {
+    let s = FlowMarket::from_chart_symbol(symbol).and_then(|m| existing(&m))?;
+    let st = s.shared.state.lock();
+    let a = st.bands.partition_point(|b| b.time_ms < since_ms);
+    let step = step_s.max(1) * 1000;
+    let mut out: Vec<BookBands> = vec![];
+    let mut last = i64::MIN / 2;
+    for b in st.bands.range(a..) {
+        if b.time_ms - last >= step {
+            out.push(*b);
+            last = b.time_ms;
+        }
+    }
+    if let (Some(n), Some(o)) = (st.bands.back(), out.last()) {
+        if n.time_ms != o.time_ms {
+            out.push(*n);
+        }
+    }
+    if max > 0 && out.len() > max {
+        out.drain(..out.len() - max);
+    }
+    Some(out)
+}
+
+/// The band at or before ms (None: none kept that old, or no stream).
+pub fn bands_at(symbol: &str, ms: i64) -> Option<BookBands> {
+    let s = FlowMarket::from_chart_symbol(symbol).and_then(|m| existing(&m))?;
+    let st = s.shared.state.lock();
+    let k = st.bands.partition_point(|b| b.time_ms <= ms);
+    if k == 0 {
+        return None;
+    }
+    let b = st.bands[k - 1];
+    b.ok().then_some(b)
+}
+
+/// The largest resting orders within the heatmap's window (±0.5 % around the price) in the newest live column: the 5
+/// largest rows on each side (asks first, then bids, largest first), and how long each stood: the share of the last
+/// 10 minutes' columns (one a second) where that row held at least half of it (the Qt app's OrderFlowTools wallsOf).
+/// { ok, error?, rowPrice, mid, spanS, walls: [{ side "ask" | "bid", price, distancePct, qty, stoodPct }] }.
+pub fn walls(symbol: &str) -> Value {
+    let Some(s) = FlowMarket::from_chart_symbol(symbol).and_then(|m| existing(&m)) else { return json!({ "ok": false, "error": "not kept" }) };
+    let st = s.shared.state.lock();
+    let Some(c) = st.live.back() else { return json!({ "ok": false, "error": "no book column yet" }) };
+    if c.flags & MISSING != 0 || c.best_bid == 0 || c.best_ask == 0 || !st.scale.valid() {
+        return json!({ "ok": false, "error": "the book is not synced now" });
+    }
+    let sc = st.scale;
+    let rt = c.row_ticks as i64;
+    let (mut bids, mut asks): (Vec<(i64, f64)>, Vec<(i64, f64)>) = (vec![], vec![]);
+    for i in 0..ROWS {
+        let q = decode_qty(c.codes[i]);
+        if !(q > 0.0) {
+            continue;
+        }
+        let t = c.base_ticks + i as i64 * rt;
+        if t + rt - 1 <= c.best_bid {
+            bids.push((t, q));
+        } else if t >= c.best_ask {
+            asks.push((t, q));
+        }
+    }
+    let top = |v: &mut Vec<(i64, f64)>| {
+        v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        v.truncate(5);
+    };
+    top(&mut bids);
+    top(&mut asks);
+    let mid = (sc.price_of(c.best_bid) + sc.price_of(c.best_ask)) / 2.0;
+    let held = |tick: i64, qty: f64| -> Option<f64> {
+        let (mut n, mut yes) = (0, 0);
+        let mut k = st.live.len() as i64 - 1;
+        while k >= 0 {
+            let r = &st.live[k as usize];
+            k -= 10;
+            if r.flags & MISSING != 0 {
+                continue;
+            }
+            n += 1;
+            let row = if r.row_ticks > 0 { (tick - r.base_ticks).div_euclid(r.row_ticks as i64) } else { -1 };
+            if row >= 0 && (row as usize) < ROWS && r.row_ticks == c.row_ticks && decode_qty(r.codes[row as usize]) >= qty / 2.0 {
+                yes += 1;
+            }
+        }
+        (n > 0).then(|| 100.0 * yes as f64 / n as f64)
+    };
+    let span = (c.time_ms - st.live.front().map(|r| r.time_ms).unwrap_or(c.time_ms)) / 1000;
+    let mut out = vec![];
+    for (side, v) in [("ask", &asks), ("bid", &bids)] {
+        for &(t, q) in v.iter() {
+            let p = sc.price_of(t);
+            out.push(json!({ "side": side, "price": p, "distancePct": (p / mid - 1.0) * 100.0, "qty": q, "stoodPct": held(t, q) }));
+        }
+    }
+    json!({ "ok": true, "rowPrice": sc.price_of(rt), "mid": mid, "spanS": span, "walls": out })
 }

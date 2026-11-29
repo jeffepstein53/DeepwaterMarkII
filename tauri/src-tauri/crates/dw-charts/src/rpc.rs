@@ -234,13 +234,19 @@ pub fn register(r: &mut Registry) {
         Ok(())
     });
     r.method("charts.flow.status", |a: Value| async move { Ok(flow::status(a["symbol"].as_str().unwrap_or(""))) });
+    // the bars the trades in memory do not cover: Data › Technical data's stored footprint (fixed timeframes), when kept
     r.method("charts.flow.footprint", |a: Value| async move {
-        blocking(move || {
-            let p = flow::footprint_params(&a["settings"], a["groupTicks"].as_i64());
-            flow::footprint(a["symbol"].as_str().unwrap_or(""), a["tf"].as_str().unwrap_or("1m"), a["from"].as_i64().unwrap_or(0), a["to"].as_i64().unwrap_or(0), p)
-                .map_err(|e| anyhow::anyhow!(e))
-        })
+        let p = flow::footprint_params(&a["settings"], a["groupTicks"].as_i64());
+        flow::footprint_with_history(
+            a["symbol"].as_str().unwrap_or("").to_string(),
+            a["tf"].as_str().unwrap_or("1m").to_string(),
+            a["from"].as_i64().unwrap_or(0),
+            a["to"].as_i64().unwrap_or(0),
+            p,
+            a["mid"].as_f64(),
+        )
         .await
+        .map_err(|e| anyhow::anyhow!(e))
     });
     r.method("charts.flow.bigTrades", |a: Value| async move {
         blocking(move || {
@@ -473,8 +479,44 @@ pub fn register(r: &mut Registry) {
         Ok(Value::Null)
     });
     r.method("charts.heatmap.frame", |a: Value| async move { blocking(move || crate::data::depth::frame(&a).map_err(|e| anyhow::anyhow!(e))).await });
+    // the live order book (Data › Technical data's live book, the AI's order book tool): `owner` holds the market's
+    // depth stream (memory only unless record), its state, its bookDepth bands (one a second, 24 h) and its largest walls
+    r.method("charts.depth.hold", |a: Value| async move {
+        let sym = a["symbol"].as_str().unwrap_or("").to_string();
+        crate::data::depth::hold(a["owner"].as_str().unwrap_or(""), &sym, a["record"].as_bool().unwrap_or(false), a["keepDays"].as_i64().unwrap_or(7))
+            .map_err(|e| anyhow::anyhow!(e))?;
+        Ok(crate::data::depth::book_status(&sym))
+    });
+    r.method("charts.depth.release", |a: Value| async move {
+        crate::data::depth::release(a["owner"].as_str().unwrap_or(""));
+        Ok(Value::Null)
+    });
+    r.method("charts.depth.status", |a: Value| async move {
+        let sym = a["symbol"].as_str().unwrap_or("").to_string();
+        let mut v = crate::data::depth::book_status(&sym);
+        v["holders"] = json!(crate::data::depth::holders_of(&sym));
+        Ok(v)
+    });
+    r.method("charts.depth.bands", |a: Value| async move {
+        let sym = a["symbol"].as_str().unwrap_or("").to_string();
+        let since = a["sinceMs"].as_i64().unwrap_or(0);
+        let step = a["stepS"].as_i64().unwrap_or(1);
+        let max = a["max"].as_u64().unwrap_or(0) as usize;
+        Ok(match crate::data::depth::bands_since(&sym, since, step, max) {
+            Some(v) => json!({ "kept": true, "percents": crate::core::flow::bands::PERCENTS, "bands": v }),
+            None => json!({ "kept": false, "percents": crate::core::flow::bands::PERCENTS, "bands": [] }),
+        })
+    });
+    r.method("charts.depth.walls", |a: Value| async move { Ok(crate::data::depth::walls(a["symbol"].as_str().unwrap_or(""))) });
     // liquidation heatmap: Binance USD-M open interest and long / short ratio of the symbol, the model over the chart's bars
     r.method("charts.liqmap.frame", |a: Value| async move { blocking(move || crate::data::futures::frame(&a).map_err(|e| anyhow::anyhow!(e))).await });
+    // the futures statistics kept for a symbol ("BTCUSDT"), and its funding rates ([timeMs, rate, markPrice] since sinceMs)
+    r.method("charts.futures.stats", |a: Value| async move { Ok(crate::data::futures::stats(a["symbol"].as_str().unwrap_or("BTCUSDT"))) });
+    r.method("charts.futures.funding", |a: Value| async move {
+        let sym = a["symbol"].as_str().unwrap_or("BTCUSDT").to_string();
+        let since = a["sinceMs"].as_i64().unwrap_or(0);
+        Ok(json!(crate::data::futures::funding(&sym, since).iter().map(|p| json!([p.0, p.1, p.2])).collect::<Vec<_>>()))
+    });
     // structural liquidity (SMC / ICT) of the smcliq indicator: the levels to draw on these bars
     r.method("charts.smc.levels", |a: Value| async move {
         let bars: Vec<Bar> = serde_json::from_value(a["bars"].clone()).unwrap_or_default();
