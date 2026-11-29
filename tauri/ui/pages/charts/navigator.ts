@@ -7,12 +7,87 @@ import type { IChartApi, LogicalRange } from 'lightweight-charts'
 import { v, withAlpha, revision } from './style'
 
 type Part = 'none' | 'left' | 'right' | 'inside' | 'outside'
-const MIN_PX = 30, GRIP = 8, MIN_BARS = 5
+const MIN_PX = 30, LINEAR_PX = 120, GRIP = 8, MIN_BARS = 5
+
+// ---- core/RangeWindow (spans are bar EDGES: bar i covers [i - 0.5, i + 0.5]) ----
+interface Span { a: number; b: number }
+const width = (s: Span) => s.b - s.a
+interface ZoomMap { px: number; full: number; minBars: number; minPx: number; linearPx: number }
+const linearBars = (m: ZoomMap) => (m.px > 0 ? (m.linearPx * m.full) / m.px : 0)
+const logRegime = (m: ZoomMap) => m.px > 0 && m.full > 0 && m.linearPx > m.minPx && linearBars(m) > m.minBars && (m.minBars / m.full) * m.px < m.minPx
+const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi)
+function windowPx(m: ZoomMap, bars: number) {
+  if (!(m.px > 0) || !(m.full > 0)) return 0
+  const b = clamp(bars, Math.min(m.minBars, m.full), m.full)
+  const lin = linearBars(m)
+  if (!logRegime(m) || b >= lin) return (b / m.full) * m.px
+  const t = Math.log(b / m.minBars) / Math.log(lin / m.minBars)
+  return m.minPx * Math.pow(m.linearPx / m.minPx, t)
+}
+function barsFor(m: ZoomMap, w: number) {
+  if (!(m.px > 0) || !(m.full > 0)) return m.full
+  const lo = Math.min(m.minBars, m.full)
+  if (!logRegime(m) || w >= m.linearPx) return clamp((w * m.full) / m.px, lo, m.full)
+  const t = Math.log(Math.max(w, m.minPx) / m.minPx) / Math.log(m.linearPx / m.minPx)
+  return clamp(m.minBars * Math.pow(linearBars(m) / m.minBars, t), lo, m.full)
+}
+function clampPan(s: Span, dom: Span): Span {
+  const w = width(s)
+  if (w >= width(dom)) return dom
+  if (s.a < dom.a) return { a: dom.a, b: dom.a + w }
+  if (s.b > dom.b) return { a: dom.b - w, b: dom.b }
+  return s
+}
+function windowOf(view: Span, full: Span, m: ZoomMap) {
+  const vc = { a: Math.max(view.a, full.a), b: Math.min(view.b, full.b) }
+  if (!(vc.b > vc.a) || !(m.px > 0) || !(width(full) > 0)) return { x: 0, w: m.px }
+  const w = Math.min(m.px, windowPx(m, width(vc)))
+  const free = width(full) - width(vc)
+  const f = free > 1e-9 ? clamp((vc.a - full.a) / free, 0, 1) : 0
+  return { x: f * (m.px - w), w }
+}
+function viewOf(x: number, w: number, full: Span, m: ZoomMap, bars?: number): Span {
+  const n = clamp(bars ?? barsFor(m, w), Math.min(m.minBars, width(full)), width(full))
+  const room = m.px - w
+  const f = room > 1e-9 ? clamp(x / room, 0, 1) : 0
+  const a = full.a + f * (width(full) - n)
+  return { a, b: a + n }
+}
+function hitPart(xa: number, xb: number, x: number, grip = GRIP): Part {
+  const inner = Math.min(grip, Math.max(0, xb - xa) / 3)
+  const onLeft = x >= xa - grip && x <= xa + inner, onRight = x <= xb + grip && x >= xb - inner
+  if (onLeft && onRight) { if (x < xa) return 'left'; if (x > xb) return 'right'; return Math.abs(x - xa) <= Math.abs(x - xb) ? 'left' : 'right' }
+  if (onLeft) return 'left'
+  if (onRight) return 'right'
+  if (x > xa && x < xb) return 'inside'
+  return 'outside'
+}
+class Gesture {
+  part: Part; view: Span; win: { x: number; w: number }; grab = 0
+  constructor(part: Part, view: Span, private full: Span, private m: ZoomMap, private x0: number) {
+    this.part = part
+    this.view = clampPan(view, full)
+    this.win = windowOf(this.view, full, m)
+    if (part === 'outside') {
+      this.win.x = clamp(x0 - this.win.w / 2, 0, Math.max(0, m.px - this.win.w))
+      this.view = viewOf(this.win.x, this.win.w, full, m, width(this.view))
+      this.part = 'inside'
+    } else if (part === 'left') this.grab = x0 - this.win.x
+    else if (part === 'right') this.grab = x0 - (this.win.x + this.win.w)
+  }
+  move(x: number): Span {
+    const m = this.m, stop = Math.min(windowPx(m, m.minBars), m.px), right = this.win.x + this.win.w
+    if (this.part === 'inside') return viewOf(clamp(this.win.x + (x - this.x0), 0, Math.max(0, m.px - this.win.w)), this.win.w, this.full, m, width(this.view))
+    if (this.part === 'right') { const r = clamp(x - this.grab, Math.min(m.px, this.win.x + stop), m.px); return viewOf(this.win.x, r - this.win.x, this.full, m) }
+    if (this.part === 'left') { const l = clamp(x - this.grab, 0, Math.max(0, right - stop)); return viewOf(l, right - l, this.full, m) }
+    return this.view
+  }
+}
 
 export class Navigator {
   canvas: HTMLCanvasElement
   private hover: Part = 'none'
-  private drag: { part: Part; x0: number; from: number; to: number } | null = null
+  private drag: Gesture | null = null
   private ro: ResizeObserver
   private raf = 0
   private onRange = () => this.schedule()
@@ -30,64 +105,37 @@ export class Navigator {
   destroy() { this.ro.disconnect(); cancelAnimationFrame(this.raf); try { this.chart.timeScale().unsubscribeVisibleLogicalRangeChange(this.onRange) } catch { /* gone */ } }
   schedule() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.paint() }) }
 
-  private domain() { const n = this.closes().length; return { a: -0.5, b: Math.max(0.5, n - 0.5 + this.rightPad) } }
-  private view(): LogicalRange | null { return this.chart.timeScale().getVisibleLogicalRange() }
-  private toPx(u: number, W: number) { const d = this.domain(); return ((u - d.a) / (d.b - d.a)) * W }
-  private toUnits(x: number, W: number) { const d = this.domain(); return d.a + (x / W) * (d.b - d.a) }
-  /** The window in pixels (at least MIN_PX wide, centred on the view when the view is narrower). */
-  private win(W: number) {
-    const r = this.view()
-    if (!r) return null
-    let xa = this.toPx(r.from, W), xb = this.toPx(r.to, W)
-    if (xb - xa < MIN_PX) { const c = (xa + xb) / 2; xa = c - MIN_PX / 2; xb = c + MIN_PX / 2 }
-    if (xa < 0) { xb -= xa; xa = 0 }
-    if (xb > W) { xa -= xb - W; xb = W }
-    return { xa: Math.max(0, xa), xb: Math.min(W, xb) }
+  private domain(): Span { const n = this.closes().length; return n ? { a: -0.5, b: n - 0.5 + this.rightPad } : { a: 0, b: 0 } }
+  private zoomMap(): ZoomMap { return { px: this.canvas.clientWidth, full: width(this.domain()), minBars: MIN_BARS, minPx: MIN_PX, linearPx: LINEAR_PX } }
+  private view(): Span | null { const r = this.chart.timeScale().getVisibleLogicalRange(); return r && this.closes().length ? { a: r.from - 0.5, b: r.to + 0.5 } : null }
+  private toPx(u: number, W: number) { const d = this.domain(); return width(d) > 0 ? ((u - d.a) / width(d)) * W : 0 }
+  private win(_W: number) {
+    const v0 = this.view()
+    if (!v0) return null
+    const w = windowOf(v0, this.domain(), this.zoomMap())
+    return { xa: w.x, xb: w.x + w.w }
   }
-  private hit(x: number): Part {
-    const w = this.win(this.canvas.clientWidth)
-    if (!w) return 'none'
-    const g = Math.min(GRIP, (w.xb - w.xa) / 3)
-    if (Math.abs(x - w.xa) <= g) return 'left'
-    if (Math.abs(x - w.xb) <= g) return 'right'
-    if (x > w.xa && x < w.xb) return 'inside'
-    return 'outside'
-  }
-  private apply(from: number, to: number) {
-    const d = this.domain()
-    const width = to - from
-    if (from < d.a) { from = d.a; to = from + width }
-    if (to > d.b) { to = d.b; from = Math.max(d.a, to - width) }
-    this.chart.timeScale().setVisibleLogicalRange({ from, to } as LogicalRange)
+  private hit(x: number): Part { const w = this.win(0); return w ? hitPart(w.xa, w.xb, x) : 'none' }
+  private apply(s: Span) {
+    this.chart.timeScale().setVisibleLogicalRange({ from: s.a + 0.5, to: s.b - 0.5 } as LogicalRange)
     this.schedule()
   }
   private press(e: PointerEvent) {
     if (e.button !== 0) return
-    const r = this.view()
-    if (!r) return
-    const x = e.offsetX, W = this.canvas.clientWidth
+    const v0 = this.view()
+    if (!v0) return
+    const x = e.offsetX
     const part = this.hit(x)
     if (part === 'none') return
     this.canvas.setPointerCapture(e.pointerId)
-    let from: number = r.from, to: number = r.to
-    if (part === 'outside') {
-      const c = this.toUnits(x, W), half = (to - from) / 2
-      from = c - half; to = c + half
-      this.apply(from, to)
-      const nr = this.view()
-      if (nr) { from = nr.from; to = nr.to }
-    }
-    this.drag = { part, x0: x, from, to }
+    this.drag = new Gesture(part, v0, this.domain(), this.zoomMap(), x)
+    if (part === 'outside' || this.drag.view.a !== v0.a || this.drag.view.b !== v0.b) this.apply(this.drag.view)
     this.cursor()
     e.preventDefault()
   }
   private move(e: PointerEvent) {
-    const x = e.offsetX, W = this.canvas.clientWidth
-    if (!this.drag) { this.setHover(this.hit(x)); return }
-    const d = this.drag, du = this.toUnits(x, W) - this.toUnits(d.x0, W)
-    if (d.part === 'inside' || d.part === 'outside') this.apply(d.from + du, d.to + du)
-    else if (d.part === 'left') this.apply(Math.min(d.from + du, d.to - MIN_BARS), d.to)
-    else if (d.part === 'right') { const dom = this.domain(); this.chart.timeScale().setVisibleLogicalRange({ from: d.from, to: Math.min(dom.b, Math.max(d.from + MIN_BARS, d.to + du)) } as LogicalRange); this.schedule() }
+    if (this.drag) { this.apply(this.drag.move(e.offsetX)); return }
+    this.setHover(this.hit(e.offsetX))
   }
   private release(e: PointerEvent) {
     if (!this.drag) return

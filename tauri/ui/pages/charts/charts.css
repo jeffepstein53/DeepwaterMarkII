@@ -289,3 +289,10 @@
 .cht .sheet-close { position: absolute; z-index: 32; }
 .cht.phone .side { width: 100%; }
 @media (max-width: 900px) { .cht .bottom:not(.collapsed) { height: 45%; } }
+.cht input[type=number]::-webkit-inner-spin-button, .cht input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.cht input[type=number] { -moz-appearance: textfield; }
+
+.cht .form-grid .field input[type=checkbox] { width: 16px; height: 16px; min-width: 0; padding: 0; border-radius: 3px; }
+.cht .form-grid .field input[type=checkbox]:checked::after { left: 5px; top: 1px; width: 4px; height: 8px; }
+.cht .form-grid .field input[type=color] { width: 64px; min-width: 0; }
+.cht .form-grid .field .row { margin-top: 4px; }

@@ -3,7 +3,7 @@
 // countdown and chart style settings, footprint settings, the phone and narrow-window layouts, the compact topbar.
 // Left out (user's choice): the Academy ribbon, the Help link and the PTQ tab.
 import * as api from '../../api/charts'
-import { on } from '../../core/ipc'
+import { on, call } from '../../core/ipc'
 import { ChartPane, CHART_TYPES, type PaneCfg, type IndCfg } from './pane'
 import { TOOLS } from './drawings'
 import { INDICATORS, BY_ID, loadDefs } from './defs'
@@ -609,9 +609,10 @@ export class App {
       <div class="field">${esc(tr('Crosshair'))}${row(col('crosshair'))}</div>
       <div class="field">${esc(tr('Scale text (colour, size)'))}${row(col('scaleText'), `<select data-fs style="width:72px">${[9, 10, 11, 12, 13, 14, 15, 16].map((n) => `<option ${n === fs ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}</div>
     </div>
-    <p class="hint-text" style="margin:13px 0">${tr("Everything you save lives in the <code>charts</code> folder of Deepwater's data folder (<code>%1</code>), on your machine.", 'data/charts')}</p>
+    <p class="hint-text" data-dir style="margin:13px 0;-webkit-user-select:text;user-select:text">${tr("Everything you save lives in the <code>charts</code> folder of Deepwater's data folder (<code>%1</code>), on your machine.", '…')}</p>
     <p class="hint-text" style="margin:0 0 4px">${esc(tr('Charts drawn with TradingView Lightweight Charts™'))} — <a class="link" data-tv>tradingview.com</a></p>`,
       { foot: `<button class="btn" data-reset title="${esc(tr("Back to the theme's colours and size"))}">${esc(tr('Reset chart style'))}</button><button class="btn primary" data-ok>${esc(tr('Save'))}</button>`, wide: true })
+    call<{ dataDir: string }>('app.info').then((i) => { const el = card.querySelector('[data-dir]'); if (el) el.innerHTML = tr("Everything you save lives in the <code>charts</code> folder of Deepwater's data folder (<code>%1</code>), on your machine.", esc(`${i.dataDir.replace(/[\\/]$/, '')}/charts`)) }).catch(() => {})
     $('[data-tv]', card).onclick = () => { import('../../core/ipc').then((m) => m.openWebLink('https://www.tradingview.com/')) }
     $('[data-reset]', card).onclick = () => { delete s.chartStyle; this.persist(); this.restyle(); this.closeModal(); setTimeout(() => this.openSettings(), 0) }
     $('[data-ok]', card).onclick = () => {

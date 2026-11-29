@@ -127,7 +127,9 @@ class Countdown implements ISeriesPrimitive<Time> {
     const up = !b || b.close >= (['line', 'linemarkers', 'step', 'area', 'baseline', 'kagi'].includes(this.pane.cfg.type) ? (p?.close ?? b.open) : b.open)
     const t = this.pane.cfg.type
     const bg = ['line', 'linemarkers', 'step', 'area', 'kagi'].includes(t) ? ACCENT : up ? this.pane.upC : this.pane.downC
-    return [bg, '#ffffff']
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(bg)
+    const lum = m ? (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255 : 0
+    return [bg, lum > 0.62 ? '#000000' : '#ffffff']   // fmt::textOn: black on a light label, white on a dark one
   }
 }
 
