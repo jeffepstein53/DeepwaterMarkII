@@ -1,4 +1,207 @@
-//! Services of the "news" domain (ported from the Qt app). Register every RPC method, source and start hook here.
-use dw_core::Registry;
+//! Services of the "news" domain, ported from the Qt app's src/wire and src/news: the real-time wire and its archive,
+//! the economic calendar and its actuals (Myfxbook, wire headlines, statistics offices), release histories, the news
+//! feed, the automated read, the translation hooks, the trading sessions. Typed wrappers: ui/api/{wire,news,calendar}.ts.
+pub mod actualspace;
+pub mod autoread;
+pub mod calendar;
+pub mod feed;
+pub mod headline;
+pub mod history;
+pub mod official;
+pub mod rss;
+pub mod sessions;
+pub mod translate;
+pub mod util;
+pub mod value;
+pub mod wire;
 
-pub fn register(_r: &mut Registry) {}
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use dw_core::Registry;
+use serde::Deserialize;
+use serde_json::Value as J;
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ItemsArgs {
+    #[serde(default)]
+    filter: wire::Filter,
+    max: Option<i64>,
+}
+#[derive(Deserialize)]
+struct Range {
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+}
+#[derive(Deserialize)]
+struct OwnerActive {
+    owner: String,
+    active: bool,
+}
+#[derive(Deserialize, Default)]
+struct WeekArgs {
+    /// Any day of the week (YYYY-MM-DD); default: this week. Or an offset in weeks from this week.
+    week: Option<NaiveDate>,
+    offset: Option<i64>,
+}
+#[derive(Deserialize)]
+struct Key {
+    key: String,
+}
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct LateArgs {
+    late_sec: Option<i64>,
+}
+#[derive(Deserialize, Default)]
+struct Limit {
+    limit: Option<usize>,
+}
+#[derive(Deserialize)]
+struct Id {
+    id: String,
+}
+#[derive(Deserialize)]
+struct Url {
+    url: String,
+}
+#[derive(Deserialize)]
+struct TitleText {
+    title: String,
+    #[serde(default)]
+    text: String,
+}
+#[derive(Deserialize)]
+struct Texts {
+    texts: Vec<String>,
+    #[serde(default)]
+    lang: String,
+}
+#[derive(Deserialize)]
+struct Text {
+    text: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WeekView {
+    week: NaiveDate,
+    current_week: NaiveDate,
+    events: Vec<calendar::EventView>,
+    note: String,
+    has_data: bool,
+    last_refresh: Option<DateTime<Utc>>,
+    last_actuals: Option<DateTime<Utc>>,
+    attribution: String,
+}
+
+fn week_view(w: NaiveDate) -> WeekView {
+    WeekView {
+        week: w,
+        current_week: calendar::current_week(),
+        events: calendar::events_of(w).iter().map(calendar::EventView::of).collect(),
+        note: calendar::week_note(w),
+        has_data: calendar::has_data(w),
+        last_refresh: calendar::last_refresh(),
+        last_actuals: calendar::last_actuals(),
+        attribution: wire::attribution(),
+    }
+}
+
+pub fn register(r: &mut Registry) {
+    wire::register_sources(r);
+    calendar::register_sources(r);
+    history::register_sources(r);
+    official::register_sources(r);
+    feed::register_sources(r);
+
+    // background services that run from launch in the Qt app: the wire archive, the calendar's recording and actuals
+    r.on_start(|| {
+        wire::start();
+        calendar::start_background();
+    });
+
+    // ---------------------------------------------------------------------------------------- wire
+    r.method("wire.items", |a: ItemsArgs| async move { Ok(wire::items(a.filter, a.max.unwrap_or(-1)).iter().map(wire::view).collect::<Vec<_>>()) });
+    r.method("wire.counts", |_: J| async { Ok(wire::counts()) });
+    r.method("wire.between", |a: Range| async move {
+        Ok(tokio::task::spawn_blocking(move || wire::between(a.from, a.to)).await?.iter().map(wire::view).collect::<Vec<_>>())
+    });
+    r.method("wire.movers", |_: J| async { Ok(wire::movers()) });
+    r.method("wire.status", |_: J| async { Ok(wire::status()) });
+    r.method("wire.setActive", |a: OwnerActive| async move {
+        wire::set_active(&a.owner, a.active);
+        Ok(())
+    });
+    r.method("wire.refresh", |_: J| async {
+        wire::refresh_now();
+        Ok(())
+    });
+    r.method("wire.threshold", |a: Id| async move { Ok(Some(wire::threshold(&a.id)).filter(|t| t.is_finite())) });
+    r.method("wire.sessions", |a: Range| async move { Ok(sessions::sessions_between(a.from, a.to)) });
+
+    // ---------------------------------------------------------------------------------------- calendar
+    r.method("calendar.week", |a: WeekArgs| async move {
+        let cur = calendar::current_week();
+        let w = match (a.week, a.offset) {
+            (Some(d), _) => util::week_start(d),
+            (None, Some(o)) => cur + Duration::days(7 * o),
+            _ => cur,
+        };
+        calendar::load(w).await;
+        Ok(week_view(w))
+    });
+    r.method("calendar.cached", |a: WeekArgs| async move {
+        let w = a.week.map(util::week_start).unwrap_or_else(calendar::current_week);
+        Ok(week_view(w))
+    });
+    r.method("calendar.events", |a: Range| async move { Ok(calendar::events_between(a.from, a.to).iter().map(calendar::EventView::of).collect::<Vec<_>>()) });
+    r.method("calendar.event", |a: Key| async move { Ok(calendar::find_event(&a.key).map(|e| calendar::EventView::of(&e))) });
+    r.method("calendar.history", |a: Key| async move {
+        let e = calendar::find_event(&a.key).ok_or_else(|| anyhow::anyhow!("unknown event"))?;
+        Ok(history::fetch(&e).await)
+    });
+    r.method("calendar.recordedReleases", |a: Key| async move {
+        let sk = a.key.clone();
+        Ok(tokio::task::spawn_blocking(move || calendar::recorded_releases(&sk)).await?)
+    });
+    r.method("calendar.missing", |a: LateArgs| async move { Ok(calendar::missing_results(a.late_sec.unwrap_or(1800), None).iter().map(calendar::EventView::of).collect::<Vec<_>>()) });
+    r.method("calendar.recordedWeeks", |_: J| async { Ok(calendar::recorded_weeks()) });
+    r.method("calendar.refresh", |_: J| async {
+        calendar::refresh().await;
+        Ok(())
+    });
+    r.method("calendar.refreshActuals", |_: J| async {
+        calendar::fetch_myfxbook().await;
+        Ok(calendar::last_actuals())
+    });
+    r.method("calendar.parseHeadline", |a: Text| async move {
+        Ok(headline::parse_data_headline(&a.text).map(|h| {
+            serde_json::json!({"currency": h.currency, "country": h.country, "indicator": h.indicator, "period": h.period, "name": h.name,
+                "actual": h.actual, "forecast": h.forecast, "previous": h.previous, "revised": h.revised, "structured": h.structured})
+        }))
+    });
+
+    // ---------------------------------------------------------------------------------------- news feed
+    r.method("feed.stories", |a: Limit| async move { Ok(feed::snapshot(a.limit)) });
+    r.method("feed.story", |a: Id| async move { Ok(feed::find(&a.id)) });
+    r.method("feed.setActive", |a: OwnerActive| async move {
+        feed::set_active(&a.owner, a.active);
+        Ok(())
+    });
+    r.method("feed.refresh", |_: J| async {
+        feed::poll(true).await;
+        Ok(feed::snapshot(None))
+    });
+    r.method("feed.image", |a: Url| async move { Ok(feed::image(&a.url).await) });
+    r.method("feed.classify", |a: TitleText| async move {
+        let mut s = feed::Story { title: a.title, summary: a.text, ..Default::default() };
+        feed::classify(&mut s);
+        Ok(s)
+    });
+    r.method("news.autoRead", |a: TitleText| async move { Ok(autoread::auto_read(&a.title, &a.text)) });
+
+    // ---------------------------------------------------------------------------------------- translation
+    r.method("translate.state", |_: J| async { Ok(translate::state()) });
+    r.method("translate.cached", |a: Texts| async move { Ok(translate::cached(&a.texts)) });
+    r.method("translate.texts", |a: Texts| async move { Ok(translate::translate(&a.texts, &a.lang)) });
+}
