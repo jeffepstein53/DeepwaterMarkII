@@ -120,7 +120,7 @@ function Card({ s, retail, phone, reload }: { s: api.SourceRow; retail: api.Reta
   const body = (
     <>
       <div style={{ font: '12px var(--sans)', color: c.textDim, whiteSpace: 'pre-wrap' }}>{s.data}</div>
-      {s.pages.length ? <div style={{ font: '11px var(--sans)', color: c.textMute }}>{t('sources', 'Used by: %1', pageNames(s.pages))}</div> : null}
+      {s.pages.length ? <div style={{ font: '11px var(--sans)', color: c.textMute, whiteSpace: 'pre-wrap' }}>{t('sources', 'Used by: %1', pageNames(s.pages))}</div> : null}
       {s.terms ? <div style={{ font: '11px var(--sans)', color: c.textMute }}>{t('sources', 'Terms: %1', s.terms)}</div> : null}
       <Tip text={h.lastError.length > 140 ? h.lastError : ''}>
         <div style={{ font: '10px var(--mono)', color: st === 'failing' ? c.down : c.textDim, whiteSpace: 'pre-wrap' }}>{health}</div>
@@ -163,6 +163,7 @@ export default function SourcesPage() {
   const scrollHead = phone || (h > 0 && h < 420)
   const { data, reload } = useRpc<{ sources: api.SourceRow[]; retail: api.Retail }>('sources.page', null, [])
   useEvent('sources', reload)
+  useEvent('retail', reload)   // the Myfxbook account's state (login, expiry) is the card's status
   useEvent('settings', (p: { key: string }) => { if (p.key.startsWith('sources.')) reload() })
   useInterval(reload, 30_000)   // relative times ("3 min ago")
   const [filter, setFilter] = useState(() => { const f = Number(hook('DW_SOURCES_FILTER')); return Number.isInteger(f) && f >= 0 && f <= 5 ? f : 0 })

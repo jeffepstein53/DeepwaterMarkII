@@ -62,7 +62,7 @@
 .acct-mag { position: absolute; pointer-events: none; }
 
 .acct-page input.rc-input { position: absolute; background: var(--a-input); border: 1px solid var(--a-rc-b); border-radius: 3px; color: var(--a-value);
-  font: 16px var(--mono); padding: 0 6px; outline: none; }
+  font: 16px var(--mono); padding: 0 8px;  /* Qt: 6 px padding + the line edit's 2 px text margin */ outline: none; }
 .acct-page input.rc-input:focus { border-color: var(--a-rc-f); }
 .acct-page input.rc-input::placeholder { color: var(--a-faint); }
 .acct-page input.rc-search { position: absolute; background: var(--a-rc-s); border: 1px solid var(--a-input-b); border-radius: 0; color: var(--a-text);

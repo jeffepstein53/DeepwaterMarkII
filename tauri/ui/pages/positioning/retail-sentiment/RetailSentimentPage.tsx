@@ -166,15 +166,16 @@ function Table({ items, empty, onOpen, hover }: { items: Item[]; empty: string; 
   )
 }
 
-function HeaderRow() {
+/** line: the rule under the labels, covered by the table's scroll area on a desktop (Qt draws it under the list). */
+function HeaderRow({ line }: { line: boolean }) {
   const ref = useCanvas((g, W) => {
     const c = cols(W), f = F.mono(11, 700), col = map('#eadb9f')
     text(g, tp('SYMBOL'), 10, 8, f, col, 'left', 1.2); text(g, tp('POSITIONING'), c.bar, 8, f, col, 'left', 1.2)
     text(g, tp('LONG'), c.lng, 8, f, col, 'right', 1.2)
     if (!c.phone) { text(g, tp('SHORT'), c.sht, 8, f, col, 'right', 1.2); text(g, tp('24H Δ LONG'), c.delta, 8, f, col, 'right', 1.2); text(g, tp('POSITIONS'), c.pos, 8, f, col, 'right', 1.2) }
     text(g, tp('STATUS'), c.status, 8, f, col, 'right', 1.2)
-    g.fillStyle = map('#363722'); g.fillRect(0, 23, W, 1)
-  }, [])
+    if (line) { g.fillStyle = map('#363722'); g.fillRect(0, 23, W, 1) }
+  }, [line])
   return <canvas ref={ref} className="pk-canvas" />
 }
 
@@ -266,7 +267,7 @@ export default function RetailSentimentPage() {
     return k
   }, [st])
   const items = useMemo<Item[]>(() => {
-    const f = filter.trim().toUpperCase().replace('/', '')
+    const f = filter.trim().toUpperCase().split('/').join('')
     const groups = new Map<string, Item[]>()
     for (const s of st?.symbols ?? []) {
       if (cat === 1 && s.group !== 'FX') continue
@@ -404,7 +405,7 @@ export default function RetailSentimentPage() {
                 <div style={{ flexBasis: '100%' }} />{catSeg}<div style={{ flexBasis: '100%' }} />{sortSeg}
               </div>
             </div>
-            <div style={{ height: 26, marginTop: 12 }}><HeaderRow /></div>
+            <div style={{ height: 26, marginTop: 12 }}><HeaderRow line /></div>
             <div style={{ height: Math.max(tableH, 200), marginTop: -3 }}><Table items={items} empty={noData ? '' : tp('No instrument matches the filter.')} onOpen={setModal} hover={hookRow} /></div>
           </div>
         ) : (
@@ -413,7 +414,7 @@ export default function RetailSentimentPage() {
             <div style={{ position: 'absolute', left: 10, top: 100 + dy, width: 122, height: 26 }}>{filterBox}</div>
             <div style={{ position: 'absolute', left: cw, top: 100 + dy, height: 26, display: 'flex', gap: 5 }}>{catSeg}{customBtn}</div>
             <div style={{ position: 'absolute', right: 10, top: 100 + dy, height: 26 }}>{sortSeg}</div>
-            <div style={{ position: 'absolute', left: 0, right: 0, top: 142 + dy, height: 26 }}><HeaderRow /></div>
+            <div style={{ position: 'absolute', left: 0, right: 0, top: 142 + dy, height: 26 }}><HeaderRow line={false} /></div>
             <div className="pk-scroll" style={{ position: 'absolute', left: 0, right: 0, top: 165 + dy, bottom: 0 }}>
               <div style={{ height: Math.max(tableH, 10) }}><Table items={items} empty={noData ? '' : tp('No instrument matches the filter.')} onOpen={setModal} hover={hookRow} /></div>
             </div>
