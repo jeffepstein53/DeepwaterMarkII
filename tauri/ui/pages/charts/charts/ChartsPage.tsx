@@ -24,6 +24,7 @@ export default function ChartsPage() {
     if (!el) return
     const app = new App(el)
     appRef.current = app
+    ;(window as any).__charts = app   // checks and screenshots (playwright scripts)
     let dead = false
     app.init().then(() => {
       if (dead) return

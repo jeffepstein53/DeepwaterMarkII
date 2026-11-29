@@ -462,6 +462,18 @@ pub fn register(r: &mut Registry) {
         let c = res.condition(&a["rule"])?;
         Ok(json!((0..bars.len()).filter(|&i| c.test(i as i64).unwrap_or(false)).collect::<Vec<_>>()))
     });
+    // structural liquidity (SMC / ICT) of the smcliq indicator: the levels to draw on these bars
+    r.method("charts.smc.levels", |a: Value| async move {
+        let bars: Vec<Bar> = serde_json::from_value(a["bars"].clone()).unwrap_or_default();
+        let inputs = a["inputs"].as_object().cloned().unwrap_or_default();
+        let tf_seconds = a["tfSeconds"].as_f64().unwrap_or(60.0).max(1.0) as i64;
+        let now = a["now"].as_i64().unwrap_or_else(|| chrono::Utc::now().timestamp());
+        blocking(move || {
+            let (ep, dtf) = crate::core::smc::params_from_inputs(&inputs, &bars, tf_seconds);
+            Ok(crate::core::smc::publish(&bars, &ep, dtf.as_deref(), tf_seconds, now))
+        })
+        .await
+    });
     let _ = scan::scan;
 }
 

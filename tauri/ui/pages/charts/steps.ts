@@ -31,6 +31,12 @@ async function step(app: App, k: string, arg: string) {
     case 'ind': p?.addIndicator(arg); break
     case 'toast': app.toast(arg); break
     case 'close': app.closeModal(); break
+    case 'zoom': if (p) { const n = p.shown.length, k = Number(arg) || 40; p.chart.timeScale().setVisibleLogicalRange({ from: n - k, to: n + 2 } as any) } break
+    case 'hover': {   // hover:x,y — a mouse move inside the active chart (crosshair, tooltips)
+      const [x, y] = arg.split(',').map(Number)
+      p?.el.querySelector('.chart canvas')?.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y, bubbles: true }))
+      break
+    }
     case 'replay': if (p) p.startReplay(p.bars.length - 1 - (Number(arg) || 60)); break
     case 'modal':
       if (arg.startsWith('symbol')) app.openSymbolSearch(arg.split(':')[1] || '')

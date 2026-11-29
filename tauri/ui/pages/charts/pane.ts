@@ -324,7 +324,16 @@ export class ChartPane {
   }
   timeToX(utc: number): number | null {
     const l = this.logicalOf(utc)
-    return l == null ? null : this.chart.timeScale().logicalToCoordinate(l as any)
+    return l == null ? null : this.lx(l)
+  }
+  /** A fractional logical position to x (Lightweight Charts' logicalToCoordinate takes whole bars only). */
+  lx(l: number): number | null {
+    const ts = this.chart.timeScale(), i = Math.floor(l)
+    const x0 = ts.logicalToCoordinate(i as any)
+    if (x0 == null) return null
+    if (l === i) return x0
+    const x1 = ts.logicalToCoordinate((i + 1) as any)
+    return x1 == null ? x0 : x0 + (l - i) * (x1 - x0)
   }
   formatPrice(val: number) { return fmtPrice(val) }
 
@@ -611,10 +620,38 @@ export class ChartPane {
   indicatorParamsLabel(ind: IndCfg): string {
     const def = BY_ID[ind.id]
     if (!def) return ''
+    const val = (k: string) => ind.params?.[k] ?? def.inputs.find((i) => i.key === k)?.default
+    const num = (x: any) => String(Number(x))
+    if (def.id === 'smcliq') {   // "5 · 1h · close": the pivot window or method, the detection timeframe, a close rule
+      const m = val('method'), parts = [m === 'Window' ? num(val('length')) : m === 'Percent' ? `${num(val('percent'))}%` : `${num(val('atrMult'))} ATR`]
+      if (val('detectTf') !== 'Chart') parts.push(String(val('detectTf')))
+      if (val('sweep') === 'Close') parts.push(tx('Close'))
+      return parts.join(' · ')
+    }
+    if (def.id === 'liqmap') {   // "High (25–125×) longs": only what differs from the defaults
+      const parts: string[] = []
+      if (val('leverage') !== def.inputs.find((i) => i.key === 'leverage')?.default) parts.push(tx(String(val('leverage'))))
+      if (val('side') !== 'Both') parts.push(tx(String(val('side'))))
+      if (val('ratio') === '50/50') parts.push('50/50')
+      return parts.join(' ')
+    }
+    if (def.id === 'heatmap') {   // "Spot $5 Σ"
+      const parts: string[] = []
+      if (val('book') !== 'Chart') parts.push(tx(String(val('book'))))
+      if (Number(val('step')) > 0) parts.push(num(val('step')))
+      if (val('combine') === 'Sum') parts.push('Σ')
+      return parts.join(' ')
+    }
+    if (def.id === 'bigtrades') {   // "auto p99 30m", "≥ 2", "2–50"
+      const mn = Number(val('min')) || 0, mx = Number(val('max')) || 0
+      let t = val('mode') === 'Manual' ? (mx > 0 ? `${mn}–${mx}` : `≥ ${mn}`) : tr('auto p%1 %2m', num(val('percentile')), num(val('window')))
+      if (val('mode') !== 'Manual' && mx > 0) t += ` ≤ ${mx}`
+      return t
+    }
     const nums = (def.inputs || []).filter((x) => x.type !== 'source').map((x) => {
-      const val = ind.params?.[x.key] ?? x.default
-      if (x.type !== 'time') return x.type === 'select' ? tr(String(val)) : val
-      return val ? new Date(val * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : tr('pick a bar')
+      const v0 = ind.params?.[x.key] ?? x.default
+      if (x.type !== 'time') return x.type === 'select' ? tx(String(v0)) : v0
+      return v0 ? new Date(v0 * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : tr('pick a bar')
     }).join(' ')
     const src = String(ind.params?.source || '')
     let onTxt = ''
@@ -895,6 +932,17 @@ export class ChartPane {
       else void this.render(false)
     }
     this.flow.onLive()
+  }
+
+  /** New OHLC for the same bars (the footprint's trade-made candles): the main series again, the view stays. */
+  refreshShown(bars: Bar[]) {
+    if (bars.length !== this.shown.length || !this.main) { void this.render(false); return }
+    const range = this.chart.timeScale().getVisibleLogicalRange()
+    this.shown = bars
+    this.main.setData(bars.map((b, i) => this.pointFor(b, i)))
+    this.volume?.setData(bars.map((b) => this.volPoint(b)))
+    if (range) this.chart.timeScale().setVisibleLogicalRange(range)
+    this.nav.schedule()
   }
 
   /** The page shown or hidden (Deepwater pauses hidden pages): live feed, replay timer and order flow follow. */
