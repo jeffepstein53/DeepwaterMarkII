@@ -3,6 +3,7 @@
 // stats bars and the automated read (EN / FR).
 import { useState, type ReactNode } from 'react'
 import { useCanvas } from '../../../core/canvas'
+import { useFingerMouse } from '../../../core/touch'
 import { map, alpha, mix, isDark } from '../../../core/theme'
 import { num, signedNum, pct, compact, whole } from '../../../core/format'
 import { t, locale } from '../../../core/i18n'
@@ -35,6 +36,7 @@ function frame(g: CanvasRenderingContext2D, W: number, H: number, title: string,
 function Box({ paint, deps, children, tip, onMove, onLeave }: { paint: (g: CanvasRenderingContext2D, W: number, H: number) => void; deps: unknown[]; children?: ReactNode; tip?: string
   onMove?: (x: number, y: number) => void; onLeave?: () => void }) {
   const ref = useCanvas(paint, deps)
+  useFingerMouse(ref, { pan: 'y' })   // a sideways finger drag slides the crosshair, a vertical swipe scrolls the page
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
       <canvas ref={ref} className="pk-canvas" onMouseMove={onMove ? (e) => { const r = e.currentTarget.getBoundingClientRect(); onMove(e.clientX - r.left, e.clientY - r.top) } : undefined} onMouseLeave={onLeave} />

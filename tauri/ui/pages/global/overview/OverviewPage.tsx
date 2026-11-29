@@ -234,6 +234,8 @@ export default function OverviewPage() {
   const [sqTab, setSqTab] = useState<number>(() => Math.max(0, Math.min(3, Number(get(SETTING_TAB, 1)))))
   const [sqHover, setSqHover] = useState<SquawkHover>({ button: false, tab: -1, row: -1 })
   const [sqScroll, setSqScroll] = useState(0)
+  const sqNow = useRef(0)
+  sqNow.current = sqScroll
   const [ageTick, setAgeTick] = useState(0)
   useInterval(() => setAgeTick((x) => x + 1), 30000)
   const lastItems = useRef<SquawkItem[]>([])
@@ -406,6 +408,8 @@ export default function OverviewPage() {
                 if (next === sqScroll) return false
                 setSqScroll(next); return true
               }}
+              // finger scrolling of the squawk list (kinetic, no overshoot; a tap still picks a tab)
+              finger={{ get: () => sqNow.current, max: () => s.maxScroll(), set: (v) => { sqNow.current = v; setSqScroll(v) } }}
               tip={(x, y) => s.tipAt(x, y)} />
             <Painted box={rect(Lo.squawk.x + wr.x, Lo.squawk.y + wr.y, wr.w, wr.h)} handle={wireRef} deps={[wireStrip, feed.status, rev]} style={{ pointerEvents: 'none' }}
               paint={(g, cw, ch) => paintWire(g, cw, ch, wireStrip, wireStrip ? (elapsed() * WIRE_SPEED) % wireStrip.w : 0, feed.status)} />
@@ -443,6 +447,7 @@ export default function OverviewPage() {
                 v.mouse = { x, y }; v.hover = true
                 bump(); return true
               }}
+              touch={{ pinch: true }}   // two fingers zoom the strength chart (wheel steps)
               tip={(x, y) => sv.current.tipAt(x, y)} />
             <Painted box={Lo.strength} handle={svOverlay} deps={[svRev, rev]} style={{ pointerEvents: 'none' }} paint={(g) => sv.current.paintOverlay(g)} />
             {/* CENTRAL BANKS */}
@@ -475,6 +480,8 @@ export default function OverviewPage() {
                 if (next === r.scroll) return false
                 r.scroll = next; setRegRev((x) => x + 1); return true
               }}
+              finger={{ get: () => reg.current.scroll, max: () => Math.max(0, reg.current.rows().length * 31.7 - (reg.current.H - 64)),
+                set: (v) => { reg.current.scroll = v; setRegRev((x) => x + 1) } }}
               tip={(x, y) => {
                 const r = reg.current, k = r.rowAt(y)
                 if (k >= 0 && inR(r.starRect(k), x, y)) return watch.has(r.rows()[k].iso2) ? t('global', 'Remove from the watchlist') : t('global', 'Add to the watchlist')

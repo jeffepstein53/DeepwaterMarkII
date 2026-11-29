@@ -10,6 +10,7 @@ import { t } from '../../../core/i18n'
 import { hook, useEvent, useInterval, usePageActive, useRpc } from '../../../core/page'
 import { openWebLink } from '../../../core/ipc'
 import { useCanvas } from '../../../core/canvas'
+import { useFingerMouse } from '../../../core/touch'
 import { TipBox } from '../../../kit'
 import { banksSetActive, type Bank, type Odds } from '../../../api/centralbanks'
 import type { Checks, CheckItem } from '../../../api/rates'
@@ -782,6 +783,10 @@ export default function RatesPage() {
       }
     }
   }, [PW, hoverIcon, collapsed])
+  // fingers (Qt: the touch's mouse events): a vertical swipe scrolls the page, a sideways drag slides the charts'
+  // crosshairs, a tap picks
+  useFingerMouse(ref, { pan: 'y' })
+  useFingerMouse(frameRef)
   const iconAt = (x: number, y: number) => { for (let i = 0; i < 6; ++i) { const r = iconRect(i); if (inside(R(r.x - 2, r.y - 2, r.w + 4, r.h + 4), x, y)) return i } return -1 }
 
   return (

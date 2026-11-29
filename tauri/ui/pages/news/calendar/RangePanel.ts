@@ -19,6 +19,11 @@ export class RangePanel extends Painted {
   contentH = 0
   links: Link[] = []
   onClose: () => void = () => {}
+  // a finger drags the panel (Qt: when ui::touch::enabled(), past 8 px; no glide), a tap still opens a link or closes
+  fingerScroller() {
+    return { get: () => this.offY, max: () => Math.max(0, this.contentH - this.h), kinetic: false, slop: 8,
+      set: (v: number) => { if (v !== this.offY) { this.offY = v; this.update() } } }
+  }
   setEvent(e: CalEvent) { this.e = e; this.hoverLink = -1; this.update() }
   closeHit(): Rect { return this.w < 520 ? { x: 0, y: 0, w: 48, h: 34 } : { x: 12, y: 4, w: 22, h: 20 } }
 

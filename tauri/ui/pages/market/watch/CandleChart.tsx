@@ -5,6 +5,7 @@
 // Data: candles.get (Yahoo); the last bar follows the live quote.
 import { useEffect, useRef, useState } from 'react'
 import { useCanvas } from '../../../core/canvas'
+import { useFingerMouse } from '../../../core/touch'
 import { candles, type Bar } from '../../../api/market'
 import { useQuotes } from '../../../core/quotes'
 import { useInterval } from '../../../core/page'
@@ -112,6 +113,9 @@ export function CandleChart({ symbol, frozen, onLoaded, apiRef }: { symbol: stri
   const [cursor, setCursor] = useState('default')
   const loadedRef = useRef(onLoaded); loadedRef.current = onLoaded
   const cv = useCanvas((g, w, h) => paint(g, w, h), [img])
+  // fingers (Qt: the touch's mouse events): a sideways drag on the chart is the mouse's, a vertical swipe scrolls the
+  // page, two fingers pinch to zoom (wheel steps)
+  useFingerMouse(cv, { pan: 'y', pinch: true })
   const repaint = () => cv.repaint()
   const quotes = useQuotes(symbol ? [symbol] : [])
 

@@ -10,6 +10,7 @@ import { t } from '../../../core/i18n'
 import { pal, isDark, useThemeRevision, FONT } from '../../../core/theme'
 import { hook, useEvent, useRpc } from '../../../core/page'
 import { useCanvas } from '../../../core/canvas'
+import { touchEnabled } from '../../../core/touch'
 import { TipBox } from '../../../kit'
 import { TABS } from '../../../shell/nav'
 import type { Access, SourceRow } from '../../../api/sources'
@@ -62,6 +63,9 @@ export default function DataMapPage() {
   const { w: pw } = useSize(root)
   const { w } = useSize(scroller)
   const phone = pw > 0 && pw < 760
+  // a finger does not hover: on a phone, or a touch screen (iPad, Android tablet, DW_TOUCH_SIM), a tap lights the
+  // node's links (a second tap, or a tap on the background, clears them) and shows its tooltip (Qt tapMode)
+  const tapMode = phone || touchEnabled()
   const { data, reload } = useRpc<{ sources: SourceRow[] }>('sources.page', null, [])
   useEvent('sources', reload)
   useEvent('retail', reload)   // Myfxbook's dot is its account's state
@@ -305,7 +309,7 @@ export default function DataMapPage() {
       <div ref={scroller} className={`map-scroll${phone ? ' phone' : ''}`}>
         <canvas ref={ref} style={{ display: 'block', width: '100%', height: Math.max(height, L.bottom) }}
           onMouseMove={(e) => {
-            if (forced || phone) return
+            if (forced || tapMode) return
             const b = e.currentTarget.getBoundingClientRect(), h = hitTest(e.clientX - b.left, e.clientY - b.top)
             if (h !== hover) setHover(h)
             e.currentTarget.style.cursor = h ? 'pointer' : 'default'
@@ -314,7 +318,7 @@ export default function DataMapPage() {
           }}
           onMouseLeave={() => { if (!forced) { setHover(''); setTip(null) } }}
           onClick={(e) => {   // a finger does not hover: a tap lights the node's links and shows its tooltip
-            if (!phone) return
+            if (!tapMode) return
             const b = e.currentTarget.getBoundingClientRect(), h = hitTest(e.clientX - b.left, e.clientY - b.top)
             const nh = h === hover ? '' : h
             setHover(nh)

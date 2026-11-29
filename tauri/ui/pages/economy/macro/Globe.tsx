@@ -2,6 +2,7 @@
 // stops while hidden or a country is shown; flyTo turns it to a country; drag rotates; hover / click report countries.
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { useAnimationFrame } from '../../../core/page'
+import { useFingerMouse } from '../../../core/touch'
 import { map, useThemeRevision, font, alpha } from '../../../core/theme'
 import { t } from '../../../core/i18n'
 import { countries, countryAt, DotGlobe, landDots, paintBackdrop, type Country } from './dotglobe'
@@ -19,6 +20,7 @@ interface Props {
 
 export const Globe = forwardRef<GlobeHandle, Props>(function Globe(props, ref) {
   const canvas = useRef<HTMLCanvasElement | null>(null)
+  useFingerMouse(canvas, { pan: 'none' })   // a finger turns the globe (Qt: the touch's mouse events)
   const st = useRef({ rot: -40, tilt: 22, target: NaN, dragging: false, dragFrom: 0, dragRot: 0, idleAt: performance.now(), last: performance.now(),
     hover: '', mouse: [-1, -1] as [number, number], dirty: true })
   const globe = useRef(new DotGlobe())

@@ -5,6 +5,7 @@ import type { Instrument } from '../../../core/quotes'
 import { Painted } from '../kit/Painted'
 import { M, sans, mono, adv, textIn, rrect, AL, R } from '../kit/qp'
 import { tt, SearchBox } from '../kit/mkit'
+import { touchEnabled } from '../../../core/touch'
 
 export function instrumentLabel(i: Instrument | undefined, s: string) {
   if (!i) return s
@@ -38,8 +39,10 @@ export function InstrumentDropdown({ x, y, w, h, list, current, onPick, onClose 
   const [filter, setFilter] = useState('')
   const [hover, setHover] = useState(-1)
   const [scroll, setScroll] = useState(0)
+  const scrollRef = useRef(0)
+  scrollRef.current = scroll
   const ref = useRef<HTMLDivElement>(null)
-  const pitch = 25.5
+  const pitch = touchEnabled() ? 34 : 25.5   // row pitch: taller rows for fingers (Qt m_item, touch)
   const all = (() => {
     const out: { symbol: string; label: string; tag: string }[] = []
     for (const s of FIRST) { const i = list.find((x) => x.symbol === s); if (i) out.push({ symbol: i.symbol, label: instrumentLabel(i, i.symbol), tag: tagOf(i.category) }) }
@@ -67,6 +70,8 @@ export function InstrumentDropdown({ x, y, w, h, list, current, onPick, onClose 
       <div style={{ position: 'absolute', left: 6, top: 35, width: w - 12, height: listH }}
         onWheel={(e) => setScroll((s) => Math.max(0, Math.min(maxScroll, s + (e.deltaMode === 1 ? e.deltaY * pitch : e.deltaY))))}>
         <Painted deps={[items, scroll, hover, current]} cursor="pointer" onMove={(m) => setHover(at(m.y))} onLeave={() => setHover(-1)}
+          // a finger drags the list (kinetic; a tap still picks a row); the mouse keeps the wheel
+          finger={{ get: () => scrollRef.current, max: () => maxScroll, set: (v) => { scrollRef.current = v; setScroll(v) } }}
           onDown={(m) => { const i = at(m.y); if (i >= 0) onPick(items[i].symbol) }}
           paint={(g, W, H) => {
             const a = Math.floor(scroll / pitch), b = Math.min(items.length - 1, Math.floor((scroll + H) / pitch))

@@ -8,6 +8,7 @@ import { TipBox } from '../kit'
 import { t, lang, setLang } from '../core/i18n'
 import { THEMES, current, setTheme, useThemeRevision, pal, map, alpha } from '../core/theme'
 import { useEvent, useRpc } from '../core/page'
+import { touchEnabled } from '../core/touch'
 import { openPath, inTauri } from '../core/ipc'
 import * as app from '../api/app'
 import { LEVELS, saved as savedZoom, choose as chooseZoom } from './zoom'
@@ -34,7 +35,7 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
   const backup = useRpc<app.BackupStatus>('backup.status', null, [])
   useEvent('backup', () => backup.reload())
   const [zoom, setZoom] = useState(savedZoom())
-  // dragged by its title row (not on a phone: it fills the width there), as the Qt dialog
+  // dragged by its title row (not on a phone: it fills the width there; nor on a touch screen), as the Qt dialog
   const [off, setOff] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number } | null>(null)
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
@@ -74,7 +75,7 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
         <i className="br tl" /><i className="br br2" />
         <div className="dw-dlg-body">
           <div className="dw-dlg-title" style={{ margin: `0 ${pad}px` }}
-            onMouseDown={(e) => { if (!narrow && !(e.target as HTMLElement).closest('button')) { drag.current = { x: e.clientX - off.x, y: e.clientY - off.y }; e.preventDefault() } }}>
+            onMouseDown={(e) => { if (!narrow && !touchEnabled() && !(e.target as HTMLElement).closest('button')) { drag.current = { x: e.clientX - off.x, y: e.clientY - off.y }; e.preventDefault() } }}>
             <i className="dot" /><span className="t" style={{ marginLeft: 5 }}>{otr('OPTIONS')}</span><span style={{ flex: 1 }} />
             <button className="help-x" onClick={onClose}><svg width="14" height="14" viewBox="-7 -7 14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><line x1={-6} y1={-6} x2={6} y2={6} /><line x1={6} y1={-6} x2={-6} y2={6} /></svg></button>
           </div>

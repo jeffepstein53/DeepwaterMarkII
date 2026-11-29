@@ -84,6 +84,10 @@ export class Table extends Painted {
   }
   setNote(n: string) { this.note = n; this.update() }
   setFocusCell(key: string, col: number) { this.focusKey = key; this.focusCol = col; this.update() }
+  // finger scrolling (Qt: the table is a scroll area, given a QScroller on a touch screen); full mode: the page scrolls
+  fingerScroller() {
+    return { get: () => this.scroll.pos, max: () => this.maxScroll(), set: (v: number) => { this.scroll.max = this.maxScroll(); this.scroll.set(v) } }
+  }
   setFull(on: boolean) { if (on === this.full) return; this.full = on; this.scroll.set(0); this.viewTop = 0; this.viewH = 0; this.update() }
   setBand(top: number, h: number) { top = Math.max(0, top); if (top === this.viewTop && h === this.viewH) return; this.viewTop = top; this.viewH = h; this.update() }
   resized() { this.relayout(); this.scroll.max = this.maxScroll(); this.scroll.clamp(); this.scroll.target = this.scroll.pos }

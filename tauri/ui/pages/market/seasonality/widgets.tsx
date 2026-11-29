@@ -3,6 +3,7 @@ import '../market.css'
 // seasonal trend chart (drag to select a period), win-rate pie, bar cards, risk metrics.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useCanvas } from '../../../core/canvas'
+import { useFingerMouse } from '../../../core/touch'
 import { map, alpha, mix, isDark, isDefault, FONT } from '../../../core/theme'
 import { t } from '../../../core/i18n'
 import { Tip } from '../../../kit/Tip'
@@ -390,6 +391,7 @@ export function TrendCard({ title, sub, status, smooth, raw, today, compare, com
       }
     }
   }, [title, sub, status, smooth, raw, today, compare, actual, index, period, drag, H_?.x, H_?.y, compareName, actualName])
+  useFingerMouse(ref, { pan: 'y' })   // a sideways finger drag slides the crosshair, a vertical swipe scrolls the page
   return (
     <canvas ref={ref} className="mk-canvas"
       onMouseMove={(e) => {
@@ -586,6 +588,7 @@ export function BarCard({ title, labels, values, dim = [], tips = [], pill, note
       txt(g, tip, x + w / 2, pr.t + 5, mono(10), c.title, 'center')
     }
   }, [title, labels, values, dim, tips, pill, note, status, gap, hover])
+  useFingerMouse(ref, { pan: 'y' })   // a sideways finger drag slides the crosshair, a vertical swipe scrolls the page
   return <canvas ref={ref} className="mk-canvas" onMouseMove={(e) => {
     const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, pw = r.width - 22
     setHover(values.length && y > 44 && x >= 11 && x < 11 + pw ? Math.floor((x - 11) / (pw / values.length)) : -1)

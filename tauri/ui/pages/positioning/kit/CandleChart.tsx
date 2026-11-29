@@ -2,6 +2,7 @@
 // dotted line + axis tag, crosshair with price / date tags, optional OHLC legend (modal style).
 import { useState } from 'react'
 import { useCanvas } from '../../../core/canvas'
+import { useFingerMouse } from '../../../core/touch'
 import { map } from '../../../core/theme'
 import { num, signedNum, pct } from '../../../core/format'
 import { locale, t } from '../../../core/i18n'
@@ -180,6 +181,7 @@ export function CandleChart({ bars, decimals, intraday, timezone = '', visible =
       if (showChange) part('', vals[4])
     }
   }, [bars, decimals, intraday, timezone, visible, kind, loading, message, title, shortTitle, hv?.x, hv?.y])
+  useFingerMouse(ref, { pan: 'y' })   // a sideways finger drag slides the crosshair, a vertical swipe scrolls the page
   return (
     <canvas ref={ref} className="pk-canvas" onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMouse({ x: e.clientX - r.left, y: e.clientY - r.top }) }}
       onMouseLeave={() => setMouse(null)} />

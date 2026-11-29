@@ -15,6 +15,7 @@ import { calendarEvents, calendarCached, calendarWeek } from '../../../api/calen
 import { Painted, useSize, useFontRev } from '../Painted'
 import { PageScroll } from '../PageScroll'
 import { rect, compact, inR, measureCtx, type R } from '../look'
+import type { Scroller } from '../../../core/touch'
 import { fmtAt, fmtDay, offsetLabel, hm, addDays, isoDay, weekNumber, zoned } from '../time'
 import { Model, sessionWindows, weekWindows, winKey, assetName, type Window, type Release } from './model'
 import { CentreView } from './centre'
@@ -207,6 +208,12 @@ export default function RecapPage() {
     relS.current.setMax(pass ? 0 : 33 + Math.max(1, rel.length) * 52 - B.rel.h)
     wireS.current.setMax(pass ? 0 : wl.height - B.wire.h)
   }
+  // finger scrolling (Qt: every SmoothScroll is a scroll area, given a QScroller on touch screens): kinetic, no overshoot,
+  // a tap still picks; a box shown whole in the phone's page scroll leaves the finger to the page
+  const finger = (s: Smooth, on = true): Scroller | null => (on ? { get: () => s.value, set: (v) => s.set(v), max: () => s.max } : null)
+  // the timeline (plot and the hours under it): a finger there slides the cursor instead of scrolling (in the phone's page
+  // scroll: a sideways drag slides it, a vertical swipe scrolls the page)
+  const onTimeline = (x: number, y: number) => { const p = cv.geo.plot; return inR(rect(p.x - 4, p.y - 4, p.w + 8, p.h + 68), x, y + cv.scroll) }
   const [headHover, setHeadHover] = useState(-1)
   const [listHover, setListHover] = useState(-1)
   const [wireHover, setWireHover] = useState(-1)
@@ -246,7 +253,7 @@ export default function RecapPage() {
       onLeave={() => setListHover(-1)}
       cursor={(_x, y) => { const r = rowAt(ys, rows, y + listS.current.value); return r >= 0 && !rows[r].header ? 'pointer' : 'default' }}
       onDown={(_x, y) => { const r = rowAt(ys, rows, y + listS.current.value); if (r >= 0 && !rows[r].header) select(rows[r].w!) }}
-      onWheel={(_x, _y, dy) => listS.current.wheel(dy, false)}
+      onWheel={(_x, _y, dy) => listS.current.wheel(dy, false)} finger={finger(listS.current)}
       tip={(_x, y) => {
         const r = rowAt(ys, rows, y + listS.current.value)
         if (r < 0 || rows[r].header) return ''
@@ -278,10 +285,11 @@ export default function RecapPage() {
         const c = gg.cards.findIndex((r) => inR(r, x, py))
         if (c >= 0 && Number.isFinite(cv.st[c]?.chg)) { cv.setTraced(c); centreRef.current?.() }
       }}
-      onWheel={(_x, _y, dy) => centreS.current.wheel(dy, pass)} />
+      onWheel={(_x, _y, dy) => centreS.current.wheel(dy, pass)}
+      finger={finger(centreS.current, !pass) && { ...finger(centreS.current)!, mouseAt: onTimeline }} touch={{ pan: 'y' }} />
     <Painted box={b.rel} handle={relRef} deps={[rel, connected, rev, fontRev, utcLabel]}
       paint={(g, w, h) => paintReleases(g, w, h, rel, connected, relS.current.value, utcLabel, () => relRef.current?.())}
-      onWheel={(_x, _y, dy) => relS.current.wheel(dy, pass)}
+      onWheel={(_x, _y, dy) => relS.current.wheel(dy, pass)} finger={finger(relS.current, !pass)}
       tip={(_x, y) => releasesTip(rel, y, relS.current.value)} />
     <Painted box={b.wire} handle={wireRef} deps={[heads, wl, emptyWire, wireHover, rev, fontRev]}
       paint={(g, w, h) => paintWireBox(g, w, h, heads, wl, emptyWire, wireHover, wireS.current.value)}
@@ -289,7 +297,7 @@ export default function RecapPage() {
       onLeave={() => setWireHover(-1)}
       cursor={(_x, y) => { const r = y < 36 ? -1 : wireRowAt(wl.ys, heads.length, y + wireS.current.value); return r >= 0 && heads[r].url ? 'pointer' : 'default' }}
       onDown={(_x, y) => { const r = y < 36 ? -1 : wireRowAt(wl.ys, heads.length, y + wireS.current.value); if (r >= 0 && heads[r].url) openWebLink(heads[r].url) }}
-      onWheel={(_x, _y, dy) => wireS.current.wheel(dy, pass)}
+      onWheel={(_x, _y, dy) => wireS.current.wheel(dy, pass)} finger={finger(wireS.current, !pass)}
       tip={(_x, y) => { const r = y < 36 ? -1 : wireRowAt(wl.ys, heads.length, y + wireS.current.value); return r >= 0 ? `${heads[r].source} · ${fmtAt(heads[r].t, 'ddd d MMM HH:mm:ss')}\n${heads[r].text}` : '' }} />
   </>
 
@@ -312,7 +320,8 @@ export default function RecapPage() {
           onMove={(_x, y) => { const r = rowAt(ys, rows, y + listS.current.value); const hv = r >= 0 && !rows[r].header ? r : -1; if (hv !== listHover) setListHover(hv) }}
           onLeave={() => setListHover(-1)}
           onDown={(_x, y) => { const r = rowAt(ys, rows, y + listS.current.value); if (r >= 0 && !rows[r].header) select(rows[r].w!) }}
-          onWheel={(_x, _y, dy) => { listS.current.setMax(ys[ys.length - 1] - (H - 108)); return listS.current.wheel(dy, false) }} />
+          onWheel={(_x, _y, dy) => { listS.current.setMax(ys[ys.length - 1] - (H - 108)); return listS.current.wheel(dy, false) }}
+          finger={finger(listS.current)} />
         <PageScroll top={37} left={leftW + 1} width={W - leftW - 1} contentHeight={() => B.wire.y + B.wire.h}
           contentStyle={{ background: M('#050402') }}>{() => <>
             <div style={{ position: 'absolute', left: 0, right: 0, top: B.rel.y - 3, height: 1, background: M('#3a3214') }} />

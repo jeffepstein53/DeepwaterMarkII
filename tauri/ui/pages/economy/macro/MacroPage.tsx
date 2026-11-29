@@ -275,6 +275,9 @@ export default function MacroPage() {
             onMove={regMove}
             onLeave={() => { if (hook('DW_MACRO_HOVER')) return; reg.current.mouse = [-1, -1]; if (reg.current.hoverIso) { reg.current.hoverIso = ''; hoverRow('') } regRepaint((n) => n + 1) }}
             onWheel={(_x, _y, dy) => { reg.current.scroll = Math.max(0, Math.min(maxScroll, reg.current.scroll + dy / k)); regRepaint((n) => n + 1); return true }}
+            // a finger drags the list (QScroller: kinetic, and a tap still opens the row); the mouse keeps the wheel
+            finger={{ get: () => reg.current.scroll * k, max: () => maxScroll * k,
+              set: (v) => { reg.current.scroll = Math.max(0, Math.min(maxScroll, v / k)); regRepaint((n) => n + 1) } }}
             cursor={(x, y) => {
               const g = document.createElement('canvas').getContext('2d')!
               return rowAt(y / k) >= 0 || tabRects(g).some((r) => inside(r, x / k, y / k)) ? 'pointer' : 'default'
