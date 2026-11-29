@@ -128,7 +128,7 @@ export default function LocalModels({ shown }: { shown: boolean }) {
         <span className="ai-stretch" />
         <button className="ai-btn" onClick={() => openWebLink('https://huggingface.co/' + d.model.id)}>{tr('OPEN ON HUGGING FACE')}</button>
       </div>
-      <div className="ai-text12" style={{ color: 'var(--text)' }}>
+      <div className="ai-text12" style={{ color: 'var(--text)', whiteSpace: 'pre-wrap' }}>
         {[tr('Licence: %1', d.model.license || tr('not stated')), ...(d.model.pipeline ? [d.model.pipeline] : []), tr('%1 downloads', count(d.model.downloads)),
           ...(d.model.lastModified ? [tr('updated %1', new Date(d.model.lastModified).toLocaleDateString(locale()))] : [])].join('  ·  ')}
       </div>
@@ -172,7 +172,7 @@ export default function LocalModels({ shown }: { shown: boolean }) {
         <div key={m.repo + '/' + m.file} className="lm-file">
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
             <span className="f">{m.file}</span>
-            <Tip text={m.path}><span className="ai-mono10" style={{ color: 'var(--text-mute)', whiteSpace: phone ? 'normal' : 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <Tip text={m.path}><span className="ai-mono10" style={{ color: 'var(--text-mute)', whiteSpace: phone ? 'pre-wrap' : 'pre', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {[m.repo, bytes(m.size), ...(m.license ? [m.license] : []), m.verified ? tr('SHA-256 verified') : tr('no checksum published')].join('  ·  ')}</span></Tip>
           </div>
           <button className="ai-btn" onClick={() => openPath(m.path.replace(/\/[^/]*$/, ''))}>{tr('SHOW')}</button>

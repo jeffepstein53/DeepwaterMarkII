@@ -90,7 +90,7 @@ function Collect({ view }: { view: ChatView | null }) {
         <div style={{ borderTop: `1px solid ${p.divider}`, margin: '6px 0 8px' }} />
       </> : null}
       {!msgs.length && !live ? <div className="ai-note">{tr('Nothing collected yet. The data this agent reads (prices, macro series, news, data sets for training) shows here, newest first.')}</div> : null}
-      {msgs.length ? <div style={{ font: '700 9px var(--mono)', letterSpacing: 1.2, color: p.textMute, height: 20 }}>{tr('%1 READ(S)', msgs.length) + (failed ? '  ·  ' + tr('%1 REFUSED', failed) : '')}</div> : null}
+      {msgs.length ? <div style={{ font: '700 9px var(--mono)', letterSpacing: 1.2, color: p.textMute, height: 20, whiteSpace: 'pre' }}>{tr('%1 READ(S)', msgs.length) + (failed ? '  ·  ' + tr('%1 REFUSED', failed) : '')}</div> : null}
       {[...msgs].reverse().map((m) => (
         <div key={m.index} style={{ height: 36, flex: 'none', position: 'relative' }}>
           <b style={{ position: 'absolute', left: 0, top: 0, font: '700 10px var(--mono)', color: m.ok ? p.up : p.down }}>{m.ok ? '✓' : '✕'}</b>

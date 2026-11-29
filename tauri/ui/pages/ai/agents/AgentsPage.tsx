@@ -303,7 +303,7 @@ export default function AgentsPage() {
   }
   const chatOpen = chatEnv != null
   const memEl = <span className="ai-mono10" title={over ? tr('The loaded models together need more than 3/4 of this computer\'s memory.') : undefined}
-    style={{ color: over ? 'var(--warn)' : 'var(--text-dim)', whiteSpace: phone ? 'normal' : 'nowrap' }}>{mem}</span>
+    style={{ color: over ? 'var(--warn)' : 'var(--text-dim)', whiteSpace: phone ? 'pre-wrap' : 'pre' }}>{mem}</span>
   const cardH = 270
   return (
     <div className="ai-page">

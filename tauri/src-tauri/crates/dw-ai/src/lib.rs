@@ -152,6 +152,62 @@ fn default_tool_calls() -> Vec<(String, Value)> {
     .collect()
 }
 
+/// The Qt app's DW_AI_MLTEST=<file>: the "ml" skill's tools one after the other as environment 1 (the trainings are named
+/// after it), "@last" standing for the run the last ml_train started; DW_AI_MLTEST_CALLS=<json file> ([["tool", {args}], …])
+/// replaces the list, DW_AI_MLTEST_SKIP=<n> starts at call n. Each result written as "### name args" then "[ok] " or
+/// "[REFUSED/FAILED] " and the text.
+async fn ml_test(calls: Vec<(String, Value)>, skip: usize) -> String {
+    let calls = if calls.is_empty() { default_ml_calls() } else { calls };
+    let run_re = regex::Regex::new(r"run (\d{8}-\d{6}-[0-9a-f]+)").unwrap();
+    let mut last = String::new();
+    let mut out = String::new();
+    for (name, mut args) in calls.into_iter().skip(skip) {
+        if args.get("run_id").and_then(|v| v.as_str()) == Some("@last") {
+            args["run_id"] = json!(last);
+        }
+        out += &format!("### {name} {args}\n");
+        let Some(tool) = clock::find(&name) else {
+            out += "no such tool\n\n";
+            continue;
+        };
+        let r = (tool.run)(args, clock::caller(0, "test")).await;
+        out += &format!("{}{}\n\n", if r.ok { "[ok] " } else { "[REFUSED/FAILED] " }, r.text);
+        if name == "ml_train" {
+            if let Some(m) = run_re.captures(&r.text) {
+                last = m[1].to_string();
+            }
+        }
+    }
+    out
+}
+fn default_ml_calls() -> Vec<(String, Value)> {
+    let ds = "prices-eurusd-1d";
+    [
+        ("ml_status", json!({})),
+        ("ml_methods", json!({})),
+        ("ml_methods", json!({ "family": "reinforcement" })),
+        ("ml_load_dataset", json!({ "source": "prices", "key": "EURUSD", "interval": "1d" })),
+        ("ml_datasets", json!({})),
+        ("ml_read_dataset", json!({ "dataset_id": ds, "columns": ["close", "rsi_14"], "last_rows": 3 })),
+        ("ml_read_dataset", json!({ "dataset_id": "../../Preferences/x" })),
+        ("ml_train", json!({ "dataset_id": ds, "family": "supervised", "algorithm": "kmeans", "target": "close" })),
+        ("ml_train", json!({ "dataset_id": ds, "family": "supervised", "algorithm": "hist_gb", "target": "closing_price" })),
+        ("ml_train", json!({ "dataset_id": ds, "family": "supervised", "algorithm": "hist_gb", "target": "close", "features": ["rsi_14", "sentiment"] })),
+        ("ml_train", json!({ "dataset_id": ds, "family": "supervised", "algorithm": "hist_gb", "target": "close", "params": { "n_trees": 50 } })),
+        ("ml_train", json!({ "dataset_id": ds, "family": "supervised", "algorithm": "hist_gb", "target": "close", "target_transform": "direction", "horizon": 5,
+                             "params": { "n_estimators": 99999, "learning_rate": 0.1 } })),
+        ("ml_train", json!({ "dataset_id": ds, "family": "unsupervised", "algorithm": "kmeans" })),
+        ("ml_run", json!({ "run_id": "@last", "wait_seconds": 25 })),
+        ("ml_run_rows", json!({ "run_id": "@last", "last_rows": 3 })),
+        ("ml_train", json!({ "dataset_id": ds, "family": "reinforcement", "algorithm": "q_learning", "target": "close", "params": { "episodes": 20 } })),
+        ("ml_run", json!({ "run_id": "@last", "wait_seconds": 25 })),
+        ("ml_runs", json!({ "last": 3 })),
+    ]
+    .into_iter()
+    .map(|(n, a)| (n.to_string(), a))
+    .collect()
+}
+
 pub fn register(r: &mut Registry) {
     // the CDN hosts a download is redirected to (seen 2026-11-16: us.aws.cdn.hf.co)
     r.source(Source {
@@ -178,6 +234,18 @@ pub fn register(r: &mut Registry) {
         evaluation::resume_forward();
         evaluation::apply_hooks();
         tokio::task::spawn_blocking(tools::backtest::import_ledgers);
+        if let Ok(f) = std::env::var("DW_AI_MLTEST") {
+            let calls: Vec<(String, Value)> = std::env::var("DW_AI_MLTEST_CALLS").ok().and_then(|p| std::fs::read(p).ok())
+                .and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            let skip: usize = std::env::var("DW_AI_MLTEST_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            tokio::spawn(async move {
+                if skip == 0 {
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                }
+                let out = ml_test(calls, skip).await;
+                let _ = std::fs::write(f, out);
+            });
+        }
         if let Ok(f) = std::env::var("DW_AI_TOOLTEST") {
             tokio::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(3)).await;
@@ -248,6 +316,11 @@ pub fn register(r: &mut Registry) {
     });
     r.method("ai.tools", |_: Value| async { Ok(dw_core::tools::all().iter().map(dw_core::tools::info).collect::<Vec<_>>()) });
     r.method("ai.toolTest", |a: ToolTest| async move { Ok(tool_test(a).await) });
+    // the same as DW_AI_MLTEST, on demand: {calls?: [["tool", {args}], …], skip?: n}
+    r.method("ai.mlTest", |a: Value| async move {
+        let calls: Vec<(String, Value)> = serde_json::from_value(a["calls"].clone()).unwrap_or_default();
+        Ok(ml_test(calls, a["skip"].as_u64().unwrap_or(0) as usize).await)
+    });
 
     // ------------------------------------------------------------------------------------------- the model hub
     r.method("ai.hub.search", |a: HubArg| async move {

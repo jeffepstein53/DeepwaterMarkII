@@ -16,7 +16,8 @@
 .ml-col-data, .ml-col-model { flex: 4 1 0; }
 .ml-col-runs { flex: 6 1 0; }
 .ml-page.narrow .ml-body > .dw-panel { flex: 1 1 0; }
-.ml-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 6px; }
+/* Qt: the panels' scroll areas show the window's background (QScrollArea's viewport), not the panel's */
+.ml-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
 .ml-scroll > * { flex: none; }
 .ml-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
@@ -85,8 +86,8 @@
 .ml-page.phone .ml-box { width: 18px; height: 18px; }
 .ml-progress { height: 8px; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 3px; flex: none; overflow: hidden; box-sizing: border-box; }
 .ml-progress > i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
-.ml-runscroll { overflow-y: auto; overflow-x: hidden; flex: none; }
-.ml-result { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 6px; padding: 6px 6px 0 0; }
+.ml-runscroll { overflow-y: auto; overflow-x: hidden; flex: none; background: var(--bg); }
+.ml-result { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; background: var(--bg); display: flex; flex-direction: column; gap: 6px; padding: 6px 6px 0 0; }
 .ml-result > * { flex: none; }
 .ml-runsbody { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .ml-page.short .ml-runsbody { flex-direction: row; gap: 10px; }
