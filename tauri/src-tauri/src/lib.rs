@@ -63,10 +63,15 @@ fn read_flags() -> Flags {
 fn acquire_instance() -> Option<std::fs::File> {
     let path = dw_core::paths::data("").join("instance.lock");
     let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).ok()?;
-    match f.try_lock() {
-        Ok(()) => Some(f),
-        Err(std::fs::TryLockError::WouldBlock) => None,
-        Err(_) => Some(f), // a file system without locks: open anyway (the Qt app's behaviour on a lock error)
+    // up to 1.5 s for a Deepwater that is just ending to let go (the Qt app's acquire(dataDir, 1500))
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    loop {
+        match f.try_lock() {
+            Ok(()) => return Some(f),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(std::fs::TryLockError::WouldBlock) => return None,
+            Err(_) => return Some(f), // a file system without locks: open anyway (the Qt app's behaviour on a lock error)
+        }
     }
 }
 

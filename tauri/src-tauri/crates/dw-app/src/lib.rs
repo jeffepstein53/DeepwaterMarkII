@@ -25,19 +25,64 @@ pub fn keep_fresh() -> bool {
     dw_core::settings::bool("data.keepFresh", true)
 }
 
-// Keeps the data warm while the page that shows it is not on screen: the ~24 main quotes asked again every minute when
-// older than 55 s (a shown page polls its own every 20 s). The other domains' services that keep their own pace (news
-// feed, calendar, risk index, central banks) are told by the `background` event ({on}) every minute.
+// Keeps the data warm while the page that shows it is not on screen (the Qt app's app/Background, Options › Data, on by
+// default). It never goes faster than a source's own pace, it only keeps those paces running when no page is shown:
+//   - the ~24 main quotes asked again every minute when older than 55 s (a shown page polls its own every 20 s),
+//   - the news feed kept active (each source at its own pace; the calendar's actuals run all the time in dw-news),
+//   - the risk sentiment inputs reloaded when older than 15 min, the central banks' loader following its own paces.
+// The other domains are reached through their RPC methods (no compile-time link); the `background` event ({on}) tells
+// any other service that keeps its own pace.
+const OWNER: &str = "app.background";
+const RISK_EVERY_SEC: i64 = 15 * 60;
+static BACKGROUND_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) async fn optional(method: &str, args: Value) -> Option<Value> {
+    if !dw_core::rpc::method_names().iter().any(|m| m == method) {
+        return None;
+    }
+    dw_core::rpc::call(method, args).await.ok()
+}
+
+/// Starts or stops the work at once (the start, a change of the setting).
+async fn background_apply() {
+    let on = keep_fresh();
+    optional("feed.setActive", json!({ "owner": OWNER, "active": on })).await;
+    dw_core::events::emit("background", json!({ "on": on }));
+    if on {
+        background_tick().await;
+    }
+}
+
+async fn background_tick() {
+    if !keep_fresh() {
+        return;
+    }
+    dw_market::quotes::refresh_stale(&core_symbols(), 55_000).await;
+    // the risk index: reloaded when its inputs are older than 15 min (a load in progress is shared, not doubled)
+    let updated = optional("risk.current", Value::Null).await.and_then(|r| r.get("updated").and_then(|u| u.as_str()).map(str::to_string));
+    let age = updated
+        .and_then(|u| chrono::DateTime::parse_from_rfc3339(&u).ok())
+        .map(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_seconds())
+        .unwrap_or(i64::MAX);
+    if age > RISK_EVERY_SEC {
+        tokio::spawn(async { optional("risk.index", json!({ "ttl": RISK_EVERY_SEC })).await });
+    }
+    // the central banks: each of their series has its own pace inside
+    optional("centralbanks.list", Value::Null).await;
+    dw_core::events::emit("background", json!({ "on": true }));
+}
+
 fn background_start() {
+    if BACKGROUND_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     tokio::spawn(async {
+        background_apply().await;
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        tick.tick().await; // the first tick is immediate: background_apply did it
         loop {
             tick.tick().await;
-            if !keep_fresh() {
-                continue;
-            }
-            dw_market::quotes::refresh_stale(&core_symbols(), 55_000).await;
-            dw_core::events::emit("background", json!({ "on": true }));
+            background_tick().await;
         }
     });
 }
@@ -55,6 +100,11 @@ struct KindOn {
 pub fn register(r: &mut Registry) {
     updater::register_sources(r);
     r.on_start(|| {
+        // 2.5.0: the Myfxbook address and session an older version left in clear are sealed by Windows at launch, not only
+        // once a Myfxbook page is opened (settings::secret_value seals on its first reading; nothing is logged)
+        for k in ["positioning.myfxbookEmail", "positioning.myfxbookSession"] {
+            let _ = dw_core::settings::secret_value(k);
+        }
         updater::start();
         // after the first page and the launch's requests (the Qt app's main.cpp: 20 s)
         let quiet = std::env::var("DW_NO_SERVICES").is_ok();
@@ -133,6 +183,9 @@ pub fn register(r: &mut Registry) {
     r.method("background.get", |_: Value| async { Ok(keep_fresh()) });
     r.method("background.set", |a: On| async move {
         dw_core::settings::set_value("data.keepFresh", json!(a.on));
+        if BACKGROUND_STARTED.load(std::sync::atomic::Ordering::SeqCst) {
+            background_apply().await; // started or stopped at once (the Qt app's Background::setEnabled)
+        }
         Ok(())
     });
 

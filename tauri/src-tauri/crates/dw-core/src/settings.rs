@@ -2,8 +2,8 @@
 //! `<tab>.<page>.<name>`).
 //!
 //! First run: the Qt app's preferences are imported once (macOS: `~/Library/Preferences/com.deepwater-terminal.Deepwater.plist`;
-//! Windows: the registry key `HKCU\Software\deepwater-terminal\Deepwater`, see `import_qt`), so a user keeps theme, language,
-//! keys, layouts.
+//! Windows: the registry key `HKCU\Software\deepwater-terminal\Deepwater`; Linux: `~/.config/deepwater-terminal/Deepwater.conf`;
+//! see qt_prefs.rs), so a user keeps theme, language, keys, layouts.
 //!
 //! Test runs set `DW_PROFILE=<dir>`: reads and writes use `<dir>/settings.json` only; the one exception is API keys
 //! (`keys.*`), read (never written) from the user's own store. Sessions and other state are never borrowed.
@@ -278,67 +278,7 @@ pub mod secret {
     }
 }
 
-/// The Qt app's preferences, flattened to dotted keys.
+/// The Qt app's preferences, flattened to dotted keys (qt_prefs: the macOS plist, the Windows registry, the Linux INI).
 fn import_qt() -> Map<String, Value> {
-    let mut out = Map::new();
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(home) = dirs::home_dir() {
-            let f = home.join("Library/Preferences/com.deepwater-terminal.Deepwater.plist");
-            if let Ok(plist::Value::Dictionary(d)) = plist::Value::from_file(&f) {
-                for (k, v) in d {
-                    if let Some(j) = plist_to_json(&v) {
-                        out.insert(k.replace('/', "."), j);
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-#[cfg(target_os = "macos")]
-fn plist_to_json(v: &plist::Value) -> Option<Value> {
-    use plist::Value as P;
-    Some(match v {
-        P::Boolean(b) => Value::Bool(*b),
-        P::Integer(i) => i.as_signed().map(Value::from).or_else(|| i.as_unsigned().map(Value::from))?,
-        P::Real(r) => serde_json::Number::from_f64(*r).map(Value::Number)?,
-        P::String(s) => match s.as_str() {
-            "true" => Value::Bool(true),
-            "false" => Value::Bool(false),
-            _ => Value::String(s.clone()),
-        },
-        P::Array(a) => Value::Array(a.iter().filter_map(plist_to_json).collect()),
-        P::Dictionary(d) => {
-            let mut m = Map::new();
-            for (k, x) in d {
-                if let Some(j) = plist_to_json(x) {
-                    m.insert(k.clone(), j);
-                }
-            }
-            Value::Object(m)
-        }
-        P::Date(d) => Value::String(d.to_xml_format()),
-        // QVariant types Qt writes as data (@Variant(...), byte arrays): kept as base64 text under the same key
-        P::Data(b) => Value::String(format!("@data:{}", base64_encode(b))),
-        _ => return None,
-    })
-}
-
-#[cfg(target_os = "macos")]
-fn base64_encode(b: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
-    for c in b.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for i in 0..4 {
-            if i <= c.len() {
-                s.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                s.push('=');
-            }
-        }
-    }
-    s
+    crate::qt_prefs::import()
 }

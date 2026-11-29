@@ -8,11 +8,18 @@ import { get, set, useSetting } from './core/settings'
 import { useThemeRevision } from './core/theme'
 import { shellHooks } from './shell/hooks'
 
+// page ids renamed 2026-11-18 in the Qt app (Facts → Data, Chains → Macro data, Markets → Charts Data → Technical data,
+// Sources › Data → Sources graph): a saved page of an older version still opens
+const RENAMED: Record<string, string> = { 'facts/chains': 'data/macro-data', 'facts/markets': 'data/technical-data',
+  'data/charts-data': 'data/technical-data', 'sources/data': 'sources/sources-graph' }
+
 function initialPage(): string {
   const q = new URLSearchParams(location.search).get('page')
   if (q && findPage(q)) return q
-  const saved = get<string>('ui.page', 'global/overview')
-  return findPage(saved) ? saved : 'global/overview'
+  const first = pageId(TABS[0].id, TABS[0].subs[0].id)
+  const saved = get<string>('ui.page', first)
+  const id = RENAMED[saved] ?? saved
+  return findPage(id) ? id : first
 }
 
 export function App() {
