@@ -1,3 +1,4 @@
+import '../market.css'
 // Painted widgets of Market › Seasonality (port of the Qt app's SeasonWidgets + SeasonStyle): toolbar, dropdown menu,
 // seasonal trend chart (drag to select a period), win-rate pie, bar cards, risk metrics.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
@@ -168,7 +169,7 @@ export function ToolBar({ wrap, texts, open, seg, segClicked, actual, index, onC
   }
   return (
     <Tip text={tips[hover] ?? ''}>
-      <canvas ref={ref} className="pk-canvas" style={{ cursor: hover >= 0 ? 'pointer' : 'default' }}
+      <canvas ref={ref} className="mk-canvas" style={{ cursor: hover >= 0 ? 'pointer' : 'default' }}
         onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover(hit(e.clientX - r.left, e.clientY - r.top)) }}
         onMouseLeave={() => setHover(-1)}
         onMouseDown={(e) => { const r = e.currentTarget.getBoundingClientRect(), i = hit(e.clientX - r.left, e.clientY - r.top); if (i >= 0 && e.button === 0) { const q = rects[i]; onClick(i, [q[0] + r.left, q[1] + r.top, q[2], q[3]]) } }} />
@@ -188,6 +189,7 @@ export function Menu({ x, y, width, rows, selected, search, note, rowFont = mono
   const shown = rows.filter((r) => !q || [r.text, r.key, r.tag, r.hint].some((s) => s.toLowerCase().includes(q.toLowerCase())))
   const [hover, setHover] = useState(-1)
   const listRef = useRef<HTMLDivElement>(null)
+  const [top, setTop] = useState(0)   // list scroll (px), for Qt's thin scroll indicator
   useEffect(() => { setHover(q ? (shown.length ? 0 : -1) : shown.findIndex((r) => r.key === selKey)) }, [q])
   useLayoutEffect(() => {
     const i = shown.findIndex((r) => r.key === selKey)
@@ -207,23 +209,28 @@ export function Menu({ x, y, width, rows, selected, search, note, rowFont = mono
   return (
     <>
       <div style={{ position: 'fixed', inset: 0, zIndex: 40 }} onMouseDown={onClose} />
-      <div style={{ position: 'absolute', left: x, top: y, width, zIndex: 41, background: c.menuBg, border: `1px solid ${c.menuBorder}`, boxSizing: 'border-box', padding: '0 0 6px' }}>
+      <div style={{ position: 'absolute', left: x, top: y, width, zIndex: 41, background: c.menuBg, border: `1px solid ${c.menuBorder}`, boxSizing: 'border-box', padding: '0 0 4px' }}>
         {search ? (
-          <div style={{ position: 'relative', margin: '6px 6px 0' }}>
-            <svg width="14" height="14" style={{ position: 'absolute', left: 5, top: 5 }}><circle cx="6" cy="6" r="3.8" fill="none" stroke={c.sub} strokeWidth="1.2" /><path d="M8.8 8.8L12 12" stroke={c.sub} strokeWidth="1.2" /></svg>
+          <div style={{ position: 'relative', margin: '5px 5px 0' }}>
+            {/* QLineEdit leading action: the 14 px pixmap shown at the 16 px small-icon size */}
+            <svg width="16" height="16" viewBox="0 0 14 14" style={{ position: 'absolute', left: 6, top: 3.5 }}><circle cx="6" cy="6" r="3.8" fill="none" stroke={c.sub} strokeWidth="1.2" /><path d="M8.8 8.8L12 12" stroke={c.sub} strokeWidth="1.2" /></svg>
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={ts('Search assets...')}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setHover((h) => Math.max(0, Math.min(shown.length - 1, h + (e.key === 'ArrowDown' ? 1 : -1)))) }
                 if (e.key === 'Enter' && shown[hover]) onPick(shown[hover].key)
                 if (e.key === 'Escape') onClose()
               }}
-              style={{ width: '100%', height: 23, boxSizing: 'border-box', background: c.menuBg, border: `1px solid ${c.searchFocus}`, borderRadius: 2, padding: '2px 4px 2px 22px', color: c.title, font: ui(12) }} />
+              style={{ width: '100%', height: 23, boxSizing: 'border-box', background: c.menuBg, border: `1px solid ${c.searchFocus}`, borderRadius: 2, padding: '2px 4px 2px 32px', color: c.title, font: ui(12) }} />
           </div>
         ) : null}
-        <div ref={listRef} className="pk-scroll" style={{ margin: search ? '7px 4px 0' : '6px 4px 0', height: search ? 258 - 36 - 2 : rows.length * 25.5, overflowY: search ? 'auto' : 'hidden' }}>
+        <div ref={listRef} className="mk-scroll" onScroll={(e) => setTop(e.currentTarget.scrollTop)} style={{ margin: search ? '7px 3px 0' : '5px 3px 0', height: search ? 258 - 36 - 2 : rows.length * 25.5, overflowY: search ? 'auto' : 'hidden' }}>
           {rowsEl}
           {search && !shown.length ? <div style={{ font: ui(12), color: c.dim, padding: '2px 8px' }}>{ts('No match')}</div> : null}
         </div>
+        {search && shown.length > 8 ? (() => {   // thin scroll indicator (Qt: 2 px at width - 4, m_maxRows = 8)
+          const lh = 258 - 36 - 2, n = shown.length, rowsTop = top / 25.5
+          return <div style={{ position: 'absolute', right: 1, top: 35 + (lh * rowsTop) / n, width: 2, height: (lh * 8) / n, background: map('#3a3528'), pointerEvents: 'none' }} />
+        })() : null}
         {note ? <div style={{ font: ui(10), color: c.dim, padding: '8px 12px 0' }}>{note}</div> : null}
       </div>
     </>
@@ -384,7 +391,7 @@ export function TrendCard({ title, sub, status, smooth, raw, today, compare, com
     }
   }, [title, sub, status, smooth, raw, today, compare, actual, index, period, drag, H_?.x, H_?.y, compareName, actualName])
   return (
-    <canvas ref={ref} className="pk-canvas"
+    <canvas ref={ref} className="mk-canvas"
       onMouseMove={(e) => {
         const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top
         setHv({ x, y })
@@ -478,7 +485,7 @@ export function WinCard({ s, status }: { s: Stats | null; status: string }) {
     }
     g.restore()
   }, [s, status])
-  return <canvas ref={ref} className="pk-canvas" />
+  return <canvas ref={ref} className="mk-canvas" />
 }
 function pie(g: CanvasRenderingContext2D, cx: number, cy: number, share: number, pos: number, neg: number) {
   const k = col(), rx = 140, ry = 84, depth = 22
@@ -579,7 +586,7 @@ export function BarCard({ title, labels, values, dim = [], tips = [], pill, note
       txt(g, tip, x + w / 2, pr.t + 5, mono(10), c.title, 'center')
     }
   }, [title, labels, values, dim, tips, pill, note, status, gap, hover])
-  return <canvas ref={ref} className="pk-canvas" onMouseMove={(e) => {
+  return <canvas ref={ref} className="mk-canvas" onMouseMove={(e) => {
     const r = e.currentTarget.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, pw = r.width - 22
     setHover(values.length && y > 44 && x >= 11 && x < 11 + pw ? Math.floor((x - 11) / (pw / values.length)) : -1)
   }} onMouseLeave={() => setHover(-1)} />
@@ -618,7 +625,7 @@ export function RiskCard({ s, status }: { s: Stats | null; status: string }) {
     wrapLines(g, riskFootnote(per), ui(10), W - 22).forEach((l, k) => txt(g, l, 11, 270 + k * 12, ui(10), c.dim))
     void H
   }, [s, status])
-  return <canvas ref={ref} className="pk-canvas" />
+  return <canvas ref={ref} className="mk-canvas" />
 }
 
 export const styles: Record<string, CSSProperties> = {}

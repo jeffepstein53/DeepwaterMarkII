@@ -350,7 +350,7 @@ export function InstrumentSheet({ symbol, onClose }: { symbol: string; onClose: 
   return (
     <div style={{ position: 'absolute', inset: 0, background: M('#040300') }}>
       <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: kHeader - 1, background: col.sheetStrip() }}>
-        <div style={{ position: 'absolute', left: 10, top: 0, height: kHeader - 1, display: 'flex', alignItems: 'center', font: sans(13, 700).css, color: M('#ebe4da'), whiteSpace: 'nowrap' }}>{head}</div>
+        <div style={{ position: 'absolute', left: 10, top: 0, height: kHeader - 1, display: 'flex', alignItems: 'center', font: sans(13, 700).css, color: M('#ebe4da'), whiteSpace: 'pre' }}>{head}</div>
         <div onMouseEnter={() => setCloseHover(true)} onMouseLeave={() => setCloseHover(false)} onClick={onClose}
           style={{ position: 'absolute', right: 6, top: 4, width: 30, height: 30, cursor: 'pointer' }}>
           <svg width="30" height="30"><g stroke={closeHover ? M('#e8e4dc') : M('#6e6b64')} strokeWidth="1.3"><line x1="10.5" y1="9.5" x2="19.5" y2="18.5" /><line x1="10.5" y1="18.5" x2="19.5" y2="9.5" /></g></svg>

@@ -224,7 +224,7 @@ export function SearchBox({ placeholder, upper, value, onChange, autoFocus, onKe
       </svg>
       <input ref={inputRef} className="mk-input" value={value} placeholder={placeholder} spellCheck={false} autoFocus={autoFocus} onKeyDown={onKey}
         onChange={(e) => onChange(e.target.value)}
-        style={{ position: 'absolute', left: 22, top: 0, right: 4, height: '100%', color: pal().text, font: upper ? `400 12px var(--mono)` : `400 11px var(--sans)`,
+        style={{ position: 'absolute', left: 22, top: 0, right: 4, height: '100%', color: pal().text, font: `400 12px var(--mono)`,   // Qt: the app style sheet's QLineEdit font (JetBrains Mono 12) overrides setFont's family and size
           letterSpacing: upper ? 1.5 : 0, ['--ph' as string]: M(upper ? '#64635e' : '#4d4741') }} />
     </div>
   )
