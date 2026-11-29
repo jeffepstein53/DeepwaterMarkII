@@ -3,11 +3,14 @@
 // indicators, what runs now), the archives it records, the last bars of a timeframe with every indicator as stored, and
 // the order flow panel. Reads dw-data technicaldata; nothing here computes or downloads.
 // Hooks: DW_TECHNICALDATA_PAIR (BINANCE:ETHUSDT), DW_TECHNICALDATA_TF (1m … 1W or its index), DW_TECHNICALDATA_DIALOG (new | a pair),
-// DW_TECHNICALDATA_STEPS: steps as a user would do them, what the page shows written to the console at each "dump"
-//   ("pick:BINANCE:ETHUSDT;waitfor:complete:90000;dump;pause;dump;cancel;wait:3000;resume;pauseall;resumeall;tf:1D;
-//   fptab:live/perp"); the Qt app's "shot:<file>" and "quit" are tools/shot.mjs's job here.
+// DW_TECHNICALDATA_STEPS: steps as a user would do them ("pick:BINANCE:ETHUSDT;waitfor:complete:90000;dump:/tmp/td.txt;
+//   pause;dump:/tmp/td.txt;cancel;wait:3000;resume;pauseall;resumeall;tf:1D;fptab:live/perp;shot:/tmp/td.png;quit"), as the
+//   Qt app's: "dump:<file>" appends what the page shows to that file (dw-data technicaldata.stepsDump; "dump" alone: the
+//   console), "shot:<file>" saves the window (the app: technicaldata.stepsShot, macOS; the browser: tools/shot.mjs takes
+//   it on the "[dw-shot] <file>" console line), "quit" ends the app (the browser: "[dw-quit]", tools/shot.mjs ends).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../data.css'
+import { call, inTauri } from '../../../core/ipc'
 import { hook, useEvent, useInterval, usePageActive } from '../../../core/page'
 import { get, set } from '../../../core/settings'
 import { lang } from '../../../core/i18n'
@@ -19,6 +22,10 @@ import { FootprintPanel, modesOf } from './FootprintPanel'
 import { Confirm, PairDialog } from './PairDialog'
 import { footprintState, int, num, stateOf, tr, trn, when } from './common'
 
+// The order flow panel's minimum height in the two-column layout: the Qt FootprintPanel's minimumSizeHint, which its
+// QVBoxLayout honours before the 1:1 stretch (measured at 1600x640: Last bars 214 px, Order flow 278 px). Taller
+// windows split the column 1:1, as both apps do.
+const FP_MIN_H = 278
 const FIXED = ['time (UTC)', 'open', 'high', 'low', 'close', 'volume', 'trades', 'taker buy %']
 
 function BarsTable({ bars }: { bars: Bars | null }) {
@@ -173,7 +180,7 @@ export default function TechnicalDataPage() {
         {phone ? <div>{tfBar}</div> : null}
         <BarsTable bars={market ? bars : null} />
       </Panel>
-      {hasFp && spec ? <FootprintPanel market={market} spec={spec} rev={v?.archiveRev ?? 0} phone={phone} liveStarted={!!v?.liveStarted} tab={fpTab} style={fpH ? { height: fpH, flex: 'none' } : { flex: 1 }} /> : null}
+      {hasFp && spec ? <FootprintPanel market={market} spec={spec} rev={v?.archiveRev ?? 0} phone={phone} liveStarted={!!v?.liveStarted} tab={fpTab} style={fpH ? { height: fpH, flex: 'none' } : { flex: 1, minHeight: FP_MIN_H }} /> : null}
     </div>
   )
   const status = v ? tr('technical-data.sqlite · %1 MB', num(v.fileBytes / 1e6, 0)) : ''
@@ -185,23 +192,28 @@ export default function TechnicalDataPage() {
   const existing = useMemo(() => pairs.map((x) => x.market), [pairs])
 
   // ---- test steps (DW_TECHNICALDATA_STEPS)
-  const live = useRef({ v, market, deleting, refresh, pick })
-  live.current = { v, market, deleting, refresh, pick }
+  const live = useRef({ v, market, deleting, refresh, pick, summary, note })
+  live.current = { v, market, deleting, refresh, pick, summary, note }
   useEffect(() => {
     const h = hook('DW_TECHNICALDATA_STEPS')
     if (!h) return
     const steps = h.split(';').map((x) => x.trim()).filter(Boolean)
     let no = 0, waitFrom = 0, stopped = false
-    const dump = () => {
-      const { v: w, market: m, deleting: del } = live.current
+    // what the page shows, in the Qt app's dump format (TechnicalDataPage::dump)
+    const dump = async (file: string) => {
+      const { v: w, market: m, deleting: del, summary: sum, note: nt } = live.current
       if (!w) return
+      const btn = (text: string, on: boolean) => `"${text}"${on ? '' : '(off)'}`
       const out = [`== step ${no}  pair=${m}`, `pills: ${w.pairs.map((x) => x.label).join(' | ')}`,
-        `buttons: "${w.cancelled ? tr('▶ START AGAIN') : w.pairPaused ? tr('▶ RESUME') : tr('⏸ PAUSE')}" all="${w.allPaused ? tr('▶ RESUME ALL') : tr('⏸ PAUSE ALL')}"`]
+        `buttons: ${btn(w.cancelled ? tr('▶ START AGAIN') : w.pairPaused ? tr('▶ RESUME') : tr('⏸ PAUSE'), !!m && !w.busy)} ${btn(tr('CANCEL'), !!m && !w.cancelled && !w.busy)} ${btn(tr('SETTINGS'), !!m && !w.busy)} all=${btn(w.allPaused ? tr('▶ RESUME ALL') : tr('⏸ PAUSE ALL'), true)}`,
+        `summary: ${sum}`]
       for (const r of w.rows) out.push(`row ${r.tf} bars=${r.state.count} state="${stateOf(r, w.collecting)[0]}"`)
       for (const r of w.archives) out.push(`archive ${r.kind} days=${r.stored}/${r.wanted} missing=${r.missing} bytes=${r.bytes} state="${footprintState(r, w.archiveCollecting)[0]}"`)
+      out.push(`note: ${nt}`)
       const jobs = [...(del ? [del] : []), ...w.jobs]
       if (jobs.length) out.push(`jobs: ${jobs.join(' / ')}`)
-      console.info('[DW_TECHNICALDATA_STEPS]\n' + out.join('\n'))
+      if (file) await call('technicaldata.stepsDump', { file, text: out.join('\n') + '\n' })
+      else console.info('[DW_TECHNICALDATA_STEPS]\n' + out.join('\n'))
     }
     const step = async () => {
       if (stopped || !steps.length) return
@@ -218,7 +230,9 @@ export default function TechnicalDataPage() {
         else if (cmd === 'cancel' && m && !w?.cancelled && !w?.busy) await tdCancelPair(m)
         else if (cmd === 'pauseall' || cmd === 'resumeall') await tdSetAllPaused(!w?.allPaused)
         else if (cmd === 'fptab') setFpTab({ id: arg, n: no })
-        else if (cmd === 'dump') dump()
+        else if (cmd === 'dump') { live.current.refresh(); await new Promise((r) => setTimeout(r, 300)); await dump(arg) }
+        else if (cmd === 'shot') { if (inTauri) await call('technicaldata.stepsShot', { file: arg }); else console.info(`[dw-shot] ${arg}`) }
+        else if (cmd === 'quit') { if (inTauri) await call('technicaldata.stepsQuit', {}); else console.info('[dw-quit]'); return }
         else if (cmd === 'waitfor') { // waitfor:<text in every row's state>:<ms>
           const j = arg.lastIndexOf(':')
           const want = arg.slice(0, j), ms = Number(arg.slice(j + 1))

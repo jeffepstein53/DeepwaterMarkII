@@ -405,7 +405,66 @@ fn order_flow(a: SeriesArg) -> Value {
     json!({ "market": a.market, "tf": a.tf, "available": f.available(), "columns": cols, "rows": rows })
 }
 
+/// The page's test steps (DW_TECHNICALDATA_STEPS) may write files and end the app: only in a test profile, or when the
+/// app was started with the hook.
+fn steps_allowed() -> anyhow::Result<()> {
+    if dw_core::settings::is_test_profile() || std::env::var_os("DW_TECHNICALDATA_STEPS").is_some() {
+        Ok(())
+    } else {
+        Err(anyhow::anyhow!("DW_TECHNICALDATA_STEPS only"))
+    }
+}
+
+/// "shot:<file>" in the app: the window saved as a PNG (the Qt app's window()->grab()). macOS: the window of this
+/// process found in the window list, then `screencapture -l` (needs the screen recording permission).
+fn window_shot(file: &str) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let js = format!(
+            "ObjC.import('CoreGraphics'); var a = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0))) || []; \
+             a.filter(function(w){{ return w.kCGWindowOwnerPID == {} && w.kCGWindowLayer == 0; }}).map(function(w){{ return w.kCGWindowNumber; }})[0] || ''",
+            std::process::id()
+        );
+        let out = std::process::Command::new("osascript").args(["-l", "JavaScript", "-e", &js]).output()?;
+        let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        anyhow::ensure!(!id.is_empty() && id.chars().all(|c| c.is_ascii_digit()), "no window of this process on screen");
+        let st = std::process::Command::new("screencapture").args(["-o", "-x", &format!("-l{id}"), file]).status()?;
+        anyhow::ensure!(st.success(), "screencapture failed");
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = file;
+        Err(anyhow::anyhow!("shot: macOS only in the app (tools/shot.mjs takes it in the browser)"))
+    }
+}
+
 pub fn register(r: &mut Registry) {
+    // DW_TECHNICALDATA_STEPS: dump:<file> appends the page's state, shot:<file> saves the window, quit ends the app
+    r.method("technicaldata.stepsDump", |a: Value| async move {
+        steps_allowed()?;
+        let file = a["file"].as_str().unwrap_or_default().to_string();
+        anyhow::ensure!(!file.is_empty(), "no file");
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&file)?;
+        f.write_all(a["text"].as_str().unwrap_or_default().as_bytes())?;
+        Ok(())
+    });
+    r.method("technicaldata.stepsShot", |a: Value| async move {
+        steps_allowed()?;
+        let file = a["file"].as_str().unwrap_or_default().to_string();
+        tokio::task::spawn_blocking(move || window_shot(&file)).await??;
+        Ok(())
+    });
+    r.method("technicaldata.stepsQuit", |_: Value| async move {
+        steps_allowed()?;
+        tokio::spawn(async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            dw_core::procs::quit();
+            std::process::exit(0);
+        });
+        Ok(())
+    });
     r.method("technicaldata.view", |a: MarketArg| blocking(move || view(&a.market)));
     r.method("technicaldata.bars", |a: BarsArg| blocking(move || bars_of(&a.market, a.tf, a.limit)));
     r.method("technicaldata.series", |a: SeriesArg| blocking(move || series(a)));

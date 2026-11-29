@@ -6,11 +6,14 @@
 // "macro:us" | "cot:EUR" | "csv:/path.csv" | "technical-data:BINANCE:BTCUSDT:1h[:rows[:of]]" (loads at once),
 // DW_ML_TRAIN="<algorithm>:<target or ->:<transform>:<horizon>" (after DW_ML_LOAD: trains once loaded), DW_ML_RUN=<row>
 // (selects a run), DW_ML_COMPARE=similar | <rows> (after DW_ML_RUN), DW_ML_COMPARE_SCROLL=<px>, DW_ML_COMPARE_OPEN=1,
-// DW_ML_SECTION=<0..2> (phones: the column shown).
+// DW_ML_SECTION=<0..2> (phones: the column shown), DW_ML_PICK="<symbol>" | "<prices|macro|cot|csv|technical-data>:<key>[:<1d|1wk|1h>]"
+// (3 s after opening: that market picked as a click would, TRAIN tried at once (it must be refused: the data is not there
+// yet), then trained once loaded with DW_ML_TRAIN's algorithm; "ml-pick: …" lines on stderr), DW_ML_UNTICK=<column> (with
+// DW_ML_PICK: that feature unticked before the switch; it must stay unticked after it).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import './ml.css'
-import { inTauri, openPath } from '../../../core/ipc'
+import { call, inTauri, openPath } from '../../../core/ipc'
 import { lang } from '../../../core/i18n'
 import { hook, useEvent, usePageActive } from '../../../core/page'
 import { get, set } from '../../../core/settings'
@@ -350,6 +353,59 @@ export default function MlPage() {
     if (q.length > 3 && horizon !== Number(q[3])) { setHorizon(Number(q[3])); return }
     trainHook.current = null
     if (canTrain) setTimeout(train, 0)
+  })
+
+  // DW_ML_PICK (and DW_ML_UNTICK): the Qt app's market-switch replay, its "ml-pick: …" lines on stderr (ml.hookLog)
+  const pickLogs = useRef<Promise<unknown>>(Promise.resolve())   // one after the other: stderr keeps their order
+  const pickLog = (line: string) => { pickLogs.current = pickLogs.current.then(() => call('ml.hookLog', { line }).catch(() => {})) }
+  const pickHook = useRef(hook('DW_ML_PICK'))
+  const pickState = useRef<{ stage: 'picked' | 'waiting'; algo: string } | null>(null)
+  const doPick = useRef<() => void>(() => {})
+  doPick.current = () => {
+    const pk = (pickHook.current ?? '').split(':')
+    pickHook.current = null
+    if (pk.length === 1) pk.unshift('prices')
+    const src = SOURCES.indexOf((pk[0] === 'markets' || pk[0] === 'charts-data' ? 'technical-data' : pk[0]) as SourceId)
+    if (src < 0) return
+    pickLog(`ml-pick: before: loaded=${data?.title ?? ''}`)
+    const un = hook('DW_ML_UNTICK')
+    if (un) setFeats((fs) => fs.map((f) => { if (f.col !== un) return f; featureChoice.current.set(un, false); return { ...f, on: false } }))
+    let s: Sel = { ...sel, source: src }
+    if (src === 3) {   // what CHOOSE FILE… does with the file picked
+      const path = pk.slice(1).join(':')
+      setCsv(path); s = { ...s, key: path }; setSel(s); load(s, path)
+    } else {
+      const key = src === 4 ? pk.slice(1).join(':') : pk[1] ?? ''
+      if (!keysOf(src).some((k) => k.key === key)) { pickLog(`ml-pick: unknown key ${key}`); return }
+      s = { ...s, key }
+      if (src === 0 && pk.length > 2) s = { ...s, interval: Math.max(0, INTERVALS.indexOf(pk[2])) }
+      choose(s)
+    }
+    pickState.current = { stage: 'picked', algo: (hook('DW_ML_TRAIN') ?? '').split(':')[0] }
+  }
+  useEffect(() => {
+    if (!sources || !pickHook.current) return
+    const id = setTimeout(() => doPick.current(), 3000)
+    return () => clearTimeout(id)
+  }, [sources])
+  useEffect(() => {
+    const ps = pickState.current
+    if (!ps) return
+    if (ps.stage === 'picked') {   // the render right after the pick: a click on TRAIN at that moment
+      ps.stage = 'waiting'
+      pickLog(`ml-pick: right after the pick: TRAIN enabled=${canTrain ? 1 : 0}, loaded=${data?.title ?? ''}`)
+      train()
+      pickLog(`ml-pick: runs after an early TRAIN: ${runs.length}`)
+      return
+    }
+    if (loading || !data || !(data.error === '' && data.rows > 0)) return
+    if (ps.algo && algoId !== ps.algo && algos.some((a) => a.id === ps.algo)) { setAlgoId(ps.algo); return }
+    pickState.current = null
+    pickLog(`ml-pick: loaded=${data.title}, TRAIN enabled=${canTrain ? 1 : 0} (${why})`)
+    pickLog(`ml-pick: features ticked after the switch: ${checked.join(',')}`)
+    pickLog(`ml-pick: feature list: ${feats.map((f) => f.col).join(',')}`)
+    pickLog(`ml-pick: target list: ${(targetOptional ? [''] : []).concat(data.numeric).join(',')} | chosen: ${target}`)
+    train()
   })
 
   // ---------------------------------------------------------------- results and COMPARE

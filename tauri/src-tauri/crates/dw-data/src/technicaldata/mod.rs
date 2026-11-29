@@ -33,9 +33,10 @@ pub struct Services {
     pub archive: Arc<archive::ArchiveCollector>,
     pub indicators: Arc<indicators::Indicators>,
 }
+static SERVICES: OnceLock<Services> = OnceLock::new();
+
 pub fn services() -> &'static Services {
-    static S: OnceLock<Services> = OnceLock::new();
-    S.get_or_init(|| {
+    SERVICES.get_or_init(|| {
         let st = store();
         Services {
             collector: collector::Collector::new(st),
@@ -94,6 +95,25 @@ pub fn register(r: &mut Registry) {
     });
     rpc::register(r);
     r.on_start(on_start);
+    r.on_quit(on_quit);
+}
+
+/// Closing (the Qt app's CollectorStartup aboutToQuit): the downloads stop (an answer still coming writes nothing), the
+/// indicators finish their piece (up to 20 s), then the writes queued so far are done. Every write is a transaction, so
+/// a run killed outright loses at most what was not committed, and the next one goes on from what is stored.
+fn on_quit() {
+    if let Some(s) = SERVICES.get() {
+        s.collector.stop();
+        s.forex.stop();
+        s.archive.stop();
+        if let Some(l) = live::live_opened() {
+            l.stop();
+        }
+        s.indicators.shutdown_wait(std::time::Duration::from_secs(20));
+    }
+    if let Some(st) = store::opened() {
+        st.wait_blocking();
+    }
 }
 
 /// At launch: catch up what was missed while Deepwater was closed, then keep up every minute. Not in test profiles

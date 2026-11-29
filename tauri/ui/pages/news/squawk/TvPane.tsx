@@ -1,10 +1,16 @@
-// TERMINAL TV (Qt TvPane): the channels' own YouTube live streams in YouTube's embed player (youtube-nocookie, muted by
-// default), in an <iframe> so it plays on every platform (the Qt app used a native WKWebView on macOS only). The player
-// exists only while the page is visible. A channel with no live stream (player error) leaves a short message band and
-// gives the height to the calendar.
+// TERMINAL TV (Qt TvPane): the channels' own YouTube live streams in YouTube's embed player (muted by default). The
+// player exists only while the page is visible. A channel with no live stream (player error) leaves a short message band
+// and gives the height to the calendar.
+// Origin: YouTube refuses a player whose page is not on an http(s) origin (error 153), and the app window runs under
+// tauri://localhost on macOS, iOS and Linux. As the Qt app (WKWebView under https://deepwater-terminal.com/tv/, or the
+// Charts local API's http://localhost:<port>/squawk-tv on Windows), the player page comes from a real http origin:
+// dw-news serves it on 127.0.0.1 (squawk.tvPage) and it relays the player's messages ({dwTv: "ready" | "state:<n>" |
+// "error:<n>"}). Without that page (Android: the window is already on http://tauri.localhost) the embed goes straight
+// into the app page when it is http(s); otherwise the pane says the player cannot run here.
+// DW_SQUAWK_TV_REPORT (test hook): each player message is reported to Rust (squawk.tvReport → stderr).
 import { useEffect, useRef, useState } from 'react'
 import { get, set } from '../../../core/settings'
-import { openWebLink } from '../../../core/ipc'
+import { call, openWebLink } from '../../../core/ipc'
 import { hook, usePageActive } from '../../../core/page'
 import { isDefault, onAccent, roles, map } from '../../../core/theme'
 import { Canvas, Painted, useWidget } from '../kit/painted'
@@ -23,6 +29,10 @@ export const tvIdleHeight = () => VIDEO_TOP + 76 + CAPTION_H
 const noTv = () => !!hook('DW_SQUAWK_NO_TV')
 /** channels whose last load ended in a player error (kept across visits) */
 const noLive = new Set<number>()
+/** the player cannot run in this web view (no http origin for it, or YouTube refused the web view: errors 5, 152, 153) */
+let unavailable = false
+const httpPage = () => location.protocol === 'http:' || location.protocol === 'https:'
+const report = (state: string, player: string) => { if (hook('DW_SQUAWK_TV_REPORT')) call('squawk.tvReport', { state, page: location.origin, player }).catch(() => {}) }
 
 class TvHead extends Painted {
   cur = Math.max(0, Math.min(CHANNELS.length - 1, get<number>('news.squawk.tvChannel', 0)))
@@ -82,6 +92,7 @@ class TvHead extends Painted {
     if (!this.showPlayer) {
       let msg: string
       if (noTv()) msg = 'Player off (DW_SQUAWK_NO_TV)'
+      else if (unavailable) msg = tw_('The live player cannot play in this web view.\nUse Open on YouTube.')
       else if (this.state.startsWith('error')) msg = tw_('%1 has no live stream on YouTube right now.\nTry another channel, or Open on YouTube.', CHANNELS[this.cur].name)
       else if (!this.playing) msg = tw_('Paused while the page is hidden')
       else msg = tw_('Connecting to %1…', CHANNELS[this.cur].name)
@@ -110,7 +121,7 @@ class TvHead extends Painted {
   }
 }
 
-export function tvIdle(cur?: number) { return noTv() || noLive.has(cur ?? get<number>('news.squawk.tvChannel', 0)) }
+export function tvIdle(cur?: number) { return noTv() || unavailable || noLive.has(cur ?? get<number>('news.squawk.tvChannel', 0)) }
 
 export function TvPane({ w, h, onIdleChanged }: { w: number; h: number; onIdleChanged: () => void }) {
   const active = usePageActive()
@@ -123,11 +134,46 @@ export function TvPane({ w, h, onIdleChanged }: { w: number; h: number; onIdleCh
   head.playing = playing
   head.state = state
   head.onPick = (i) => { const was = tvIdle(cur); setCur(i); setState(''); setGen((n) => n + 1); if (tvIdle(i) !== was) onIdleChanged() }
-  const showPlayer = playing && !state.startsWith('error')
+  // the player page on the local http origin (undefined while asked; null: none, see the header)
+  const [page, setPage] = useState<{ key: string; url: string | null } | undefined>()
+  const key = `${cur}-${gen}`
+  useEffect(() => {
+    if (!playing) return
+    let live = true
+    call<{ url: string | null }>('squawk.tvPage', { channel: CHANNELS[cur].id })
+      .then((r) => { if (live) setPage({ key, url: r?.url ?? null }) })
+      .catch(() => { if (live) setPage({ key, url: null }) })
+    return () => { live = false }
+  }, [playing, cur, gen, key])
+  const pageUrl = page?.key === key ? page.url : undefined
+  const direct = pageUrl === null && httpPage()
+  useEffect(() => {
+    if (pageUrl !== null || direct || unavailable) return
+    unavailable = true
+    report('unavailable', '')
+    onIdleChanged()
+    head.update()
+  }, [pageUrl, direct, onIdleChanged, head])
+  const showPlayer = playing && !unavailable && !state.startsWith('error') && (!!pageUrl || direct)
   head.showPlayer = showPlayer
   useEffect(() => { head.update() })
-  // the embed player's messages (the YouTube IFrame API protocol, without loading its script): "listening", then
-  // onStateChange / onError events
+  const onMessage = (m: string) => {
+    if (m.startsWith('error:')) {
+      setState(m)
+      const code = m.slice(6)
+      const was = tvIdle(cur)
+      // a web view YouTube refuses (no H.264: 5; origin / configuration: 152, 153) fails on every channel
+      if (code === '5' || code === '152' || code === '153') unavailable = true
+      else noLive.add(cur)
+      if (!was) onIdleChanged()
+    } else if (m === 'state:1') {
+      setState('playing')
+      if (noLive.has(cur)) { noLive.delete(cur); onIdleChanged() }
+    }
+  }
+  const src = pageUrl ?? `https://www.youtube-nocookie.com/embed/live_stream?channel=${CHANNELS[cur].id}&autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`
+  // the player's messages: the local page's {dwTv} relay, or (embed straight in the app page) the YouTube IFrame API
+  // protocol without loading its script: "listening", then onStateChange / onError events
   useEffect(() => {
     if (!playing) return
     const f = (e: MessageEvent) => {
@@ -135,19 +181,22 @@ export function TvPane({ w, h, onIdleChanged }: { w: number; h: number; onIdleCh
       let d: any
       try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data } catch { return }
       if (!d || typeof d !== 'object') return
-      if (d.event === 'onError') { setState('error:' + d.info); const was = tvIdle(cur); noLive.add(cur); if (!was) onIdleChanged() }
+      if (typeof d.dwTv === 'string') { report(d.dwTv, src); onMessage(d.dwTv); return }
+      if (d.event === 'onError') { report('error:' + d.info, src); onMessage('error:' + d.info) }
       else if (d.event === 'onStateChange' || (d.event === 'infoDelivery' && d.info && typeof d.info.playerState === 'number')) {
         const s = d.event === 'onStateChange' ? d.info : d.info.playerState
-        if (s === 1) { setState('playing'); if (noLive.has(cur)) { noLive.delete(cur); onIdleChanged() } }
+        if (s === 1) { report('state:1', src); onMessage('state:1') }
       } else if (d.event === 'onReady') {
+        report('ready', src)
         const post = (func: string, args: unknown[] = []) => frameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args, id: 1, channel: 'widget' }), '*')
         post('mute'); post('playVideo')
       }
     }
     window.addEventListener('message', f)
     return () => window.removeEventListener('message', f)
-  }, [playing, cur, onIdleChanged])
+  })
   const onLoad = () => {
+    if (pageUrl) return   // the local page talks by itself
     const win = frameRef.current?.contentWindow
     if (!win) return
     const hello = () => {
@@ -162,13 +211,11 @@ export function TvPane({ w, h, onIdleChanged }: { w: number; h: number; onIdleCh
   const va = { x: 0, y: VIDEO_TOP, w, h: h - VIDEO_TOP - CAPTION_H }
   const pw = Math.min(va.w, va.h * 1.7)
   const ch = CHANNELS[cur]
-  const origin = encodeURIComponent(location.origin)
-  const src = `https://www.youtube-nocookie.com/embed/live_stream?channel=${ch.id}&autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&origin=${origin}`
   return (
     <div style={{ position: 'relative', width: w, height: h }}>
       <Canvas widget={head} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
       {showPlayer && va.h > 0 ? (
-        <iframe key={`${cur}-${gen}`} ref={frameRef} src={src} title={ch.name} onLoad={onLoad}
+        <iframe key={key} ref={frameRef} src={src} title={ch.name} onLoad={onLoad}
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"
           style={{ position: 'absolute', left: Math.round(va.w / 2 - pw / 2), top: va.y, width: Math.round(pw), height: va.h, border: 0, background: map('#000000') }} />
       ) : null}

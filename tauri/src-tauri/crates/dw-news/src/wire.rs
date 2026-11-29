@@ -624,11 +624,46 @@ pub fn calendar_changed() {
     }
 }
 
+/// Test hook DW_WIRE_RELEASES=<file.json> (the Qt app's ReleaseSource FileSource): the releases are read from a JSON
+/// array of real events captured from a calendar ([{"time":"2026-11-13T13:30:00Z","currency":"USD","title":"CPI m/m",
+/// "impact":3,"actual":"0.3%","forecast":"0.2%","previous":"0.4%"}, …]) instead of the calendar. Test profiles only: a
+/// fixture must never feed the user's real wire archive.
+fn release_fixture() -> Option<&'static Vec<Item>> {
+    static F: OnceLock<Option<Vec<Item>>> = OnceLock::new();
+    F.get_or_init(|| {
+        let path = std::env::var("DW_WIRE_RELEASES").ok().filter(|p| !p.is_empty())?;
+        if !dw_core::settings::is_test_profile() {
+            return None;
+        }
+        let arr: Vec<J> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let s = |o: &J, k: &str| o[k].as_str().unwrap_or_default().to_string();
+        Some(
+            arr.iter()
+                .filter_map(|o| {
+                    let time = DateTime::parse_from_rfc3339(o["time"].as_str()?).ok()?.with_timezone(&Utc);
+                    let (ccy, title, a, f, p) = (s(o, "currency"), s(o, "title"), s(o, "actual"), s(o, "forecast"), s(o, "previous"));
+                    Some(Item {
+                        kind: Kind::Release, time, id: format!("rel:{}|{}|{}", s(o, "time"), ccy, title), impact: o["impact"].as_i64().unwrap_or(0) as i32,
+                        text: release_text(&ccy, &title, &a, &f, &p), currency: ccy, actual: a, forecast: f, previous: p,
+                        source: "test file (DW_WIRE_RELEASES)".into(), ..Default::default()
+                    })
+                })
+                .collect(),
+        )
+    })
+    .as_ref()
+}
+
 fn on_releases() {
     if !st().lock().started {
         return;
     }
     let now = Utc::now();
+    if let Some(fx) = release_fixture() {
+        let from = now - Duration::days(LIVE_DAYS);
+        ingest(fx.iter().filter(|i| !i.actual.is_empty() && i.impact > 0 && i.time >= from && i.time < now + Duration::seconds(60)).cloned().collect());
+        return;
+    }
     let attribution = attribution();
     let fresh: Vec<Item> = calendar::events_between(now - Duration::days(LIVE_DAYS), now + Duration::seconds(60))
         .into_iter()
@@ -643,6 +678,9 @@ fn on_releases() {
 }
 
 pub fn attribution() -> String {
+    if release_fixture().is_some() {
+        return "test file (DW_WIRE_RELEASES)".into();
+    }
     tr("news", "ForexFactory weekly calendar · actuals: Myfxbook, wire headlines, official series")
 }
 

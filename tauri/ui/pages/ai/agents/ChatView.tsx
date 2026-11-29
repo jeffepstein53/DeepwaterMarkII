@@ -4,7 +4,8 @@
 // folded, tool calls as TOOL lines, the figures check under each answer written from tool data). Enter sends, Shift+Enter
 // breaks the line, STOP ends an answer. Beside it the activity panel (its width drags, saved in ai.activityWidth).
 // Phones: the header on two rows, the activity panel (or the WEB nodes) below the conversation.
-// Test hooks: DW_AI_CONSTELLATION=0|1 (not saved), DW_AI_UNTICK_ON_CALL=1 (unticks every skill as soon as the model writes
+// Test hooks: DW_AI_CONSTELLATION=0|1 (not saved), DW_AI_CONSTELLATION_FLIP=<ms> (WEB clicked after that long),
+// DW_AI_UNTICK_ON_CALL=1 (unticks every skill as soon as the model writes
 // a tool call: the call must then be refused).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { hook, useAnimationFrame, useEvent } from '../../../core/page'
@@ -109,6 +110,14 @@ export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: n
   const [input, setInput] = useState('')
   const [open, setOpen] = useState<Set<number>>(new Set())
   const [web, setWeb] = useState(() => { const h = hook('DW_AI_CONSTELLATION'); return h != null ? h !== '0' : get<boolean>('ai.constellation', false) })
+  const toggleWeb = () => setWeb((w) => { if (hook('DW_AI_CONSTELLATION') == null) set('ai.constellation', !w); return !w })
+  // test hook DW_AI_CONSTELLATION_FLIP=<ms>: the WEB box clicked after that long (the conversation goes back beside the panel)
+  useEffect(() => {
+    const ms = hook('DW_AI_CONSTELLATION_FLIP')
+    if (ms == null) return
+    const id = setTimeout(toggleWeb, Number(ms) || 0)
+    return () => clearTimeout(id)
+  }, [])
   const [actW, setActW] = useState(() => Math.max(240, get<number>('ai.activityWidth', 300)))
   const scroller = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -142,11 +151,31 @@ export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: n
     if (e.env !== env) { if (e.kind === 'slots') load(); return }
     if (e.kind === 'text') loadLast(); else if (['messages', 'engine', 'tool', 'asof', 'skills', 'slots'].includes(e.kind)) load()
   })
-  // keeps to the end while the view is at the bottom
-  useEffect(() => {
+  // Following the end of the conversation (Qt ChatView::followBottom): new lines slide in over 140 ms (OutCubic) instead
+  // of jumping, and a later refresh retargets the slide. A jump of more than a screen (opening a long conversation) is
+  // made at once. The wheel or a press on the view stops the slide: the user takes over.
+  const slide = useRef<{ raf: number; from: number; to: number; t0: number } | null>(null)
+  const stopSlide = () => { if (slide.current) { cancelAnimationFrame(slide.current.raf); slide.current = null } }
+  const followBottom = (now: boolean) => {
     const el = scroller.current
-    if (el && follow.current) el.scrollTop = el.scrollHeight
-  }, [view])
+    if (!el) return
+    const to = el.scrollHeight - el.clientHeight
+    if (now || to - el.scrollTop > el.clientHeight) { stopSlide(); el.scrollTop = to; return }
+    if (Math.abs(to - el.scrollTop) < 1) return
+    if (slide.current) { slide.current.to = to; return }
+    const a = { raf: 0, from: el.scrollTop, to, t0: performance.now() }
+    slide.current = a
+    const step = (t: number) => {
+      const k = Math.min(1, (t - a.t0) / 140), e = 1 - Math.pow(1 - k, 3)
+      el.scrollTop = Math.min(a.from + (a.to - a.from) * e, el.scrollHeight - el.clientHeight)
+      if (k < 1 && slide.current === a) a.raf = requestAnimationFrame(step)
+      else if (slide.current === a) slide.current = null
+    }
+    a.raf = requestAnimationFrame(step)
+  }
+  useEffect(() => stopSlide, [])
+  // keeps to the end while the view is at the bottom
+  useEffect(() => { if (follow.current) followBottom(false) }, [view])
 
   const st = view?.state ?? 'Off'
   const busy = st === 'Busy' || !!view?.pending
@@ -182,7 +211,8 @@ export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: n
 
   const chatHost = (
     <div className="ch-left" style={web || phone ? { minWidth: 0 } : undefined}>
-      <div ref={scroller} className="ch-view" onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollTop >= el.scrollHeight - el.clientHeight - 8 }}>
+      <div ref={scroller} className="ch-view" onWheel={stopSlide} onPointerDown={stopSlide}
+        onScroll={(e) => { if (slide.current) return; const el = e.currentTarget; follow.current = el.scrollTop >= el.scrollHeight - el.clientHeight - 8 }}>
         {empty ? <p style={{ color: p.textMute, marginTop: 0 }}>{empty}</p> : null}
         {transcript}
         {msgs.length && msgs[msgs.length - 1].role === 'user' && st === 'Starting' ? <p style={{ color: p.textMute, marginTop: 14 }}>{tr('Loading the model in memory…')}</p> : null}
@@ -207,7 +237,7 @@ export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: n
   ))
   const webBox = (
     <Tip text={tr('The conversation in the middle, linked to what the agent does: the data it collects, its trainings, its comparisons')}>
-      <label className={'ag-tick' + (web ? ' on' : '')} onClick={(e) => { e.preventDefault(); const v = !web; setWeb(v); if (hook('DW_AI_CONSTELLATION') == null) set('ai.constellation', v) }}><i className="b" />{tr('WEB')}</label>
+      <label className={'ag-tick' + (web ? ' on' : '')} onClick={(e) => { e.preventDefault(); toggleWeb() }}><i className="b" />{tr('WEB')}</label>
     </Tip>
   )
   const stateEl = <span className="ch-state" style={{ color: sc, background: alpha(sc, 30), borderColor: alpha(sc, 130) }}>{'● ' + (view?.stateLabel ?? '')}</span>

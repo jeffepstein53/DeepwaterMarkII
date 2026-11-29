@@ -16,7 +16,7 @@ use dw_core::i18n::tr;
 use dw_core::tools::ToolDef;
 use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const CLOSED: &str = "Deepwater is not open on this computer, or \"Claude outside Deepwater\" is off (AI › LLM › Integration). Ask the user to open Deepwater with that switch on, then call the tool again: nothing to reconnect or restart.";
 
@@ -137,9 +137,29 @@ pub fn run(tools: Vec<ToolDef>) -> i32 {
     0
 }
 
-/// This program's path, as the clients start it (native separators).
+/// This program's path, as the clients start it (native separators). Under the Qt app's name (…/MacOS/Deepwater,
+/// Deepwater.exe) when that name opens this same file (the default, case-insensitive volumes): the entries the Qt app
+/// wrote into the clients' settings stay valid and identical, and the Integration text reads "Deepwater --mcp-stdio".
+/// On a case-sensitive volume, the file's own name (the bundle's binary is "deepwater").
 pub fn program() -> String {
-    std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
+    let Ok(exe) = std::env::current_exe() else { return String::new() };
+    let qt = exe.with_file_name(if cfg!(windows) { "Deepwater.exe" } else { "Deepwater" });
+    let p = if exe.file_name() != qt.file_name() && same_file(&exe, &qt) { qt } else { exe };
+    p.to_string_lossy().to_string()
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ma.dev() == mb.dev() && ma.ino() == mb.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        // Windows volumes are case-insensitive: both names open one file
+        ma.len() == mb.len() && ma.modified().ok() == mb.modified().ok()
+    }
 }
 
 fn home() -> PathBuf {

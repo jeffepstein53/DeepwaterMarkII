@@ -45,6 +45,8 @@ fn facts_view(c: &Chain) -> Vec<FactView> {
 }
 
 pub fn register(r: &mut Registry) {
+    // closing: the queued batches are written before the app ends (store::shutdown)
+    r.on_quit(store::shutdown);
     r.method("macrodata.chains", |_: Value| async {
         let chains = tokio::task::spawn_blocking(|| store().chains()).await?;
         let (n, rev): (i64, i64) = chains.iter().fold((0, 0), |a, c| (a.0 + c.count, a.1 + c.revisions));

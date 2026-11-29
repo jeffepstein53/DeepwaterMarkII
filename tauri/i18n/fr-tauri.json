@@ -23,5 +23,8 @@
  },
  "update": {
   "This copy does not run from the AppImage: install the new version from its release page.": "Cette copie ne tourne pas depuis l'AppImage : installez la nouvelle version depuis sa page de publication."
+ },
+ "wire": {
+  "The live player cannot play in this web view.\nUse Open on YouTube.": "Le lecteur en direct ne peut pas jouer dans cette vue web.\nUtilisez Ouvrir sur YouTube."
  }
 }

@@ -11,6 +11,7 @@ pub mod official;
 pub mod rss;
 pub mod sessions;
 pub mod translate;
+pub mod tvpage;
 pub mod util;
 pub mod value;
 pub mod wire;
@@ -59,6 +60,20 @@ struct Limit {
 #[derive(Deserialize)]
 struct Id {
     id: String,
+}
+#[derive(Deserialize)]
+struct Channel {
+    channel: String,
+}
+#[derive(Deserialize)]
+struct TvReport {
+    #[serde(default)]
+    state: String,
+    /// the app page's origin and the player page's URL (what YouTube sees as the origin)
+    #[serde(default)]
+    page: String,
+    #[serde(default)]
+    player: String,
 }
 #[derive(Deserialize)]
 struct Url {
@@ -116,6 +131,13 @@ pub fn register(r: &mut Registry) {
 
     // background services that run from launch in the Qt app: the wire archive, the calendar's recording and actuals
     r.on_start(|| {
+        // DW_NEWS_SELFTEST (the Qt app's WireBridge::start): the data-headline self-test and the archive review on
+        // stderr, then the app ends with the number of failed cases as its exit code
+        if std::env::var_os("DW_NEWS_SELFTEST").is_some() {
+            let fails = headline::self_test();
+            dw_core::procs::quit();
+            std::process::exit(fails);
+        }
         wire::start();
         calendar::start_background();
     });
@@ -229,4 +251,14 @@ pub fn register(r: &mut Registry) {
     r.method("translate.state", |_: J| async { Ok(translate::state()) });
     r.method("translate.cached", |a: Texts| async move { Ok(translate::cached(&a.texts)) });
     r.method("translate.texts", |a: Texts| async move { Ok(translate::translate(&a.texts, if a.lang.is_empty() { "fr" } else { &a.lang }).await) });
+
+    // ---------------------------------------------------------------------------------------- Squawk TERMINAL TV
+    r.method("squawk.tvPage", |a: Channel| async move { Ok(serde_json::json!({ "url": tvpage::page_url(&a.channel).await })) });
+    // DW_SQUAWK_TV_REPORT (test hook): the pane reports each player message, written to stderr for scripts
+    r.method("squawk.tvReport", |a: TvReport| async move {
+        if std::env::var_os("DW_SQUAWK_TV_REPORT").is_some() {
+            eprintln!("[squawk-tv] {} page={} player={}", a.state.chars().take(80).collect::<String>(), a.page.chars().take(80).collect::<String>(), a.player.chars().take(120).collect::<String>());
+        }
+        Ok(())
+    });
 }

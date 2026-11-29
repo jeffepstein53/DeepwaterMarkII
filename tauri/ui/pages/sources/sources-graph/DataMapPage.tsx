@@ -3,12 +3,13 @@
 // network sources; right: the main tabs and their sub-tabs in navigation order. A curve joins a source to each sub-tab
 // it feeds. Hover a source, a sub-tab or a tab to light its links; the search lights the matching sources (French words
 // also match their English forms) and Enter goes to the next match. Built from the registry's `pages` lists only.
-// Test hooks: DW_DATAMAP_HOVER=<source id | tab/sub | tab>, DW_DATAMAP_SEARCH=<text>.
+// Test hooks: DW_DATAMAP_HOVER=<source id | tab/sub | tab>, DW_DATAMAP_SEARCH=<text>, DW_DATAMAP_DUMP=<file> (links as text).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../../../core/i18n'
 import { pal, isDark, useThemeRevision, FONT } from '../../../core/theme'
 import { hook, useEvent, useRpc } from '../../../core/page'
+import { call } from '../../../core/ipc'
 import { useCanvas } from '../../../core/canvas'
 import { TipBox } from '../../../kit'
 import { TABS } from '../../../shell/nav'
@@ -28,6 +29,11 @@ const LOCALS = [
 ]
 /** Feeds of one institution declared separately, shown as one node. */
 const NODE: Record<string, string> = { 'fed-press': 'federalreserve', 'fed-rss': 'federalreserve', 'ecb-press': 'ecb', 'ecb-rss': 'ecb', 'boe-news': 'boe', 'boe-rss': 'boe', 'boc-valet': 'boc', 'yahoo-rss': 'yahoo' }
+/** Sources declared under one id by two services: dw-core merges their pages in the crates' registration order (news
+ *  before economy and charts), where the Qt app merged them in its link order, which made the data feed's declaration
+ *  the first one. Its home page (the column of the node) is therefore that declaration's first page, as the Qt graph
+ *  shows it (checked with DW_DATAMAP_DUMP on both apps). */
+const HOME: Record<string, string> = { oecd: 'economy/macro', forexfactory: 'charts/charts', 'nasdaq-rss': 'charts/charts', yahoo: 'charts/charts' }
 const FR_FORMS: Record<string, string[]> = {
   banque: ['bank'], banques: ['bank'], centrale: ['central'], centrales: ['central'], federale: ['federal'], europeenne: ['european'], europe: ['europ'],
   japon: ['japan'], angleterre: ['england'], suisse: ['swiss'], canada: ['canada'], australie: ['australia'], 'etats-unis': ['u.s.', 'us ', 'united states'],
@@ -97,6 +103,8 @@ export default function DataMapPage() {
       // the institution's main declaration (its data feed) also gives the node its home page, whatever order the
       // feeds were registered in (the Qt app: Bank of Canada, BoE, ECB and the Fed under ECONOMY, not NEWS)
       x.pages = [...m.pages, ...x.pages.filter((p) => !m.pages.includes(p))]
+      const home = HOME[x.id]
+      if (home && x.pages.includes(home)) x.pages = [home, ...x.pages.filter((p) => p !== home)]
     }
     for (const l of LOCALS) src.push({ id: l.id, name: t('sources', l.name), publisher: t('sources', l.name), data: t('sources', l.data), terms: '', access: 'bundled', pages: l.pages, group: '', local: true, feeds: [], y: 0 })
     const unknown: string[] = []
@@ -120,6 +128,13 @@ export default function DataMapPage() {
     return { tabs, subs, subIndex, src, unknown, height, byId }
   }, [data])
   const { tabs, subs, subIndex, src, unknown, height, byId } = model
+  // DW_DATAMAP_DUMP=<file>: the links as text (group | node | pages), the Qt app's format, to compare both apps' graphs
+  useEffect(() => {
+    const file = hook('DW_DATAMAP_DUMP')
+    if (!file || !data) return
+    const text = src.map((s) => `${s.group} | ${s.id} | ${s.pages.join(', ')}\n`).join('') + `unknown: ${unknown.join(', ')}\n`
+    call('sources.graphDump', { file, text }).catch(() => {})
+  }, [model])
 
   const nodeStatus = (s: Src): St => {
     if (s.local) return 'local'
