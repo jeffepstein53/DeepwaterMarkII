@@ -26,3 +26,4 @@ tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 flate2 = "1"
 sha1 = "0.10"
+base64 = "0.22"

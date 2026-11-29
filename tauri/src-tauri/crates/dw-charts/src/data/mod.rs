@@ -3,6 +3,7 @@
 pub mod alerts;
 pub mod api;
 pub mod custom_files;
+pub mod depth;
 pub mod feeds;
 pub mod fetch;
 pub mod flow;
