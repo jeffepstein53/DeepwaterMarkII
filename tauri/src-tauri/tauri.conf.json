@@ -10,17 +10,7 @@
     "beforeBuildCommand": "npm run build"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "Deepwater",
-        "width": 1600,
-        "height": 1042,
-        "minWidth": 640,
-        "minHeight": 480,
-        "backgroundColor": "#060402"
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }
@@ -28,7 +18,13 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "category": "Finance",
     "shortDescription": "Deepwater market terminal",
     "copyright": "GPL-3.0-or-later"

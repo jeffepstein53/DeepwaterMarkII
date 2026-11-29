@@ -1,0 +1,22 @@
+/* Sources tab (the Qt app's SourcesPage / DataMapPage widgets), theme colours from the CSS variables of core/theme. */
+.src-page { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; }
+.src-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.src-card { border: 1px solid; border-radius: 3px; flex: none; display: flex; flex-direction: column; gap: 4px; }
+.src-meta { font: 10px var(--mono); color: var(--text); user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
+.src-page input.src-input { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; color: var(--text); font: 12px var(--mono); outline: none; }
+.src-page input.src-input:focus { border-color: var(--accent); }
+.src-page input.src-input:disabled { color: var(--text-dim); }
+.src-field { display: flex; gap: 8px; align-items: center; }
+.src-field > input { flex: 1; }
+.src-field.phone { flex-direction: column; align-items: stretch; }
+.src-field.phone > input { min-height: 36px; }
+.src-buttons { display: flex; gap: 8px; }
+.src-btn { font: 700 11px var(--mono); letter-spacing: 1.2px; border-radius: 3px; padding: 5px 12px; cursor: pointer; background: transparent; color: var(--text-dim); border: 1px solid var(--border); white-space: nowrap; }
+.src-btn:hover { color: var(--text); border-color: var(--border-hi); }
+.src-btn.primary { background: var(--accent); color: var(--on-accent); border: 0; padding: 6px 14px; }
+.src-btn.primary:hover { background: color-mix(in srgb, var(--accent) 80%, var(--text)); }
+.src-field.phone .src-btn { min-height: 36px; }
+.src-switch { position: relative; background: none; border: 0; padding: 0; cursor: pointer; flex: none; }
+.src-cell { height: 36px; border-radius: 2px; display: flex; align-items: center; gap: 6px; padding: 0 10px; font: 500 11px var(--mono); letter-spacing: 1px; cursor: pointer; overflow: hidden; white-space: nowrap; }
+.map-page { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 10px; }
+.map-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }

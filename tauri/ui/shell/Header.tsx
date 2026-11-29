@@ -1,13 +1,24 @@
-// App header (the Qt app's src/app/Header.cpp): logo + wordmark, main tabs, clock, update / help / options on the first
-// row (44 px); sub-tabs of the active tab and the page's description on the second (76 px in all). Narrow windows drop
-// UTC, the date, then the wordmark, and tighten the tabs; a phone gets one compact row (NavDrawer, app shell).
+// App header (the Qt app's src/app/Header.cpp): logo + wordmark, main tabs, clock, the data check ⚠ (while the data has an
+// issue: dw-app watchdog), update / help / options on the first row (44 px); sub-tabs of the active tab and the page's
+// description on the second (76 px in all). Narrow windows drop UTC, the date, then the wordmark, and tighten the tabs.
+// Compact (a phone: width < 760, tabs that do not fit even tightened, or a window under 500 px high): one 48 px row with
+// ☰ (the NavDrawer), the current TAB › SUB-TAB, the time, ⚠, update, ? and the gear.
+// It also hosts the shell's services (ShellLayer: documentation, updates, shortcuts, menu, notifications, preloads).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import logoSvg from '../../public/icon/deepwater.svg?raw'
 import { t, locale, lang } from '../core/i18n'
-import { FONT, map, isDefault, useThemeRevision } from '../core/theme'
+import { FONT, map, isDefault, useThemeRevision, pal, alpha } from '../core/theme'
+import { useEvent, useRpc } from '../core/page'
+import { TipBox } from '../kit'
+import { createPortal } from 'react-dom'
 import { TABS } from './nav'
+import { shellHooks } from './hooks'
+import { NavDrawer } from './NavDrawer'
+import { ShellLayer } from './ShellLayer'
+import type { Issue, UpdateStatus } from '../api/app'
 
 export const HEADER_HEIGHT = 76
+export const COMPACT_HEIGHT = 48
 const ROW1 = 44
 const GEAR_W = 34, HELP_W = 30, UPDATE_W = 30
 
@@ -34,9 +45,14 @@ const tabsStart = (word: boolean) => (word ? 54 + measure('DEEPWATER', wordFont,
 function tabsWidth(pad: number, sp: number) {
   return TABS.reduce((w, tb) => w + measure(t('nav', tb.label).toUpperCase(), mainFont, sp) + pad + 4, 0)
 }
-function fitFor(width: number): Fit {
-  for (const f of FITS) if (tabsStart(f.word) + tabsWidth(f.pad, f.sp) + 24 <= width - 16 - GEAR_W - HELP_W - UPDATE_W - clockWidth(f.clock)) return f
+const fits = (f: Fit, width: number, checkW: number) => tabsStart(f.word) + tabsWidth(f.pad, f.sp) + 24 <= width - 16 - GEAR_W - HELP_W - UPDATE_W - checkW - clockWidth(f.clock)
+function fitFor(width: number, checkW: number): Fit {
+  for (const f of FITS) if (fits(f, width, checkW)) return f
   return FITS[FITS.length - 1]
+}
+/** A phone upright (narrow), or turned (low), or tabs that do not fit even in the tightest fit (a narrow window in French). */
+export function isCompact(width: number, height: number, checkW = 0) {
+  return (width > 0 && width < 760) || !fits(FITS[FITS.length - 1], width, checkW) || height < 500
 }
 
 function Logo() {
@@ -59,30 +75,72 @@ function Gear() {
   )
 }
 
+/** The update button: an arrow into a tray; amber with a dot when a new version is available, a ring of progress while it downloads. */
+function UpdateIcon({ u }: { u?: UpdateStatus }) {
+  const c = pal()
+  const avail = !!u && (u.state === 'available' || u.state === 'downloading' || u.state === 'installing')
+  return (
+    <svg width="26" height="26" viewBox="-13 -13 26 26" fill="none" stroke={avail ? c.accent : 'currentColor'} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M0 -7V3M-4 -1L0 3L4 -1M-7 2V7H7V2" />
+      {u?.state === 'downloading' ? <>
+        <circle r="11" stroke={alpha(c.accent, 70)} strokeWidth="2" />
+        <circle r="11" stroke={c.accent} strokeWidth="2" strokeDasharray={`${2 * Math.PI * 11 * u.progress} 1000`} transform="rotate(-90)" />
+      </> : avail ? <circle cx="7.5" cy="-7" r="3.6" fill={c.accent} stroke={map('#050301')} strokeWidth="1.5" /> : null}
+    </svg>
+  )
+}
+
+/** The ⚠ and how many issues the data has now (red when a source, the connection or a result is concerned). */
+function CheckIcon({ issues }: { issues: Issue[] }) {
+  const c = pal()
+  const bad = issues.some((i) => i.kind === 'network' || i.kind === 'source' || i.kind === 'result')
+  const col = bad ? c.down : c.accent
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: col }}>
+      <svg width="20" height="18" viewBox="-10 -9 20 18" fill="none" stroke={col} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <polygon points="0,-7.5 8,6.5 -8,6.5" /><line x1="0" y1="-2.5" x2="0" y2="1.8" /><line x1="0" y1="4.2" x2="0" y2="4.2" />
+      </svg>
+      <span style={{ font: `700 11px ${FONT.mono}` }}>{issues.length}</span>
+    </span>
+  )
+}
+
 export interface HeaderProps {
   main: number; sub: number
   onNavigate: (main: number, sub: number) => void
   onOptions?: () => void; onHelp?: () => void; onUpdate?: () => void
-  /** Right of the clock, before the update icon (the app shell's ⚠ issues counter). */
+  /** Right of the clock, before the update icon (extra items). */
   extra?: React.ReactNode
 }
 
 export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, extra }: HeaderProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(1600)
+  const [winH, setWinH] = useState(window.innerHeight)
   const [now, setNow] = useState(() => new Date())
+  const [drawer, setDrawer] = useState(false)
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
   const lastSub = useRef<number[]>(TABS.map(() => 0))
   useThemeRevision()
+  const issuesR = useRpc<Issue[]>('checks.issues', null, [])
+  useEvent('checks', () => issuesR.reload())
+  const updR = useRpc<UpdateStatus>('update.status', null, [])
+  useEvent('update', () => updR.reload())
+  const issues = issuesR.data ?? []
+  const checkW = issues.length === 0 ? 0 : issues.length < 10 ? 38 : 46
   useLayoutEffect(() => {
     const el = ref.current!
     const ro = new ResizeObserver(() => setWidth(el.clientWidth))
     ro.observe(el)
     setWidth(el.clientWidth)
-    return () => ro.disconnect()
+    const r = () => setWinH(window.innerHeight)
+    window.addEventListener('resize', r)
+    return () => { ro.disconnect(); window.removeEventListener('resize', r) }
   }, [])
   useEffect(() => { const h = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(h) }, [])
   lastSub.current[main] = sub
-  const fit = useMemo(() => fitFor(width), [width, lang()])
+  const compact = isCompact(width, winH, checkW)
+  const fit = useMemo(() => fitFor(width, checkW), [width, lang(), checkW])
   const subs = TABS[main].subs
   const sfit = useMemo(() => {
     for (const f of SUBFITS) {
@@ -97,10 +155,47 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   const dayMon = () => {
     const wd = new Intl.DateTimeFormat(loc, { weekday: 'short' }).format(now).replace('.', '')
     const mo = new Intl.DateTimeFormat(loc, { month: 'short' }).format(now).replace('.', '')
-    return `${wd.charAt(0).toUpperCase() + wd.slice(1)} ${pad2(now.getDate())} ${mo.charAt(0).toUpperCase() + mo.slice(1)}  ${hms}`
+    return `${wd.charAt(0).toUpperCase() + wd.slice(1)} ${pad2(now.getDate())} ${mo.charAt(0).toUpperCase() + mo.slice(1)}  ${hms}`
   }
   const utc = `UTC ${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}`
   const tabX = tabsStart(fit.word)
+  const tipOn = (text: string) => ({
+    onMouseEnter: (e: React.MouseEvent) => setTip({ x: e.clientX, y: e.clientY, text }),
+    onMouseMove: (e: React.MouseEvent) => setTip({ x: e.clientX, y: e.clientY, text }),
+    onMouseLeave: () => setTip(null),
+  })
+  const issuesTip = [...issues.slice(0, 8).map((i) => `${i.title}: ${i.detail}`), ...(issues.length > 8 ? ['…'] : [])].join('\n')
+  const icons = (
+    <>
+      {issues.length ? <button className="icon" style={{ width: checkW - 4 }} onClick={() => shellHooks.navigate('sources/sources')} {...tipOn(issuesTip)}><CheckIcon issues={issues} /></button> : null}
+      <button className="icon" onClick={onUpdate} style={{ width: compact ? 36 : UPDATE_W - 4, height: compact ? 36 : 26 }} {...tipOn(t('update', 'Updates'))}><UpdateIcon u={updR.data} /></button>
+      <button className="icon help" onClick={onHelp} style={{ width: compact ? 18 : HELP_W - 12 }}>?</button>
+      <button className="icon" onClick={onOptions} style={{ width: compact ? 36 : 26, height: compact ? 36 : 26 }}><Gear /></button>
+    </>
+  )
+  const layer = <ShellLayer main={main} sub={sub} onNavigate={onNavigate} />
+  const tipEl = tip ? createPortal(<TipBox x={tip.x} y={tip.y}>{tip.text}</TipBox>, document.body) : null
+  if (compact) {
+    const mainLabel = t('nav', TABS[main].label).toUpperCase()
+    const subLabel = subs.length > 1 ? t('nav', subs[sub].label).toUpperCase() : ''
+    const c = pal()
+    return (
+      <div ref={ref} className="dw-header compact" style={{ height: COMPACT_HEIGHT }}>
+        <div className="crow">
+          <button className="menu" onClick={() => setDrawer(true)} aria-label="menu">
+            <svg width="22" height="16" viewBox="-11 -8 22 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round">{[-6, 0, 6].map((y) => <line key={y} x1={-9} y1={y} x2={9} y2={y} />)}</svg>
+          </button>
+          <span className="where" onClick={() => setDrawer(true)}>
+            {subLabel ? <><span style={{ color: c.textDim }}>{mainLabel} › </span><span style={{ color: c.accent }}>{subLabel}</span></> : <span style={{ color: c.accent }}>{mainLabel}</span>}
+          </span>
+          {width > 380 ? <span className="ctime">{`${pad2(now.getHours())}:${pad2(now.getMinutes())}`}</span> : null}
+          <div className="right">{extra}{icons}</div>
+        </div>
+        <NavDrawer open={drawer} main={main} sub={sub} onPick={onNavigate} onClose={() => setDrawer(false)} />
+        {layer}{tipEl}
+      </div>
+    )
+  }
   return (
     <div ref={ref} className="dw-header" style={{ height: HEADER_HEIGHT }}>
       <div className="row1">
@@ -118,13 +213,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
           {fit.clock === 2 ? <span className="utc">{utc}</span> : null}
           <span className="clock">{fit.clock === 0 ? hms : dayMon()}</span>
           {extra}
-          <button className="icon" title={t('update', 'Updates')} onClick={onUpdate} style={{ width: UPDATE_W - 4 }}>
-            <svg width="22" height="22" viewBox="-11 -11 22 22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M0 -7V3M-4 -1L0 3L4 -1M-7 2V7H7V2" />
-            </svg>
-          </button>
-          <button className="icon help" onClick={onHelp} style={{ width: HELP_W - 4 }}>?</button>
-          <button className="icon" onClick={onOptions} style={{ width: 26 }}><Gear /></button>
+          {icons}
         </div>
       </div>
       <div className="row2">
@@ -138,6 +227,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
         </nav>
         <span className="desc">{t('nav', subs[sub].description)}</span>
       </div>
+      {layer}{tipEl}
     </div>
   )
 }

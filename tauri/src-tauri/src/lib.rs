@@ -1,10 +1,103 @@
 //! The Tauri app: one command `rpc` reaching the registry (crates/dw-registry), events forwarded to the window as
 //! `dw-event`. Pages and services never add commands here: they register methods in their own crate.
-use tauri::Emitter;
+//!
+//! Besides, the window itself (the Qt app's main.cpp and MainWindow):
+//! - one Deepwater per data folder: a lock file `<data>/instance.lock` (the Qt app's app/SingleInstance); a second one
+//!   says so and ends. A test profile (DW_PROFILE) has its own folder.
+//! - the macOS menu bar: Deepwater › Settings… (Cmd+,), Edit (the text fields' shortcuts), View › Zoom in / Zoom out /
+//!   Actual size (Cmd+= / Cmd+- / Cmd+0), Help › Deepwater documentation (F1). Its items reach the interface as the
+//!   event `app.menu` {id}; elsewhere the interface's own keyboard shortcuts do the same (no menu bar in the window).
+//! - dev flags (unknown ones are ignored): --page tab/sub, --lang en|fr, --theme id (saved, like the Options dialog),
+//!   --size WxH (below 640x480 the minimum is lifted, to see the phone layout), --options, --updates,
+//!   --help-page chapter[#section], --help-search text. The interface opens the asked window from DW_SHELL_OPEN.
+use tauri::Manager;
 
 #[tauri::command]
 async fn rpc(method: String, args: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     dw_core::rpc::call(&method, args.unwrap_or(serde_json::Value::Null)).await
+}
+
+struct Flags {
+    size: Option<(f64, f64)>,
+}
+
+fn flag(args: &[String], name: &str) -> Option<String> {
+    let i = args.iter().position(|a| a == name)?;
+    args.get(i + 1).cloned()
+}
+
+/// The dev flags that act before the window shows (settings) or tell the interface what to open.
+fn read_flags() -> Flags {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(p) = flag(&args, "--page") {
+        dw_core::settings::set_value("ui.page", serde_json::json!(p));
+    }
+    if let Some(l) = flag(&args, "--lang") {
+        dw_core::settings::set_value("ui.language", serde_json::json!(if l == "fr" { "fr" } else { "en" }));
+    }
+    if let Some(t) = flag(&args, "--theme") {
+        dw_core::settings::set_value("ui.theme", serde_json::json!(t));
+    }
+    let open = if args.iter().any(|a| a == "--options") {
+        Some("options".to_string())
+    } else if args.iter().any(|a| a == "--updates") {
+        Some("updates".to_string())
+    } else {
+        flag(&args, "--help-page").map(|h| format!("help:{h}"))
+    };
+    if let Some(o) = open {
+        std::env::set_var("DW_SHELL_OPEN", o);
+    }
+    if let Some(q) = flag(&args, "--help-search") {
+        std::env::set_var("DW_HELP_SEARCH", q);
+    }
+    let size = flag(&args, "--size").and_then(|s| {
+        let (w, h) = s.split_once('x')?;
+        Some((w.parse().ok()?, h.parse().ok()?))
+    });
+    Flags { size }
+}
+
+/// The lock of this data folder, or None when another Deepwater holds it (kept until the process ends: however it ends,
+/// the next Deepwater finds it free).
+fn acquire_instance() -> Option<std::fs::File> {
+    let path = dw_core::paths::data("").join("instance.lock");
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).ok()?;
+    match f.try_lock() {
+        Ok(()) => Some(f),
+        Err(std::fs::TryLockError::WouldBlock) => None,
+        Err(_) => Some(f), // a file system without locks: open anyway (the Qt app's behaviour on a lock error)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn menu(app: &tauri::App) -> tauri::Result<()> {
+    use dw_core::i18n::tr;
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    let settings = MenuItem::with_id(app, "settings", tr("options", "Settings…"), true, Some("CmdOrCtrl+,"))?;
+    let sep = || PredefinedMenuItem::separator(app);
+    let app_menu = Submenu::with_items(app, "Deepwater", true, &[
+        &PredefinedMenuItem::about(app, None, None)?, &sep()?, &settings, &sep()?, &PredefinedMenuItem::services(app, None)?, &sep()?,
+        &PredefinedMenuItem::hide(app, None)?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
+        &PredefinedMenuItem::quit(app, None)?,
+    ])?;
+    let edit = Submenu::with_items(app, "Edit", true, &[
+        &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?, &PredefinedMenuItem::cut(app, None)?,
+        &PredefinedMenuItem::copy(app, None)?, &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,
+    ])?;
+    let view = Submenu::with_items(app, tr("options", "View"), true, &[
+        &MenuItem::with_id(app, "zoom-in", tr("options", "Zoom in"), true, Some("CmdOrCtrl+="))?,
+        &MenuItem::with_id(app, "zoom-out", tr("options", "Zoom out"), true, Some("CmdOrCtrl+-"))?,
+        &MenuItem::with_id(app, "zoom-reset", tr("options", "Actual size"), true, Some("CmdOrCtrl+0"))?,
+        &sep()?, &PredefinedMenuItem::fullscreen(app, None)?,
+    ])?;
+    let window = Submenu::with_items(app, "Window", true, &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?])?;
+    let help = Submenu::with_items(app, tr("help", "Help"), true, &[
+        &MenuItem::with_id(app, "help", tr("help", "Deepwater documentation"), true, Some("F1"))?,
+    ])?;
+    app.set_menu(Menu::with_items(app, &[&app_menu, &edit, &view, &window, &help])?)?;
+    app.on_menu_event(|_, e| dw_core::events::emit("app.menu", serde_json::json!({ "id": e.id().0 })));
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -15,9 +108,46 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_fs::init())
         .setup(|app| {
-            let handle = app.handle().clone();
-            // installed before the window's first call (start hooks spawn on the runtime)
+            use tauri::Emitter;
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            {
+                match acquire_instance() {
+                    Some(lock) => {
+                        app.manage(std::sync::Mutex::new(lock));
+                    }
+                    None => {
+                        use tauri_plugin_dialog::DialogExt;
+                        log::info!("[app] another Deepwater holds this profile: not opening a second one");
+                        app.dialog()
+                            .message(dw_core::i18n::tr("app", "Deepwater is already open on this computer. Look for its window in the taskbar."))
+                            .title("Deepwater")
+                            .blocking_show();
+                        std::process::exit(0);
+                    }
+                }
+            }
+            let flags = read_flags();
+            // installed before the window exists: its first calls (settings, page hooks) find the registry, and the
+            // dev flags' settings are in the snapshot it loads
             tauri::async_runtime::block_on(async { dw_registry::install() });
+            // the window, 1600x1042 (a 1600x966 page, the reference size) within the screen, or --size
+            let (wd, ht, min) = match flags.size {
+                Some((w, h)) => (w, h, if w < 640.0 || h < 480.0 { (1.0, 1.0) } else { (640.0, 480.0) }),
+                None => {
+                    let s = app.primary_monitor().ok().flatten().map(|m| m.size().to_logical::<f64>(m.scale_factor()));
+                    let (sw, sh) = s.map(|s| (s.width, s.height)).unwrap_or((1600.0, 1042.0));
+                    (sw.min(1600.0), sh.min(1042.0), (640.0, 480.0))
+                }
+            };
+            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+                .title("Deepwater")
+                .inner_size(wd, ht)
+                .min_inner_size(min.0, min.1)
+                .background_color(tauri::window::Color(6, 4, 2, 255))
+                .build()?;
+            #[cfg(target_os = "macos")]
+            menu(app)?;
+            let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut rx = dw_core::events::subscribe();
                 loop {

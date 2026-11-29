@@ -187,16 +187,94 @@ pub mod secret {
     pub fn open(stored: &str) -> String {
         stored.to_string()
     }
-    // TODO(windows): DPAPI CryptProtectData / CryptUnprotectData with the entropy "Deepwater Mark 4" (the Qt app's
-    // src/core/Secret.cpp). Until then Windows keeps the Qt behaviour of other platforms: plain storage; a sealed value
-    // carried over from the Qt app cannot be opened and reads as empty.
+    // Windows: DPAPI CryptProtectData / CryptUnprotectData for the current user, with the entropy "Deepwater Mark 4" and
+    // CRYPTPROTECT_UI_FORBIDDEN, stored as "dpapi:" + standard base64 (the Qt app's src/core/Secret.cpp), so a value the
+    // Qt app sealed opens here and the other way round. Plain on failure to open (empty), nothing written on failure
+    // to seal (empty: set_secret_value refuses).
+    #[cfg(windows)]
+    mod dpapi {
+        use std::ffi::c_void;
+        #[repr(C)]
+        struct DataBlob {
+            cb_data: u32,
+            pb_data: *mut u8,
+        }
+        const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
+        #[link(name = "crypt32")]
+        extern "system" {
+            fn CryptProtectData(input: *const DataBlob, descr: *const u16, entropy: *const DataBlob, reserved: *mut c_void,
+                prompt: *mut c_void, flags: u32, out: *mut DataBlob) -> i32;
+            fn CryptUnprotectData(input: *const DataBlob, descr: *mut *mut u16, entropy: *const DataBlob, reserved: *mut c_void,
+                prompt: *mut c_void, flags: u32, out: *mut DataBlob) -> i32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn LocalFree(mem: *mut c_void) -> *mut c_void;
+        }
+        pub fn crypt(input: &[u8], seal: bool) -> Option<Vec<u8>> {
+            let mut salt = b"Deepwater Mark 4".to_vec();
+            let src = DataBlob { cb_data: input.len() as u32, pb_data: input.as_ptr() as *mut u8 };
+            let key = DataBlob { cb_data: salt.len() as u32, pb_data: salt.as_mut_ptr() };
+            let mut out = DataBlob { cb_data: 0, pb_data: std::ptr::null_mut() };
+            // SAFETY: the blobs point at live buffers for the call; the output is copied then freed with LocalFree.
+            let ok = unsafe {
+                if seal {
+                    CryptProtectData(&src, std::ptr::null(), &key, std::ptr::null_mut(), std::ptr::null_mut(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+                } else {
+                    CryptUnprotectData(&src, std::ptr::null_mut(), &key, std::ptr::null_mut(), std::ptr::null_mut(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+                }
+            };
+            if ok == 0 || out.pb_data.is_null() {
+                return None;
+            }
+            // SAFETY: out.pb_data holds out.cb_data bytes allocated by DPAPI.
+            let r = unsafe {
+                let s = std::slice::from_raw_parts_mut(out.pb_data, out.cb_data as usize);
+                let v = s.to_vec();
+                s.fill(0);
+                LocalFree(out.pb_data as *mut c_void);
+                v
+            };
+            Some(r)
+        }
+        const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        pub fn b64(b: &[u8]) -> String {
+            let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
+            for c in b.chunks(3) {
+                let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+                for i in 0..4 {
+                    s.push(if i <= c.len() { T[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+                }
+            }
+            s
+        }
+        /// QByteArray::fromBase64: unknown characters skipped, padding optional.
+        pub fn unb64(s: &str) -> Vec<u8> {
+            let mut out = vec![];
+            let (mut acc, mut bits) = (0u32, 0u32);
+            for ch in s.bytes() {
+                let Some(v) = T.iter().position(|&x| x == ch) else { continue };
+                acc = acc << 6 | v as u32;
+                bits += 6;
+                if bits >= 8 {
+                    bits -= 8;
+                    out.push((acc >> bits & 0xff) as u8);
+                }
+            }
+            out
+        }
+    }
     #[cfg(windows)]
     pub fn seal(plain: &str) -> String {
-        plain.to_string()
+        if plain.is_empty() {
+            return String::new();
+        }
+        dpapi::crypt(plain.as_bytes(), true).map(|c| format!("{MARK}{}", dpapi::b64(&c))).unwrap_or_default()
     }
     #[cfg(windows)]
     pub fn open(stored: &str) -> String {
-        if is_sealed(stored) { String::new() } else { stored.to_string() }
+        let Some(b) = stored.strip_prefix(MARK) else { return stored.to_string() };
+        dpapi::crypt(&dpapi::unb64(b), false).map(|v| String::from_utf8_lossy(&v).into_owned()).unwrap_or_default()
     }
 }
 

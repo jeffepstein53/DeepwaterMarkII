@@ -1,30 +1,132 @@
-// Options (gear): theme and language. The app shell's full dialog (zoom, updates, backups…) grows from here.
+// Options (gear, Cmd+, and macOS's Deepwater › Settings…): the Qt app's OptionsDialog. Language, zoom, theme (each card
+// drawn in its own theme's colours), data kept fresh in the background, alerts (system notifications), the daily backup.
+// Changes apply immediately and are saved. Esc closes. Its width follows the window (640 at most; a phone: the window's
+// width less a margin) and its content scrolls when the window is shorter than it.
+import { useEffect, useState } from 'react'
 import { t, lang, setLang } from '../core/i18n'
-import { THEMES, current, setTheme, useThemeRevision } from '../core/theme'
+import { THEMES, current, setTheme, useThemeRevision, pal, map, alpha } from '../core/theme'
+import { useEvent, useRpc } from '../core/page'
+import { openPath, inTauri } from '../core/ipc'
+import * as app from '../api/app'
+import { LEVELS, saved as savedZoom, choose as chooseZoom } from './zoom'
+import './help.css'
+
+const otr = (s: string, ...a: unknown[]) => t('options', s, ...a)
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
+const isWin = /Win/.test(navigator.platform)
 
 export function OptionsDialog({ onClose }: { onClose: () => void }) {
   useThemeRevision()
+  const c = pal()
+  const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight })
+  useEffect(() => { const f = () => setSize({ w: window.innerWidth, h: window.innerHeight }); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [onClose])
+  const bg = useRpc<boolean>('background.get', null, [])
+  const alerts = useRpc<app.AlertSettings>('alerts.get', null, [])
+  const backup = useRpc<app.BackupStatus>('backup.status', null, [])
+  useEvent('backup', () => backup.reload())
+  const [zoom, setZoom] = useState(savedZoom())
+  const w = Math.min(640, size.w - (size.w < 760 ? 16 : 48))
+  const narrow = w < 560
+  const pad = narrow ? 16 : 26
+  const half = (w - 2 * pad - 10) / 2
+  const fr = lang() === 'fr'
+  const card = (on: boolean): React.CSSProperties => ({ borderColor: on ? c.accent : undefined, background: on ? c.accentDim : undefined, color: on ? c.accent : undefined })
+  const zoomHint = otr('Size of the whole interface (Cmd+= / Cmd+- / Cmd+0).').replace(/Cmd\+/g, isMac ? 'Cmd+' : 'Ctrl+')
+  const b = backup.data
+  const lastCopy = b?.last ? new Date(b.last) : null
+  const backupHint = b?.running ? otr('Copying…') : b?.error ? b.error
+    : otr('Settings, journal and records, copied once a day on this computer; the last 14 days are kept.') + ' ' +
+      (lastCopy ? otr('Last copy: %1.', `${lastCopy.getDate()} ${new Intl.DateTimeFormat(fr ? 'fr-FR' : 'en-US', { month: 'short' }).format(lastCopy)} ${String(lastCopy.getHours()).padStart(2, '0')}:${String(lastCopy.getMinutes()).padStart(2, '0')}`) : otr('No copy yet.'))
+  const alertHint = isWin ? otr('A Windows notification when a figure is published or when something is wrong with the data. Never on prices.')
+    : otr('A system notification when a figure is published or when something is wrong with the data. Never on prices.')
+  const toggle = (text: string, on: boolean, click: () => void) => (
+    <button className={`opt-btn${on ? ' on' : ''}`} onClick={click} style={{ height: 46, width: '100%', padding: `0 ${narrow ? 12 : 16}px`, font: `700 ${narrow ? 11 : 12}px var(--mono)`, letterSpacing: 1 }}>
+      <span style={{ flex: 1, minWidth: 0, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span>
+      <span style={{ font: '500 10px var(--mono)', letterSpacing: 1.5, color: on ? alpha(c.accent, 200) : c.textMute }}>{on ? otr('ON') : otr('OFF')}</span>
+    </button>
+  )
+  const button = (text: string, click: () => void) => (
+    <button className="opt-btn" onClick={click} style={{ height: 46, flex: 1, justifyContent: 'center', font: `700 ${narrow ? 10 : 11}px var(--mono)`, letterSpacing: 1 }}>{text}</button>
+  )
+  const section = (label: string, hint: string) => <><div className="opt-label">{label}</div><div className="opt-hint">{hint}</div></>
   return (
-    <div className="dw-modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dw-modal">
-        <h2>{t('app', 'Options')}</h2>
-        <div className="dw-micro" style={{ marginBottom: 6 }}>{t('app', 'Language')}</div>
-        <div style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
-          {(['en', 'fr'] as const).map((l) => (
-            <button key={l} className={`dw-btn${lang() === l ? ' primary' : ''}`} onClick={() => setLang(l)}>{l === 'en' ? 'English' : 'Français'}</button>
-          ))}
+    <div className="dw-dlg-back" style={{ background: 'transparent', ['--opt-bg' as string]: map('#0e0a05') } as React.CSSProperties} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="dw-dlg" style={{ width: w, maxHeight: size.h - 16, background: map('#0b0804') }}>
+        <i className="br tl" /><i className="br tr" /><i className="br bl" /><i className="br br2" />
+        <div className="dw-dlg-body">
+          <div className="dw-dlg-title" style={{ margin: `0 ${pad}px` }}>
+            <i className="dot" /><span className="t" style={{ marginLeft: 5 }}>{otr('OPTIONS')}</span><span style={{ flex: 1 }} />
+            <button className="help-x" onClick={onClose}><svg width="14" height="14" viewBox="-7 -7 14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><line x1={-6} y1={-6} x2={6} y2={6} /><line x1={6} y1={-6} x2={-6} y2={6} /></svg></button>
+          </div>
+          <div style={{ padding: `30px ${pad}px 14px` }}>
+            {section(otr('LANGUAGE'), otr('Interface language. Numbers keep the 1,234.56 format.'))}
+            <div style={{ display: 'flex', gap: 10 }}>
+              {(['en', 'fr'] as const).map((l) => {
+                const on = (l === 'fr') === fr
+                return (
+                  <button key={l} className={`opt-btn${on ? ' on' : ''}`} onClick={() => setLang(l)} style={{ width: half, height: 46, padding: `0 ${narrow ? 12 : 16}px`, font: `700 13px var(--mono)`, letterSpacing: narrow ? 1 : 1.5 }}>
+                    <span style={{ flex: 1, textAlign: 'left' }}>{l === 'en' ? 'ENGLISH' : 'FRANÇAIS'}</span>
+                    <span style={{ font: '500 10px var(--mono)', letterSpacing: 1.5, color: on ? alpha(c.accent, 170) : c.textMute }}>{l.toUpperCase()}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <div className="opt-section">{section(otr('ZOOM'), zoomHint)}</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {LEVELS.map((z) => (
+                <button key={z} className={`opt-btn${z === zoom ? ' on' : ''}`} onClick={() => { chooseZoom(z); setZoom(z) }}
+                  style={{ flex: 1, height: 40, justifyContent: 'center', font: '700 12px var(--mono)', letterSpacing: 1 }}>{z} %</button>
+              ))}
+            </div>
+            <div className="opt-section">{section(otr('THEME'), otr('Colours of the whole application. Hover a theme for its description.'))}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 10px' }}>
+              {THEMES.map((th) => {
+                const r = th.roles, on = th.id === current().id
+                const kind = th.id === 'deepwater' ? otr('DEFAULT') : th.dark ? otr('DARK') : otr('LIGHT')
+                const sw = [r.panel, r.accent, r.up, r.down, r.text]
+                return (
+                  <button key={th.id} title={t('theme', th.description)} onClick={() => setTheme(th.id)}
+                    style={{ position: 'relative', height: narrow ? 58 : 54, background: r.background, border: `${on ? 2 : 1}px solid ${on ? c.accent : c.border}`, borderRadius: 3, cursor: 'pointer', padding: 0, textAlign: 'left' }}>
+                    {narrow ? <>
+                      <span style={{ position: 'absolute', left: 10, top: 8, right: 24, font: '700 12px var(--mono)', letterSpacing: 1, color: r.accent, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('theme', th.name).toUpperCase()}</span>
+                      <span style={{ position: 'absolute', left: 10, top: 34, display: 'flex', gap: 3 }}>{sw.map((x, i) => <i key={i} style={{ width: 10, height: 10, borderRadius: 2, background: x, border: `1px solid ${r.panelLine}` }} />)}</span>
+                      <span style={{ position: 'absolute', right: 8, top: 33, font: '500 9px var(--mono)', letterSpacing: 1, color: r.textDim }}>{kind}</span>
+                    </> : <>
+                      <span style={{ position: 'absolute', left: 12, top: 12, display: 'flex', gap: 3 }}>{sw.map((x, i) => <i key={i} style={{ width: 12, height: 12, borderRadius: 2, background: x, border: `1px solid ${r.panelLine}` }} />)}</span>
+                      <span style={{ position: 'absolute', left: 12 + 5 * 15 + 8, top: 10, font: '700 12px var(--mono)', letterSpacing: 1.5, color: r.accent }}>{t('theme', th.name).toUpperCase()}</span>
+                      <span style={{ position: 'absolute', left: 12, top: 32, font: '500 9px var(--mono)', letterSpacing: 1.2, color: r.textDim }}>{kind}</span>
+                    </>}
+                    {on ? <svg style={{ position: 'absolute', right: narrow ? 6 : 12, top: narrow ? 12 : 20 }} width="16" height="14" viewBox="-8 -7 16 14" fill="none" stroke={r.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="-6,0 -2,4 6,-5" /></svg> : null}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="opt-section">{section(otr('DATA'), otr('Quotes every minute, news and calendar at each source\'s own pace, even when their page is not shown. A little more battery and network.'))}</div>
+            {toggle(otr('Keep data fresh when its page is not shown'), bg.data !== false, async () => { await app.backgroundSet(bg.data === false); bg.reload() })}
+            <div className="opt-section">{section(otr('ALERTS'), alertHint)}</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {toggle(otr('Results of high-impact releases'), !!alerts.data?.results, async () => { await app.alertsSet('results', !alerts.data?.results); alerts.reload() })}
+              {toggle(otr('Problems found by the data check'), !!alerts.data?.problems, async () => { await app.alertsSet('problems', !alerts.data?.problems); alerts.reload() })}
+              <div style={{ display: 'flex', gap: 10 }}>
+                <div style={{ flex: 1 }}>{toggle(otr('Sound'), !!alerts.data?.sound, async () => { await app.alertsSet('sound', !alerts.data?.sound); alerts.reload() })}</div>
+                {button(otr('TRY ONE'), () => app.alertsTry())}
+              </div>
+            </div>
+            <div className="opt-section">{section(otr('BACKUP'), backupHint)}</div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              {button(otr('COPY NOW'), () => { app.backupRun().then(() => backup.reload()) })}
+              {button(otr('OPEN THE FOLDER'), async () => { const f = await app.backupFolder(); if (inTauri) openPath(f); else console.info('[backup] folder', f) })}
+            </div>
+            <div style={{ marginTop: 14, minHeight: 32, display: 'flex', alignItems: 'center', font: '10px var(--mono)', letterSpacing: 1, color: c.textFaint }}>
+              {otr('Changes apply immediately and are saved.  Esc closes.')}
+            </div>
+          </div>
         </div>
-        <div className="dw-micro" style={{ marginBottom: 6 }}>{t('app', 'Theme')}</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, marginBottom: 16 }}>
-          {THEMES.map((th) => (
-            <button key={th.id} className={`dw-btn${current().id === th.id ? ' primary' : ''}`} style={{ textAlign: 'left' }} onClick={() => setTheme(th.id)}
-              title={t('theme', th.description)}>
-              <span style={{ display: 'inline-block', width: 10, height: 10, background: th.roles.accent, marginRight: 8, verticalAlign: -1 }} />
-              {t('theme', th.name)}
-            </button>
-          ))}
-        </div>
-        <div style={{ textAlign: 'right' }}><button className="dw-btn" onClick={onClose}>{t('app', 'Close')}</button></div>
       </div>
     </div>
   )
