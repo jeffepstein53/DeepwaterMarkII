@@ -3,6 +3,8 @@
 // episode, the k scan, importance bars. `compact` = AI › Agents' activity panel: no captions, the chart takes the height.
 // MlMiniChart({ run, compact }) is the small chart of a finished run, exported for AI › Agents (AgentActivity).
 import { useEffect, useRef, useState } from 'react'
+// the classes of the small chart (ml-mini, ml-micro): AI › Agents shows it without the ML page having been opened
+import './ml.css'
 import { useCanvas } from '../../../core/canvas'
 import { alpha, font, mix, pal } from '../../../core/theme'
 import { useThemeRevision } from '../../../core/theme'

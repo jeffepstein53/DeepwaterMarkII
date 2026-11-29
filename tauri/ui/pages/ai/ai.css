@@ -147,7 +147,6 @@
 /* activity panel */
 .act { position: relative; flex: none; min-width: 240px; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
 .act:focus { border-color: var(--border-hi); outline: none; }
-.act canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .act .stop { position: absolute; }
 
 /* constellation */
@@ -155,7 +154,6 @@
 .cn > canvas.bg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cn-node { position: absolute; background: var(--panel); border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
 .cn-node.lit { border-color: color-mix(in srgb, var(--accent) 78%, transparent); }
-.cn-node canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cn-chat { position: absolute; display: flex; flex-direction: column; gap: 10px; }
 
 /* evaluation dialog */
