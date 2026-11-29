@@ -141,8 +141,12 @@ fn watch(rt: &tokio::runtime::Handle, dir: &str, gen: u64) -> Option<::notify::R
     use ::notify::Watcher;
     let rt = rt.clone();
     let mut w = ::notify::recommended_watcher(move |res: ::notify::Result<::notify::Event>| {
-        if res.is_ok() {
-            kick(&rt, gen);
+        // a change only (created, written, renamed, removed), as QFileSystemWatcher::directoryChanged: reading the
+        // folder (our own scan lists it) is an access event on some systems and must not start another scan
+        if let Ok(e) = res {
+            if !matches!(e.kind, ::notify::EventKind::Access(_)) {
+                kick(&rt, gen);
+            }
         }
     })
     .map_err(|e| log::warn!("[account] bridge folder not watched ({e}): listed every 2 s"))
