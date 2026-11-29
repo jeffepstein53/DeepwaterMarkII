@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { t, locale } from '../../../core/i18n'
 import { hook, useInterval, usePageActive, useRpc } from '../../../core/page'
 import { useCanvas } from '../../../core/canvas'
-import { isDefault, onAccent } from '../../../core/theme'
+import { onAccent } from '../../../core/theme'
 import { TipBox } from '../../../kit'
 import { measureCtx } from '../../global/look'
 import { macroSeries, type Curve, type Economy, type EconomySheet, type Freq, type Ind, type IndicatorSheet, type MacroPoint, type MacroSeries } from '../../../api/macro'
@@ -906,4 +906,3 @@ export function AssetFile({ iso, onClose, rev, top = 36 }: { iso: string; onClos
     </div>
   )
 }
-void isDefault

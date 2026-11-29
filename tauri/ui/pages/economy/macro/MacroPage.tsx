@@ -14,8 +14,7 @@ import { economies, groups, macroSnapshot, macroStatus, toggleWatch, watchlist, 
 import { Painted, useSize } from '../../global/Painted'
 import { Globe, type GlobeHandle } from './Globe'
 import { AssetFile } from './AssetFile'
-import { eco } from '../eco'
-import { C, display, drawImage, drawIn, drawWrapped, elide, inside, micro, mono, R, rgba, roundRect, text, width, type Rect } from '../paint'
+import { C, display, drawImage, drawIn, drawWrapped, elide, inside, micro, mono, R, rgba, roundRect, width, type Rect } from '../paint'
 
 const GROUPS: Group[] = ['G20', 'America', 'Europe', 'Africa', 'Asia', 'Oceania', 'Watch']
 
@@ -309,4 +308,3 @@ export default function MacroPage() {
     </div>
   )
 }
-void text

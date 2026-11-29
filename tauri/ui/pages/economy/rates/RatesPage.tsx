@@ -14,7 +14,6 @@ import { TipBox } from '../../../kit'
 import { banksSetActive, type Bank, type Odds } from '../../../api/centralbanks'
 import type { Checks, CheckItem } from '../../../api/rates'
 import { eco } from '../eco'
-import { measureCtx } from '../../global/look'
 import {
   bottom, C, drawImage, drawIn, drawWrapped, elide, inside, micro, mono, pill, qtDate, R, rgba, right, sans, sectionHeading, strokeRect, text,
   tooltip, width, type Rect, type TipRow,
@@ -35,7 +34,6 @@ const signedBp = (bp: number | null | undefined) => {
   return (v >= 0 ? '+' : '') + v.toFixed(1)
 }
 const flagUrl = (iso2: string) => `/flags/${iso2 === 'ez' ? 'eu' : iso2}.svg`
-const daysBetween = (a: string, b: string) => Math.round((Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86400e3)
 
 // ------------------------------------------------------------------------------------------------ geometry (RatesBody)
 class Geo {
@@ -801,4 +799,3 @@ export default function RatesPage() {
     </div>
   )
 }
-void measureCtx; void daysBetween
