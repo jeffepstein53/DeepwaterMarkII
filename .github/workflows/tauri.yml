@@ -3,8 +3,9 @@
 #
 # Bundles are renamed to the names the updater looks for (crates/dw-app/src/updater.rs):
 #   Deepwater-<version>-macos.dmg, Deepwater-<version>-win64-setup.exe (NSIS), Deepwater-<version>-linux.AppImage
-# (plus the .deb, .msi and .app.tar.gz Tauri also makes). Nothing is published: a release is made by hand from the
-# artifacts (updates are switched off in 2.5.0: no repository is set).
+# (plus the .deb and .app.tar.gz Tauri also makes, and the portable Deepwater-<version>-win64.zip; Windows makes no .msi:
+# tauri.windows.conf.json). Nothing is published: a release is made by hand from the artifacts (updates are switched off
+# in 2.5.0: no repository is set).
 #
 # Each system builds for its own processor (macOS: Apple silicon, as the Qt app's release; Windows and Linux: x86-64).
 # The deepwater-llm sidecar (bundle.externalBin "binaries/deepwater-llm") is built by crates/dw-llm-helper's build
@@ -95,6 +96,13 @@ jobs:
           DW_PROFILE: ${{ runner.temp }}/dw-test-profile
         run: cargo test -p dw-core -p dw-app -p dw-account -p dw-sources
 
+      - name: Windows OCR (RBA / RBNZ pictures; the Qt app's --selftest "ocr" check)
+        if: matrix.name == 'windows'
+        working-directory: tauri/src-tauri
+        env:
+          DW_PROFILE: ${{ runner.temp }}/dw-test-profile
+        run: cargo test -p dw-economy --test ocr -- --nocapture
+
       - name: Build the app
         working-directory: tauri
         run: npx tauri build ${{ matrix.args }}
@@ -111,7 +119,18 @@ jobs:
               for f in $b/macos/*.app.tar.gz; do [ -f "$f" ] && cp "$f" dist/; done ;;
             windows)
               cp "$(ls $b/nsis/*.exe | head -1)" "dist/Deepwater-$version-win64-setup.exe"
-              for f in $b/msi/*.msi; do [ -f "$f" ] && cp "$f" dist/; done ;;
+              # the portable copy (the Qt app's -win64.zip): the app and its model runner in one folder, run from anywhere;
+              # it does not install updates itself (only the Program Files copy does: the update window gives the page)
+              r=tauri/src-tauri/target/release
+              z="Deepwater-$version-win64"
+              mkdir -p "zip/$z"
+              cp "$r/Deepwater.exe" "zip/$z/Deepwater.exe"
+              cp "$r/deepwater-llm.exe" "zip/$z/deepwater-llm.exe"
+              # the model runner must not need the VC++ redistributable (static runtime, no OpenMP: dw-llm-helper)
+              need=$(grep -a -i -o -E '(msvcp140|vcruntime140|vcomp140)[_0-9a-z]*\.dll' "$r/deepwater-llm.exe" | sort -u | tr '\n' ' ' || true)
+              if [ -n "$need" ]; then echo "::warning::deepwater-llm.exe imports $need"; else echo "deepwater-llm.exe imports no VC++ runtime DLL"; fi
+              cp LICENSE "zip/$z/LICENSE.txt"
+              (cd zip && 7z a -tzip "../dist/$z.zip" "$z" > /dev/null) ;;
             linux)
               cp "$(ls $b/appimage/*.AppImage | head -1)" "dist/Deepwater-$version-linux.AppImage"
               for f in $b/deb/*.deb; do [ -f "$f" ] && cp "$f" dist/; done ;;

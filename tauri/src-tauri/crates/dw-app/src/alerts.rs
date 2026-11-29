@@ -176,6 +176,23 @@ pub fn send(title: &str, text: &str, page: &str, warning: bool) {
         log::info!("[alert] {} | {} | {}", title, text.replace('\n', " / "), page);
         return;
     }
+    // Windows: Deepwater's icon in the notification area shows it and its own two notes sound (the Qt app's WinNotify);
+    // the toast below only when the icon could not be made
+    #[cfg(windows)]
+    {
+        let shown = crate::winnotify::show(title, text, page);
+        if on(Kind::Sound) {
+            crate::winnotify::chime(warning);
+        }
+        if shown {
+            return;
+        }
+        dw_core::events::emit("app.notify", json!({
+            "title": title, "body": if text.is_empty() { " " } else { text }, "page": page, "warning": warning, "sound": false,
+        }));
+        return;
+    }
+    #[cfg(not(windows))]
     dw_core::events::emit("app.notify", json!({
         "title": title, "body": if text.is_empty() { " " } else { text }, "page": page, "warning": warning, "sound": on(Kind::Sound),
     }));

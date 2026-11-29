@@ -262,6 +262,34 @@ pub fn memory_total() -> u64 {
             return pages as u64 * size as u64;
         }
     }
+    // Windows: GlobalMemoryStatusEx (the Qt app's Slots.cpp, its 2.5.0 fix for the Agents page's RAM gauge)
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct MemoryStatusEx {
+            length: u32,
+            memory_load: u32,
+            total_phys: u64,
+            avail_phys: u64,
+            total_page_file: u64,
+            avail_page_file: u64,
+            total_virtual: u64,
+            avail_virtual: u64,
+            avail_extended_virtual: u64,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+        }
+        // SAFETY: a zeroed MEMORYSTATUSEX with its dwLength set, as the call requires.
+        unsafe {
+            let mut m: MemoryStatusEx = std::mem::zeroed();
+            m.length = std::mem::size_of::<MemoryStatusEx>() as u32;
+            if GlobalMemoryStatusEx(&mut m) != 0 {
+                return m.total_phys;
+            }
+        }
+    }
     0
 }
 

@@ -25,6 +25,10 @@ fn main() {
     if target.contains("apple-darwin") {
         cfg.define("CMAKE_OSX_DEPLOYMENT_TARGET", "11.0");
     }
+    if target.contains("msvc") {
+        // the C/C++ runtime linked in (/MT): no msvcp140.dll / vcruntime140.dll needed beside it (cpp/CMakeLists.txt)
+        cfg.static_crt(true);
+    }
     let out = cfg.build();
     // build_target skips the install step: the binary is in the build folder
     let built = [out.join("build").join(exe), out.join("build/Release").join(exe), out.join("bin").join(exe)]

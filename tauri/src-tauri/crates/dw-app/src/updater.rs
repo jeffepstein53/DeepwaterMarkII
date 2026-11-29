@@ -15,11 +15,17 @@
 //!                      this one and swapped in (a copy outside an .app, e.g. `cargo run`, installs to /Applications), then
 //!                      a shell waits for this process to end, removes the old app and opens the new one.
 //!              Windows the NSIS installer run silently (/S) once Deepwater has quit, with the administrator's consent,
-//!                      its fingerprint compared again just before; then Deepwater starts again.
+//!                      its fingerprint compared again just before, every process running the installed Deepwater.exe
+//!                      stopped first (Claude Desktop's --mcp-stdio link held it), the installed version checked after;
+//!                      then Deepwater starts again, or with `--update-failed <why>` when it was not installed. Only the
+//!                      copy installed in Program Files\Deepwater installs itself (a .zip copy gets the release page).
 //!              Linux   an AppImage ($APPIMAGE) is replaced by the new one (written beside it, then renamed) and started;
 //!                      other installs (.deb) get the release page.
 //!   Sources    "github-releases" and "ntfy" in the Sources tab; switched off there, nothing is asked.
+//!   Download   streamed to <file>.part in the cache, its progress every 1 % (the header's ring, the update window).
 //!   Test hooks DW_UPDATE_API=<base url> (a fake GitHub), DW_UPDATE_NTFY=<url>|off, DW_UPDATE_AUTO=1.
+//!   Flag       --update-failed fingerprint|refused|incomplete|failed:<code> (Windows): started again by an update that
+//!              was not installed; the update window opens and says why.
 use chrono::{DateTime, Utc};
 use dw_core::i18n::{tr, trf};
 use dw_core::net;
@@ -69,12 +75,14 @@ struct U {
     last_check: Option<DateTime<Utc>>,
     started: bool,
     auto_install: bool,
+    /// why the previous update was not installed (--update-failed), said with the next check's answer
+    install_failed: String,
 }
 fn u() -> &'static Mutex<U> {
     static S: OnceLock<Mutex<U>> = OnceLock::new();
     S.get_or_init(|| {
         Mutex::new(U { state: if switched_off() { State::Off } else { State::Idle }, latest: Release::default(), error: String::new(), progress: 0.0,
-            last_check: None, started: false, auto_install: false })
+            last_check: None, started: false, auto_install: false, install_failed: String::new() })
     })
 }
 
@@ -97,12 +105,67 @@ pub fn platform_suffix() -> &'static str {
     }
 }
 
-/// macOS, Windows, and Linux when running from an AppImage.
+/// macOS, Windows when running from its installed folder, and Linux when running from an AppImage.
 pub fn can_install_itself() -> bool {
     if cfg!(target_os = "linux") {
         return std::env::var_os("APPIMAGE").is_some();
     }
-    cfg!(target_os = "macos") || cfg!(windows)
+    if cfg!(windows) {
+        return runs_from_install();
+    }
+    cfg!(target_os = "macos")
+}
+
+/// Windows: the installer always installs to Program Files\Deepwater; a copy run from the .zip (anywhere else) would
+/// stay as it is while a second one appeared there, so it is offered the release page instead (the Qt app's
+/// Updater::runsFromInstall).
+#[cfg(windows)]
+fn installed_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:\\Program Files".into())).join("Deepwater")
+}
+#[cfg(windows)]
+fn runs_from_install() -> bool {
+    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let here = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
+    !here.as_os_str().is_empty() && norm(&here) == norm(&installed_dir())
+}
+#[cfg(not(windows))]
+fn runs_from_install() -> bool {
+    true
+}
+
+/// `--update-failed <why>` (Windows): this Deepwater was started again by an update that was not installed.
+fn update_failed_flag() -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    let i = args.iter().position(|a| a == "--update-failed")?;
+    Some(args.get(i + 1).cloned().unwrap_or_default())
+}
+
+/// Before the window opens: an update that was not installed opens the update window (the Qt app's main.cpp).
+pub fn on_launch() {
+    if update_failed_flag().is_some() && std::env::var_os("DW_SHELL_OPEN").is_none() {
+        std::env::set_var("DW_SHELL_OPEN", "updates");
+    }
+}
+
+fn failed_install_text(why: &str) -> String {
+    match why {
+        "fingerprint" => tr("update", "The update was not installed: just before it ran, the installer's fingerprint no longer matched the one GitHub gives."),
+        "refused" => tr("update", "The update was not installed: Windows' administrator consent was refused, or the installer could not start."),
+        "incomplete" => tr("update", "The update was only partly installed: Deepwater.exe was still in use and kept its old version. Close every Deepwater window and Claude Desktop, then install it again."),
+        w if w.starts_with("failed:") => trf("update", "The update was not installed: the installer stopped with code %1.", &[&w["failed:".len()..]]),
+        _ => tr("update", "The update was not installed."),
+    }
+}
+
+/// The failed install's reason before `why` (said once, with a check's answer).
+fn with_install_failed(why: &str) -> String {
+    let f = std::mem::take(&mut u().lock().install_failed);
+    match (f.is_empty(), why.is_empty()) {
+        (true, _) => why.to_string(),
+        (false, true) => f,
+        (false, false) => format!("{f}\n{why}"),
+    }
 }
 
 fn version_tuple(v: &str) -> Option<(u64, u64, u64)> {
@@ -165,6 +228,17 @@ pub fn start() {
         g.started = true;
         g.auto_install = std::env::var("DW_UPDATE_AUTO").ok().as_deref() == Some("1");
     }
+    if let Some(why) = update_failed_flag() {
+        // started again by an update that was not installed (put_in_place on Windows); this version is still the one here
+        log::warn!("[update] the previous update was not installed ({why})");
+        let text = failed_install_text(&why);
+        {
+            let mut g = u().lock();
+            g.install_failed = text.clone();
+            g.auto_install = false; // not the same installer again by itself
+        }
+        set(State::Idle, &text); // the window: "looking for a new version" with the reason
+    }
     // what an update left beside the app (the shell that started the new one removes it; a crash may not have)
     #[cfg(target_os = "macos")]
     if let Some(bundle) = app_bundle() {
@@ -173,7 +247,7 @@ pub fn start() {
         }
     }
     if switched_off() {
-        set(State::Off, "");
+        set(State::Off, &with_install_failed(""));
         return;
     }
     tokio::spawn(async {
@@ -195,7 +269,7 @@ pub async fn check() {
         g.state
     };
     if dw_core::sources::is_disabled("github-releases") {
-        set(State::Failed, &tr("update", "The GitHub source is switched off in the Sources tab."));
+        set(State::Failed, &with_install_failed(&tr("update", "The GitHub source is switched off in the Sources tab.")));
         return;
     }
     set(State::Checking, "");
@@ -219,7 +293,7 @@ pub async fn check() {
     };
     // a version already found stays offered
     let keep = before == State::Available && !u().lock().latest.version.is_empty();
-    set(if keep { State::Available } else { State::Failed }, &why);
+    set(if keep { State::Available } else { State::Failed }, &with_install_failed(&why));
 }
 
 fn on_releases(body: &[u8]) {
@@ -265,14 +339,14 @@ fn on_releases(body: &[u8]) {
                 g.latest = r;
                 std::mem::take(&mut g.auto_install)
             };
-            set(State::Available, "");
+            set(State::Available, &with_install_failed(""));
             if auto {
                 tokio::spawn(install());
             }
         }
         _ => {
             u().lock().latest = Release::default();
-            set(State::UpToDate, "");
+            set(State::UpToDate, &with_install_failed(""));
         }
     }
 }
@@ -353,29 +427,77 @@ pub async fn install() {
         set(State::Available, &tr("update", "The GitHub source is switched off in the Sources tab."));
         return;
     }
+    let _ = std::fs::create_dir_all(&dir);
+    let part = dir.join(format!("{}.part", r.asset_name));
     u().lock().progress = 0.0;
     set(State::Downloading, "");
-    let rep = net::fetch(net::Request::get(&r.asset).header("Accept", "application/octet-stream").timeout_ms(30 * 60 * 1000).no_store().stale_on_error(false)).await;
-    u().lock().progress = 1.0;
-    if !rep.ok() {
-        let e = if rep.error.is_empty() { format!("HTTP {}", rep.status) } else { rep.error.clone() };
+    let got = download(&r, &host, &part).await;
+    let fail = |e: String| {
+        let _ = std::fs::remove_file(&part);
         set(State::Available, &e);
-        return;
+    };
+    let (size, sha) = match got {
+        Ok(v) => v,
+        Err(e) => return fail(e),
+    };
+    if r.size > 0 && size != r.size {
+        return fail(tr("update", "The download was incomplete; try again."));
     }
-    if r.size > 0 && rep.body.len() as u64 != r.size {
-        set(State::Available, &tr("update", "The download was incomplete; try again."));
-        return;
+    if sha != r.sha256 {
+        return fail(tr("update", "The downloaded file is not the one GitHub describes (its fingerprint differs): it has been deleted."));
     }
-    if hex::encode(Sha256::digest(rep.body.as_slice())) != r.sha256 {
-        set(State::Available, &tr("update", "The downloaded file is not the one GitHub describes (its fingerprint differs): it has been deleted."));
-        return;
-    }
-    let part = dir.join(format!("{}.part", r.asset_name));
-    if std::fs::write(&part, rep.body.as_slice()).is_err() || std::fs::rename(&part, &file).is_err() {
+    let _ = std::fs::remove_file(&file);
+    if std::fs::rename(&part, &file).is_err() {
         set(State::Available, &tr("update", "The downloaded file could not be kept."));
         return;
     }
     install_file(file, r).await;
+}
+
+/// The release's file streamed to `part` (the Qt app's Updater::download): progress every 1 %, nothing held in memory;
+/// its size and sha256. A connection silent for 2 minutes ends it.
+async fn download(r: &Release, host: &str, part: &Path) -> Result<(u64, String), String> {
+    use tokio::io::AsyncWriteExt;
+    let mut out = tokio::fs::File::create(part).await.map_err(|e| e.to_string())?;
+    let resp = net::client()
+        .get(&r.asset)
+        .header("User-Agent", net::USER_AGENT)
+        .header("Accept", "application/octet-stream")
+        .send()
+        .await
+        .map_err(|e| {
+            let e = dw_core::sources::redact_urls(&e.without_url().to_string());
+            dw_core::sources::record_result(host, false, &e);
+            e
+        })?;
+    if !resp.status().is_success() {
+        let e = format!("HTTP {}", resp.status().as_u16());
+        dw_core::sources::record_result(host, false, &e);
+        return Err(e);
+    }
+    dw_core::sources::record_result(host, true, "");
+    let total = resp.content_length().filter(|t| *t > 0).unwrap_or(r.size);
+    let (mut resp, mut got, mut shown, mut hash) = (resp, 0u64, 0.0f64, Sha256::new());
+    loop {
+        let chunk = match tokio::time::timeout(std::time::Duration::from_secs(120), resp.chunk()).await {
+            Ok(Ok(Some(c))) => c,
+            Ok(Ok(None)) => break,
+            Ok(Err(e)) => return Err(dw_core::sources::redact_urls(&e.without_url().to_string())),
+            Err(_) => return Err(tr("update", "The download was incomplete; try again.")),
+        };
+        out.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        hash.update(&chunk);
+        got += chunk.len() as u64;
+        let p = if total > 0 { (got as f64 / total as f64).min(1.0) } else { 0.0 };
+        if p - shown >= 0.01 || (p >= 1.0 && shown < 1.0) {
+            shown = p;
+            u().lock().progress = p;
+            dw_core::events::emit("update", json!({}));
+        }
+    }
+    out.flush().await.map_err(|e| e.to_string())?;
+    drop(out);
+    Ok((got, hex::encode(hash.finalize())))
 }
 
 fn shell_quote(s: &str) -> String {
@@ -389,11 +511,24 @@ fn app_bundle() -> Option<PathBuf> {
     b.extension().map(|e| e == "app").unwrap_or(false).then_some(b)
 }
 
+/// A bundle in a Cargo build folder (target/release/bundle/macos/Deepwater.app): Cargo marks its target folder with
+/// CACHEDIR.TAG (the Qt app's insideBuildTree looked for CMakeCache.txt).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn inside_build_tree(bundle: &Path) -> bool {
+    bundle.ancestors().skip(1).take(6).any(|d| d.join("CACHEDIR.TAG").is_file() || d.join("Cargo.lock").is_file())
+}
+
 async fn install_file(file: PathBuf, r: Release) {
     set(State::Installing, "");
     let res = tokio::task::spawn_blocking(move || put_in_place(&file, &r)).await.unwrap_or_else(|e| Err(e.to_string()));
     match res {
-        Ok(()) => std::process::exit(0), // the detached script waits for this process to end, then starts the new one
+        Ok(()) => {
+            // the detached script waits for this process to end, then starts the new one. The normal quit first (the Qt
+            // app's qApp->quit()): the quit hooks run and the children are stopped, so no deepwater-llm.exe or Claude Code
+            // is left holding the files the installer replaces
+            dw_core::procs::quit();
+            std::process::exit(0)
+        }
         Err(e) => set(State::Available, &e),
     }
 }
@@ -423,9 +558,10 @@ fn put_in_place(dmg: &Path, r: &Release) -> Result<(), String> {
         detach();
         return Err(trf("update", "The downloaded app is version %1, not %2.", &[if version.is_empty() { "?" } else { &version }, &r.version]));
     }
-    // a copy outside an .app bundle (a development build): installs to /Applications instead
+    // a copy outside an .app bundle, or one in a build folder (the next `tauri build` writes there): installs to
+    // /Applications instead
     let target = match app_bundle() {
-        Some(b) if b.parent().map(|p| std::fs::metadata(p).map(|m| !m.permissions().readonly()).unwrap_or(false)).unwrap_or(false) => b,
+        Some(b) if !inside_build_tree(&b) && b.parent().map(|p| std::fs::metadata(p).map(|m| !m.permissions().readonly()).unwrap_or(false)).unwrap_or(false) => b,
         _ => {
             let apps = PathBuf::from("/Applications");
             let t = if std::fs::metadata(&apps).map(|m| !m.permissions().readonly()).unwrap_or(false) { apps } else { dirs::home_dir().unwrap_or_default().join("Applications") };
@@ -464,20 +600,63 @@ fn put_in_place(dmg: &Path, r: &Release) -> Result<(), String> {
     Command::new("/bin/sh").args(["-c", &script]).spawn().map(|_| ()).map_err(|_| trf("update", "Installed in %1; start it from there.", &[&target.display().to_string()]))
 }
 
+/// The version the installed Deepwater.exe must carry afterwards, as PowerShell reads its ProductVersion with the
+/// trailing ".0" parts cut (the Qt app's QVersionNumber::normalized): 2.6.0 → "2.6".
+#[cfg_attr(not(windows), allow(dead_code))]
+fn normalized_version(v: &str) -> String {
+    let mut parts: Vec<&str> = v.split('.').collect();
+    while parts.len() > 1 && parts.last().map(|p| p.chars().all(|c| c == '0')).unwrap_or(false) {
+        parts.pop();
+    }
+    parts.join(".")
+}
+
+/// The PowerShell script that installs `exe` once process `pid` has ended (see put_in_place).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_script(pid: u32, exe: &str, sha256: &str, app: &str, me: &str, version: &str) -> String {
+    let ps = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    format!(
+        "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; $why = 'fingerprint'; \
+         if ((Get-FileHash -LiteralPath {exe} -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash -eq '{sha}') {{ \
+         $why = 'refused'; \
+         $run = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {{ $_.ExecutablePath -eq {app} }} | ForEach-Object {{ $_.ProcessId }}); \
+         if ($run) {{ Stop-Process -Id $run -Force -ErrorAction SilentlyContinue; Wait-Process -Id $run -Timeout 10 -ErrorAction SilentlyContinue }}; \
+         try {{ $p = Start-Process -FilePath {exe} -ArgumentList '/S' -Verb RunAs -Wait -PassThru -ErrorAction Stop }} catch {{ $p = $null }}; \
+         if ($p) {{ if ($p.ExitCode -eq 0) {{ $why = '' }} else {{ $why = 'failed:' + $p.ExitCode }} }}; \
+         if ((-not $why) -and ((('' + (Get-Item -LiteralPath {app} -ErrorAction SilentlyContinue).VersionInfo.ProductVersion) -replace '(\\.0+)+$', '') -ne '{ver}')) {{ $why = 'incomplete' }} }}; \
+         if (-not $why) {{ Start-Process -FilePath {app} }} \
+         elseif (Test-Path -LiteralPath {me}) {{ Start-Process -FilePath {me} -ArgumentList '--update-failed', $why }} \
+         elseif (Test-Path -LiteralPath {app}) {{ Start-Process -FilePath {app} -ArgumentList '--update-failed', $why }}",
+        exe = ps(exe),
+        sha = sha256.to_uppercase(),
+        app = ps(app),
+        me = ps(me),
+        ver = normalized_version(version)
+    )
+}
+
 #[cfg(windows)]
 fn put_in_place(exe: &Path, r: &Release) -> Result<(), String> {
-    // The NSIS installer replaces the files Deepwater runs from: it starts once this process has quit, with the
-    // administrator's consent, silently (/S); its fingerprint is compared once more just before it runs.
-    let ps = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    // The installer replaces files Deepwater is running from (the Qt app's Updater::installWindows): it starts once this
+    // process has quit, asks for the administrator's consent (Program Files), installs silently (/S), then Deepwater
+    // starts from where it installed it. Its fingerprint is compared once more just before it runs. When it is not
+    // installed (fingerprint differs, consent refused, installer failed), this Deepwater starts again with
+    // --update-failed <why> (or the installed one, if the installer removed this one). The installer skips a file in use
+    // without a word and still ends with 0 (Claude Desktop's link, Deepwater.exe --mcp-stdio, kept the old Deepwater.exe
+    // in place while the rest was replaced): every process running the installed Deepwater.exe is stopped just before
+    // the installer, and afterwards the installed Deepwater.exe must carry the new version, or it is "incomplete".
+    use std::os::windows::process::CommandExt;
+    let app = installed_dir().join("Deepwater.exe");
     let me = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-    let script = format!(
-        "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
-         if ((Get-FileHash -LiteralPath {exe} -Algorithm SHA256).Hash -eq '{sha}') {{ \
-           try {{ $p = Start-Process -FilePath {exe} -ArgumentList '/S' -Verb RunAs -Wait -PassThru -ErrorAction Stop }} catch {{ $p = $null }} }}; \
-         Start-Process -FilePath {me}",
-        pid = std::process::id(), exe = ps(&exe.display().to_string()), sha = r.sha256.to_uppercase(), me = ps(&me));
+    let script = windows_script(std::process::id(), &exe.display().to_string(), &r.sha256, &app.display().to_string(), &me, &r.version);
+    // CREATE_NO_WINDOW: no console flashing (-WindowStyle Hidden alone shows one for a moment); not tracked, it outlives
+    // this process on purpose
     std::process::Command::new("powershell.exe")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", &script])
+        .creation_flags(0x0800_0000)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .map(|_| ())
         .map_err(|_| trf("update", "The installer could not be started; run %1 yourself.", &[&exe.display().to_string()]))
@@ -511,5 +690,76 @@ mod tests {
         assert!(version_tuple("2.5.1").unwrap() > version_tuple("2.5.0").unwrap());
         assert_eq!(version_tuple("3"), Some((3, 0, 0)));
         assert!(version_tuple("2.x").is_none());
+    }
+    #[test]
+    fn installed_version_as_powershell_reads_it() {
+        assert_eq!(normalized_version("2.6.0"), "2.6");
+        assert_eq!(normalized_version("3.0.0"), "3");
+        assert_eq!(normalized_version("2.6.1"), "2.6.1");
+        assert_eq!(normalized_version("2.10.0"), "2.10");
+    }
+    #[test]
+    fn failed_install_reasons() {
+        assert!(failed_install_text("failed:1223").contains("1223"));
+        assert!(failed_install_text("incomplete").contains("Deepwater.exe"));
+        assert_eq!(failed_install_text("?"), "The update was not installed.");
+    }
+    #[tokio::test]
+    async fn download_is_streamed_with_progress() {
+        // a local server sending 400 KB in 40 pieces
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let body: Vec<u8> = (0..400_000u32).map(|i| (i % 251) as u8).collect();
+        let sent = body.clone();
+        tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf).await;
+            s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\n\r\n", sent.len()).as_bytes()).await.unwrap();
+            for c in sent.chunks(10_000) {
+                s.write_all(c).await.unwrap();
+                s.flush().await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        });
+        let mut rx = dw_core::events::subscribe();
+        let r = Release { asset: format!("http://127.0.0.1:{port}/Deepwater-9.9.9-macos.dmg"), size: body.len() as u64, ..Default::default() };
+        let part = std::env::temp_dir().join(format!("dw-update-test-{}.part", std::process::id()));
+        let (size, sha) = download(&r, "127.0.0.1", &part).await.unwrap();
+        assert_eq!(size, body.len() as u64);
+        assert_eq!(sha, hex::encode(Sha256::digest(&body)));
+        assert_eq!(std::fs::read(&part).unwrap(), body);
+        let _ = std::fs::remove_file(&part);
+        let mut updates = 0;
+        while let Ok(e) = rx.try_recv() {
+            updates += (e.topic == "update") as usize;
+        }
+        assert!(updates >= 10, "progress shown {updates} times");
+        assert_eq!(u().lock().progress, 1.0);
+    }
+    #[test]
+    fn build_tree_bundles_are_not_replaced() {
+        let root = std::env::temp_dir().join(format!("dw-build-tree-{}", std::process::id()));
+        let built = root.join("target/release/bundle/macos/Deepwater.app");
+        let apps = root.join("Applications/Deepwater.app");
+        std::fs::create_dir_all(&built).unwrap();
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(root.join("target/CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55").unwrap();
+        assert!(inside_build_tree(&built));
+        assert!(!inside_build_tree(&apps));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn windows_script_reports_why() {
+        let s = windows_script(42, r"C:\Users\o'neil\AppData\Local\Deepwater\cache\updates\Deepwater-2.6.0-win64-setup.exe", "abc",
+            r"C:\Program Files\Deepwater\Deepwater.exe", r"C:\Program Files\Deepwater\Deepwater.exe", "2.6.0");
+        assert!(s.starts_with("Wait-Process -Id 42 "));
+        assert!(s.contains("o''neil"), "quotes doubled for PowerShell");
+        assert!(s.contains("-eq 'ABC'"));
+        assert!(s.contains("-ne '2.6'"));
+        assert!(s.contains("Stop-Process -Id $run"));
+        assert!(s.contains("'--update-failed', $why"));
+        assert!(s.contains(r"-replace '(\.0+)+$', ''"));
     }
 }

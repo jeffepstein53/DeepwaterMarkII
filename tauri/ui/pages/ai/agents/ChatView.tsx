@@ -50,7 +50,7 @@ function Message({ m, i, msgs, streaming, open, toggle }: { m: ai.ChatMessage; i
   const me = m.role === 'user'
   const [th, an] = splitThinking(m.text)
   if (!me && !th && !withoutCalls(an) && !streaming && (m.text.includes('<tool_call>') || !m.text.trim())) return null   // only tool calls
-  const who = me ? tr('YOU') : (m.model ?? '').split('/').pop()!.replace(/\.[^.]*$/, '').toUpperCase()
+  const who = me ? tr('YOU') : (m.model ?? '').split(/[\\/]/).pop()!.replace(/\.[^.]*$/, '').toUpperCase()
   let meta = hhmm(m.atMs)
   const st = m.stats
   if (!me && st && Object.keys(st).length && !st.partial) {

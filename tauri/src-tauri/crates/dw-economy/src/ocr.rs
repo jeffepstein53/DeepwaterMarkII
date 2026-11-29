@@ -1,5 +1,6 @@
 //! On-device text recognition of a picture (the Qt app's macro::ocr): Apple Vision on macOS / iOS (src/ocr.m, built by
-//! build.rs), nothing elsewhere. Synchronous and slow (≈ 0.3–1 s): call from `spawn_blocking`.
+//! build.rs), Windows.Media.Ocr on Windows (src/ocr_win.rs, the Qt app's platform/WinOcr.cpp), nothing elsewhere.
+//! Synchronous and slow (≈ 0.3–1 s): call from `spawn_blocking`.
 
 /// One recognised line; box in image units 0..1, origin top-left.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -16,8 +17,14 @@ impl Line {
     }
 }
 
-/// Whether this build reads pictures (Apple platforms).
-pub const AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = "ios"));
+/// Whether this build reads pictures (Apple platforms and Windows).
+pub const AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = "ios", windows));
+
+#[cfg(windows)]
+#[path = "ocr_win.rs"]
+mod win;
+#[cfg(windows)]
+pub use win::recognize;
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod ffi {
@@ -56,7 +63,7 @@ pub fn recognize(image: &[u8]) -> Vec<Line> {
         })
         .collect()
 }
-#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 pub fn recognize(_image: &[u8]) -> Vec<Line> {
     vec![]
 }

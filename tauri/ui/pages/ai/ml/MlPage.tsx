@@ -135,7 +135,7 @@ export default function MlPage() {
   const [loadedKey, setLoadedKey] = useState('')
   const [dataInfo, setDataInfo] = useState<{ text: string; color: string; tip?: string }>({ text: T('Pick a source and LOAD it.'), color: p.textMute })
   const ticket = useRef(0)
-  const keysOf = (s: number) => !sources ? [] : s === 0 ? sources.prices : s === 1 ? sources.macro : s === 2 ? sources.cot : s === 4 ? sources.technical : csv ? [{ key: csv, label: csv.split('/').pop() ?? csv }] : []
+  const keysOf = (s: number) => !sources ? [] : s === 0 ? sources.prices : s === 1 ? sources.macro : s === 2 ? sources.cot : s === 4 ? sources.technical : csv ? [{ key: csv, label: csv.split(/[\\/]/).pop() ?? csv }] : []
   // the key a source shows: the saved one, else its first
   const keyFor = (s: number, want: string) => { const ks = keysOf(s); return ks.some((k) => k.key === want) ? want : ks[0]?.key ?? '' }
 

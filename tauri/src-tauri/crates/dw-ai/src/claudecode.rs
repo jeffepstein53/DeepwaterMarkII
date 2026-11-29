@@ -175,6 +175,8 @@ pub fn status() -> Status {
 async fn run_one(bin: &Path, args: &[&str]) -> Option<(i32, Vec<u8>)> {
     let mut c = tokio::process::Command::new(bin);
     c.args(args).env_clear().envs(environment()).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    c.creation_flags(crate::engine::CREATE_NO_WINDOW); // no console window for each check (the Qt app's QProcess)
     let child = c.spawn().ok()?;
     match tokio::time::timeout(std::time::Duration::from_secs(15), child.wait_with_output()).await {
         Ok(Ok(o)) => Some((o.status.code().unwrap_or(-1), o.stdout)),

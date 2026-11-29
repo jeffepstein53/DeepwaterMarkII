@@ -529,6 +529,15 @@ impl Engine {
         // a clean environment, as the ML trainer gets: the app's own may hold tokens or settings a model has no use for
         cmd.env_clear().env("PATH", "/usr/bin:/bin").env("HOME", &folder).env("LANG", "en_US.UTF-8").current_dir(&folder)
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+        // Windows: no console window for the runner (the Qt app's QProcess: CREATE_NO_WINDOW), and SystemRoot kept in
+        // the clean environment, as QProcess adds it (Windows' own DLLs need it)
+        #[cfg(windows)]
+        {
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            if let Some(root) = std::env::var_os("SystemRoot") {
+                cmd.env("SystemRoot", root);
+            }
+        }
         let child = match cmd.spawn() {
             Ok(c) => c,
             Err(_) => {
@@ -1093,6 +1102,8 @@ impl Engine {
         let mut cmd = tokio::process::Command::new(&bin);
         cmd.args(&args).env_clear().envs(claudecode::environment()).env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1").current_dir(self.folder())
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW); // no console window for claude.exe / node (the Qt app's QProcess)
         let mut s = self.s.lock();
         s.cc_err.clear();
         s.cc_thinking = false;
@@ -1322,6 +1333,11 @@ impl Engine {
     }
 }
 
+/// Windows' CREATE_NO_WINDOW: a console program started by the app (which has no console in a release build) opens no
+/// console window, as with the Qt app's QProcess.
+#[cfg(windows)]
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 fn terminate(pid: Option<u32>) {
     #[cfg(unix)]
     if let Some(p) = pid {
@@ -1329,8 +1345,17 @@ fn terminate(pid: Option<u32>) {
             libc::kill(p as libc::pid_t, libc::SIGTERM);
         }
     }
-    #[cfg(not(unix))]
-    let _ = pid; // Windows: the retire signal kills it (a console program never reads WM_CLOSE)
+    // Windows: killed at once (the Qt app's Engine::cancel: m_cc->kill()), since a console program (claude.exe / node)
+    // never reads the WM_CLOSE a gentle stop would post, and the answer went on. Its whole tree: `claude.cmd` runs node
+    // under cmd.exe.
+    #[cfg(windows)]
+    if let Some(p) = pid {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill").args(["/PID", &p.to_string(), "/T", "/F"]).creation_flags(CREATE_NO_WINDOW)
+            .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = pid;
 }
 
 /// The runner process: its stdin from the channel (closed when the engine drops the sender), its stdout lines to the
