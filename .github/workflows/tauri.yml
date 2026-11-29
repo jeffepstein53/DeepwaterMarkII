@@ -90,7 +90,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22   # the interface unit tests need module.registerHooks (Node ≥ 22.15)
           cache: npm
           cache-dependency-path: tauri/package-lock.json
 
@@ -122,13 +122,18 @@ jobs:
           DW_CACHE_DIR: ${{ runner.temp }}/dw-test-cache
         run: cargo test --workspace
 
-      - name: Tests (core, app, account, sources)
+      - name: Tests (every domain crate)
         if: matrix.name != 'macos'
         working-directory: tauri/src-tauri
         env:
           DW_PROFILE: ${{ runner.temp }}/dw-test-profile
           DW_CACHE_DIR: ${{ runner.temp }}/dw-test-cache
-        run: cargo test -p dw-core -p dw-app -p dw-account -p dw-sources
+        run: cargo test -p dw-core -p dw-app -p dw-account -p dw-sources -p dw-charts -p dw-data -p dw-market -p dw-market-tab -p dw-news -p dw-economy -p dw-global -p dw-positioning -p dw-ai -p dw-ml
+
+      # the interface's own rules (Charts navigator range window, volume profile): node's test runner
+      - name: Interface unit tests
+        working-directory: tauri
+        run: node --import ./src-tauri/crates/dw-charts/tests/ui/register.mjs --test src-tauri/crates/dw-charts/tests/ui/
 
       - name: Windows OCR (RBA / RBNZ pictures; the Qt app's --selftest "ocr" check)
         if: matrix.name == 'windows'
