@@ -4,5 +4,6 @@ pub mod big_trades;
 pub mod binance_msg;
 pub mod footprint;
 pub mod heatmap;
+pub mod liquidation;
 pub mod ticks;
 pub mod trades;

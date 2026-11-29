@@ -7,6 +7,7 @@ pub mod depth;
 pub mod feeds;
 pub mod fetch;
 pub mod flow;
+pub mod futures;
 pub mod imports;
 pub mod live_feed;
 pub mod market_info;

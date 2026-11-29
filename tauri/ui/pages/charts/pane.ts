@@ -436,7 +436,14 @@ export class ChartPane {
     this.renderCompare()
     this.drawings.update()
     const n = shown.length
-    if (resetView && n) ts.setVisibleLogicalRange({ from: Math.max(0, n - FRESH_BARS), to: n + FRESH_PAD - 1 } as LogicalRange)
+    if (resetView && n) {
+      const fresh = () => ts.setVisibleLogicalRange({ from: Math.max(0, n - FRESH_BARS), to: n + FRESH_PAD - 1 } as LogicalRange)
+      fresh()
+      if (!ts.width()) {   // not laid out yet (a page shown later, a phone's hidden pane): the fresh view once it has a size
+        const ro = new ResizeObserver(() => { if (ts.width()) { ro.disconnect(); if (this.shown.length === n) fresh() } })
+        ro.observe(this.chartEl)
+      }
+    }
     if (!resetView && n && (this.replay || atEnd)) {
       const w = prevRange ? Math.max(20, prevRange.to - prevRange.from) : FRESH_BARS
       ts.setVisibleLogicalRange({ from: n - w + FRESH_PAD - 1, to: n + FRESH_PAD - 1 } as LogicalRange)

@@ -473,6 +473,8 @@ pub fn register(r: &mut Registry) {
         Ok(Value::Null)
     });
     r.method("charts.heatmap.frame", |a: Value| async move { blocking(move || crate::data::depth::frame(&a).map_err(|e| anyhow::anyhow!(e))).await });
+    // liquidation heatmap: Binance USD-M open interest and long / short ratio of the symbol, the model over the chart's bars
+    r.method("charts.liqmap.frame", |a: Value| async move { blocking(move || crate::data::futures::frame(&a).map_err(|e| anyhow::anyhow!(e))).await });
     // structural liquidity (SMC / ICT) of the smcliq indicator: the levels to draw on these bars
     r.method("charts.smc.levels", |a: Value| async move {
         let bars: Vec<Bar> = serde_json::from_value(a["bars"].clone()).unwrap_or_default();
