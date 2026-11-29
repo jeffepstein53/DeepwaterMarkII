@@ -133,7 +133,7 @@ jobs:
       # the interface's own rules (Charts navigator range window, volume profile): node's test runner
       - name: Interface unit tests
         working-directory: tauri
-        run: node --import ./src-tauri/crates/dw-charts/tests/ui/register.mjs --test src-tauri/crates/dw-charts/tests/ui/
+        run: node --import ./src-tauri/crates/dw-charts/tests/ui/register.mjs --test 'src-tauri/crates/dw-charts/tests/ui/*.test.mjs'   # a glob: Node 22 runs no folder
 
       - name: Windows OCR (RBA / RBNZ pictures; the Qt app's --selftest "ocr" check)
         if: matrix.name == 'windows'

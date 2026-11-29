@@ -251,6 +251,8 @@ fn catalogue_and_families() {
     assert_eq!(algo_by_id("dqn").needs, "torch");
 }
 
+// the seatbelt profile is the macOS sandbox (sandbox-exec); Windows has no such profile (and writes paths as \\?\…)
+#[cfg(unix)]
 #[test]
 fn sandbox_profile_grants_only_the_work_folder_for_writing() {
     let work = tmp("sb-work");
