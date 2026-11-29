@@ -3,7 +3,7 @@
 // interest archives, and its indicators (any Charts indicator with its settings, accepted only once the check found it
 // can be stored), with the size it will take. What saving would delete is asked first; so is removing the pair.
 // Hooks: DW_TECHNICALDATA_PAIR_KIND=forex, DW_TECHNICALDATA_PAIR_SYMBOL, DW_TECHNICALDATA_PAIR_PICK, DW_TECHNICALDATA_PAIR_TFS,
-// DW_TECHNICALDATA_PAIR_START, DW_TECHNICALDATA_PAIR_ADD, DW_TECHNICALDATA_PAIR_SAVE.
+// DW_TECHNICALDATA_PAIR_START, DW_TECHNICALDATA_PAIR_ADD, DW_TECHNICALDATA_PAIR_SAVE, DW_TECHNICALDATA_PAIR_SCROLL.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../../../core/i18n'
@@ -35,6 +35,13 @@ const addMonths = (d: string, n: number) => { const x = new Date(d + 'T00:00:00Z
 
 /** A modal question with a destructive answer (the Qt QMessageBox). */
 export function Confirm({ title, text, yes, no, onYes, onNo }: { title: string; text: string; yes: string; no: string; onYes: () => void; onNo: () => void }) {
+  const no_ = useRef(onNo)
+  no_.current = onNo
+  useEffect(() => { // Escape: the rejecting answer, as a QMessageBox
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); no_.current() } }
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [])
   return createPortal(
     <div className="td-modal" onClick={onNo}>
       <div className="td-confirm" onClick={(e) => e.stopPropagation()}>
@@ -79,6 +86,12 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
   const [ask, setAsk] = useState<null | { title: string; text: string; yes: string; then: () => void }>(null)
   const autoAdd = useRef(hook('DW_TECHNICALDATA_PAIR_ADD') != null)
   const autoSave = useRef(hook('DW_TECHNICALDATA_PAIR_SAVE') != null)
+  const body = useRef<HTMLDivElement>(null)
+  useEffect(() => { // test hook DW_TECHNICALDATA_PAIR_SCROLL: the bottom of the window
+    if (hook('DW_TECHNICALDATA_PAIR_SCROLL') == null) return
+    const t = setTimeout(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight }, 400)
+    return () => clearTimeout(t)
+  }, [])
 
   // load: the pair's spec or the defaults, the indicator list, the majors
   useEffect(() => {
@@ -127,7 +140,7 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
     if (!s) { setSym({ ok: false, text: '', color: 'var(--text-dim)', listing: 0, checked: '' }); return }
     if (isNew) setSym({ ok: false, text: tr('checking with Binance…'), color: 'var(--text-dim)', listing: 0, checked: '' })
     const h = setTimeout(() => {
-      tdBinanceSymbol(s).then((r) => {
+      tdBinanceSymbol(s, !isNew).then((r) => {
         if (gen !== symGen.current) return
         if (isNew && r.already) { setSym({ ok: false, text: tr('already recorded: open its settings from the list'), color: 'var(--warn)', listing: 0, checked: '' }); return }
         if (!r.ok && !r.already) {
@@ -159,6 +172,16 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
   const curKey = JSON.stringify(cur)
   useEffect(() => { tdSpecInfo(market, cur).then(setInfo).catch(() => {}) }, [curKey])
   const derived = fx && tfs.some((s) => s > 3600)
+  // forex: 1h ticked with 4h, 1D or 1W stays ticked when they go (the Qt dialog checks it then)
+  useEffect(() => { if (derived && !tfs.includes(3600)) setTfs([...tfs, 3600]) }, [derived, tfs])
+  // Escape closes the window as a QDialog does (the question over it first)
+  const askRef = useRef(ask)
+  askRef.current = ask
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key !== 'Escape' || askRef.current) return; e.stopPropagation(); onClose() } // a question open answers it itself
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [])
 
   // the indicator picked: its settings as Charts' own; checked on test bars before it can be added
   const def = defs.find((d) => d.id === pick)
@@ -273,7 +296,7 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
   return createPortal(
     <div className="td-modal">
       <div className={`td-dialog${phone ? ' phone' : ''}`} style={{ width: w, minWidth: phone ? 0 : 680 }}>
-        <div className="body">
+        <div className="body" ref={body}>
           <span className="td-title">{isNew ? tr('ADD A PAIR') : tr('%1 · SETTINGS', binanceSymbol(market))}</span>
           <div className="note" style={{ color: 'var(--text-dim)' }}>{fx
             ? tr('Forex from Dukascopy\'s historical data feed (no key): bid prices, each timeframe chosen from the first day chosen; the trading day runs from 17:00 to 17:00 New York. Dukascopy publishes a day once it is over: the newest bars are yesterday\'s. Indicators are Charts\' engine.')
@@ -376,12 +399,23 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
           <span style={{ font: '700 12px var(--mono)', color: 'var(--text)' }}>{from ? tr('≈ %1  ·  ≈ %2 on disk', barsText(nBars), bytesText(size)) : '—'}</span>
           <div className="note" style={{ whiteSpace: 'pre-wrap' }}>{from ? per.join('  ·  ') + '\n' + trn('%n indicator column(s). From the database\'s own size: about 95 bytes a bar and 10 a value.', nCols) : tr('Known once Binance gives the pair\'s first day.')}</div>
         </div>
-        <div className="foot">
-          {!isNew ? <button className="td-sec danger" onClick={remove}>{tr('REMOVE THE PAIR')}</button> : null}
-          <span style={{ flex: 1, font: '11px var(--sans)', color: 'var(--warn)' }}>{problem}</span>
-          <button className="td-sec" onClick={onClose}>{tr('CANCEL')}</button>
-          <button className="td-primary" disabled={!canSave} onClick={save}>{isNew ? tr('ADD THE PAIR') : tr('SAVE')}</button>
-        </div>
+        {phone ? (
+          // phones: the note on a row of its own, then REMOVE, then CANCEL and SAVE (one row is too narrow for the three)
+          <div className="foot">
+            {problem ? <span style={{ width: '100%', font: '11px var(--sans)', color: 'var(--warn)' }}>{problem}</span> : null}
+            {!isNew ? <div style={{ width: '100%' }}><button className="td-sec danger" onClick={remove}>{tr('REMOVE THE PAIR')}</button></div> : null}
+            <span style={{ flex: 1 }} />
+            <button className="td-sec" onClick={onClose}>{tr('CANCEL')}</button>
+            <button className="td-primary" disabled={!canSave} onClick={save}>{isNew ? tr('ADD THE PAIR') : tr('SAVE')}</button>
+          </div>
+        ) : (
+          <div className="foot">
+            {!isNew ? <button className="td-sec danger" onClick={remove}>{tr('REMOVE THE PAIR')}</button> : null}
+            <span style={{ flex: 1, font: '11px var(--sans)', color: 'var(--warn)' }}>{problem}</span>
+            <button className="td-sec" onClick={onClose}>{tr('CANCEL')}</button>
+            <button className="td-primary" disabled={!canSave} onClick={save}>{isNew ? tr('ADD THE PAIR') : tr('SAVE')}</button>
+          </div>
+        )}
       </div>
       {ask ? <Confirm title={ask.title} text={ask.text} yes={ask.yes} no={tr('Cancel')} onYes={() => { const f = ask.then; setAsk(null); f() }} onNo={() => setAsk(null)} /> : null}
     </div>, document.body)

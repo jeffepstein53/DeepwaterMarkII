@@ -2,18 +2,22 @@
 // (added, set and removed here: PairDialog), the collection of each timeframe of the pair picked (bars, period, holes,
 // indicators, what runs now), the archives it records, the last bars of a timeframe with every indicator as stored, and
 // the order flow panel. Reads dw-data technicaldata; nothing here computes or downloads.
-// Hooks: DW_TECHNICALDATA_PAIR (BINANCE:ETHUSDT), DW_TECHNICALDATA_TF (1m … 1W or its index), DW_TECHNICALDATA_DIALOG (new | a pair).
+// Hooks: DW_TECHNICALDATA_PAIR (BINANCE:ETHUSDT), DW_TECHNICALDATA_TF (1m … 1W or its index), DW_TECHNICALDATA_DIALOG (new | a pair),
+// DW_TECHNICALDATA_STEPS: steps as a user would do them, what the page shows written to the console at each "dump"
+//   ("pick:BINANCE:ETHUSDT;waitfor:complete:90000;dump;pause;dump;cancel;wait:3000;resume;pauseall;resumeall;tf:1D;
+//   fptab:live/perp"); the Qt app's "shot:<file>" and "quit" are tools/shot.mjs's job here.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../data.css'
 import { hook, useEvent, useInterval, usePageActive } from '../../../core/page'
 import { get, set } from '../../../core/settings'
+import { lang } from '../../../core/i18n'
 import { pal } from '../../../core/theme'
 import { Panel, PillBar, Tip } from '../../../kit'
 import { TIMEFRAMES, binanceSymbol, tdBars, tdCancelPair, tdSetAllPaused, tdSetPaused, tdView, type Bars, type View } from '../../../api/technicaldata'
 import { ArchivesView, CollectionView } from './Collection'
 import { FootprintPanel, modesOf } from './FootprintPanel'
 import { Confirm, PairDialog } from './PairDialog'
-import { int, num, tr, trn, when } from './common'
+import { footprintState, int, num, stateOf, tr, trn, when } from './common'
 
 const FIXED = ['time (UTC)', 'open', 'high', 'low', 'close', 'volume', 'trades', 'taker buy %']
 
@@ -74,6 +78,7 @@ export default function TechnicalDataPage() {
   const [deleting, setDeleting] = useState('')
   const [dialog, setDialog] = useState<string | null>(() => { const d = hook('DW_TECHNICALDATA_DIALOG'); return d == null ? null : d === 'new' ? '' : d })
   const [askCancel, setAskCancel] = useState(false)
+  const [fpTab, setFpTab] = useState<{ id: string; n: number } | null>(null) // the order flow tab the steps hook picks
   const [width, setWidth] = useState(1600)
   const [vh, setVh] = useState(966)
   const root = useRef<HTMLDivElement>(null)
@@ -84,7 +89,8 @@ export default function TechnicalDataPage() {
     return () => ro.disconnect()
   }, [])
   const phone = width < 700
-  const oneCol = width < 1090
+  // one column below the two columns' own width (Qt: max(960, twoColWidth()), about 1,090 px, 1,160 in French)
+  const oneCol = width < (lang() === 'fr' ? 1160 : 1090)
   const scroll = oneCol || vh < 420
 
   const refresh = () => {
@@ -167,7 +173,7 @@ export default function TechnicalDataPage() {
         {phone ? <div>{tfBar}</div> : null}
         <BarsTable bars={market ? bars : null} />
       </Panel>
-      {hasFp && spec ? <FootprintPanel market={market} spec={spec} rev={v?.archiveRev ?? 0} phone={phone} liveStarted={!!v?.liveStarted} style={fpH ? { height: fpH, flex: 'none' } : { flex: 1 }} /> : null}
+      {hasFp && spec ? <FootprintPanel market={market} spec={spec} rev={v?.archiveRev ?? 0} phone={phone} liveStarted={!!v?.liveStarted} tab={fpTab} style={fpH ? { height: fpH, flex: 'none' } : { flex: 1 }} /> : null}
     </div>
   )
   const status = v ? tr('technical-data.sqlite · %1 MB', num(v.fileBytes / 1e6, 0)) : ''
@@ -177,6 +183,59 @@ export default function TechnicalDataPage() {
     </Tip>
   )
   const existing = useMemo(() => pairs.map((x) => x.market), [pairs])
+
+  // ---- test steps (DW_TECHNICALDATA_STEPS)
+  const live = useRef({ v, market, deleting, refresh, pick })
+  live.current = { v, market, deleting, refresh, pick }
+  useEffect(() => {
+    const h = hook('DW_TECHNICALDATA_STEPS')
+    if (!h) return
+    const steps = h.split(';').map((x) => x.trim()).filter(Boolean)
+    let no = 0, waitFrom = 0, stopped = false
+    const dump = () => {
+      const { v: w, market: m, deleting: del } = live.current
+      if (!w) return
+      const out = [`== step ${no}  pair=${m}`, `pills: ${w.pairs.map((x) => x.label).join(' | ')}`,
+        `buttons: "${w.cancelled ? tr('▶ START AGAIN') : w.pairPaused ? tr('▶ RESUME') : tr('⏸ PAUSE')}" all="${w.allPaused ? tr('▶ RESUME ALL') : tr('⏸ PAUSE ALL')}"`]
+      for (const r of w.rows) out.push(`row ${r.tf} bars=${r.state.count} state="${stateOf(r, w.collecting)[0]}"`)
+      for (const r of w.archives) out.push(`archive ${r.kind} days=${r.stored}/${r.wanted} missing=${r.missing} bytes=${r.bytes} state="${footprintState(r, w.archiveCollecting)[0]}"`)
+      const jobs = [...(del ? [del] : []), ...w.jobs]
+      if (jobs.length) out.push(`jobs: ${jobs.join(' / ')}`)
+      console.info('[DW_TECHNICALDATA_STEPS]\n' + out.join('\n'))
+    }
+    const step = async () => {
+      if (stopped || !steps.length) return
+      const st = steps.shift()!
+      const i = st.indexOf(':')
+      const cmd = i < 0 ? st : st.slice(0, i), arg = i < 0 ? '' : st.slice(i + 1)
+      const { v: w, market: m } = live.current
+      let delay = 400
+      try {
+        if (cmd === 'wait') delay = Number(arg) || 0
+        else if (cmd === 'pick') live.current.pick(arg)
+        else if (cmd === 'tf') { if (TIMEFRAMES.some((x) => x.name === arg)) setTfName(arg) }
+        else if ((cmd === 'pause' || cmd === 'resume') && m && !w?.busy) await tdSetPaused(m, !w?.pairPaused)
+        else if (cmd === 'cancel' && m && !w?.cancelled && !w?.busy) await tdCancelPair(m)
+        else if (cmd === 'pauseall' || cmd === 'resumeall') await tdSetAllPaused(!w?.allPaused)
+        else if (cmd === 'fptab') setFpTab({ id: arg, n: no })
+        else if (cmd === 'dump') dump()
+        else if (cmd === 'waitfor') { // waitfor:<text in every row's state>:<ms>
+          const j = arg.lastIndexOf(':')
+          const want = arg.slice(0, j), ms = Number(arg.slice(j + 1))
+          if (!waitFrom) waitFrom = Date.now()
+          const rows = live.current.v?.rows ?? []
+          const all = rows.length > 0 && rows.every((r) => stateOf(r, !!live.current.v?.collecting)[0].includes(want))
+          if (!all && Date.now() - waitFrom < ms) { steps.unshift(st); setTimeout(step, 500); return }
+          waitFrom = 0
+        }
+      } catch { /* the next step all the same */ }
+      no++
+      setTimeout(() => { live.current.refresh(); step() }, delay)
+    }
+    const t = setTimeout(step, 1500)
+    return () => { stopped = true; clearTimeout(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   return (
     <div ref={root} className={`td-page${scroll ? ' scroll' : ''}${oneCol ? ' onecol' : ''}${phone ? ' phone' : ''}`}>
       <div className="td-content">

@@ -73,13 +73,20 @@ export const tdDefaults = () => call<{ crypto: SpecJson; forex: SpecJson }>('tec
 /** the Charts indicators that can be stored (Charts' own definitions) */
 export const tdIndicators = () => call<any[]>('technicaldata.indicators')
 export const tdCheck = (id: string, params: Record<string, unknown>, tfs: number[]) => call<IndCheck>('technicaldata.check', { id, params, tfs })
-export const tdBinanceSymbol = (symbol: string) => call<SymbolCheck>('technicaldata.binanceSymbol', { symbol })
+/** recorded: the settings of a pair already recorded (asked all the same, as the Qt dialog does) */
+export const tdBinanceSymbol = (symbol: string, recorded = false) => call<SymbolCheck>('technicaldata.binanceSymbol', { symbol, recorded })
 export const tdMajors = () => call<Major[]>('technicaldata.majors')
 export const tdFootprintDay = (market: string, venue: string, day = 0) => call<FpDayView>('technicaldata.footprintDay', { market, venue, day })
 export const tdFootprintLevels = (market: string, venue: string, day: number, t: number) => call<FpLevels>('technicaldata.footprintLevels', { market, venue, day, t })
 export const tdDepthDay = (market: string, day = 0) => call<DepthDayView>('technicaldata.depthDay', { market, day })
 export const tdOiDay = (market: string, day = 0) => call<OiDayView>('technicaldata.oiDay', { market, day })
-export const tdLiveBook = (market: string, venue: string) => call<{ available: boolean; started: boolean; kept: boolean; rows: unknown[] }>('technicaldata.liveBook', { market, venue })
+/** The live book of a pair's market ("spot" | "perp"): available once Charts' depth stream keeps it; rows: one a second
+ *  while synced, oldest first, [ms, band 0 … 11 (bids −5 … −0.2 %, asks +0.2 … +5 %), mid, cover bid %, cover ask %]. */
+export interface LiveBook {
+  available: boolean; started: boolean; kept: boolean; rows: (number | null)[][]
+  synced?: boolean; feed?: string; bookLevels?: number; bestBid?: number | null; bestAsk?: number | null; seconds?: number
+}
+export const tdLiveBook = (market: string, venue: string) => call<LiveBook>('technicaldata.liveBook', { market, venue })
 
 export const TIMEFRAMES = [
   { name: '1m', seconds: 60 }, { name: '5m', seconds: 300 }, { name: '15m', seconds: 900 }, { name: '1h', seconds: 3600 },

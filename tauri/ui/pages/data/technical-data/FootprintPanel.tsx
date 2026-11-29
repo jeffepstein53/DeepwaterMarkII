@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useEvent, useInterval } from '../../../core/page'
 import { pal } from '../../../core/theme'
 import { Panel, PillBar, Tip } from '../../../kit'
-import { tdDepthDay, tdFootprintDay, tdFootprintLevels, tdLiveBook, tdOiDay, type DepthDayView, type FpDayView, type FpLevels, type OiDayView, type SpecJson } from '../../../api/technicaldata'
+import { tdDepthDay, tdFootprintDay, tdFootprintLevels, tdLiveBook, tdOiDay, type DepthDayView, type FpDayView, type FpLevels, type LiveBook, type OiDayView, type SpecJson } from '../../../api/technicaldata'
 import { hm, hms, int, mb, num, signedN, tr, ymd } from './common'
 
 const venueName = (id: string) => (id === 'spot' ? tr('Spot') : tr('Perpetual USD-M'))
@@ -44,7 +44,11 @@ export function modesOf(market: string, spec: SpecJson | undefined): string[] {
   return m
 }
 
-export function FootprintPanel({ market, spec, rev, phone, liveStarted, style }: { market: string; spec: SpecJson; rev: number; phone: boolean; liveStarted: boolean; style?: React.CSSProperties }) {
+export function FootprintPanel({ market, spec, rev, phone, liveStarted, style, tab }: {
+  market: string; spec: SpecJson; rev: number; phone: boolean; liveStarted: boolean; style?: React.CSSProperties
+  /** a tab picked from outside (the steps hook): "fp" | "depth" | "oi" | "live", with "/<venue>" */
+  tab?: { id: string; n: number } | null
+}) {
   const p = pal()
   const modes = modesOf(market, spec)
   const fpVenues = spec.footprint?.venues ?? []
@@ -59,8 +63,17 @@ export function FootprintPanel({ market, spec, rev, phone, liveStarted, style }:
   const [oi, setOi] = useState<OiDayView | null>(null)
   const [pick, setPick] = useState(0)
   const [levels, setLevels] = useState<FpLevels | null>(null)
-  const [live, setLive] = useState<{ available: boolean; started: boolean; kept: boolean } | null>(null)
+  const [live, setLive] = useState<LiveBook | null>(null)
   useEffect(() => { setDay(0); setPick(0) }, [market, mode, venue])
+  useEffect(() => {
+    if (!tab) return
+    const [m, v] = tab.id.split('/')
+    const i = modes.indexOf(m)
+    if (i < 0) return
+    setModeIdx(i)
+    const vs = m === 'fp' ? fpVenues : m === 'live' ? ['spot', 'perp'] : []
+    if (v && vs.includes(v)) setVenueIdx(vs.indexOf(v))
+  }, [tab?.n])
   const load = () => {
     if (!market || !modes.length) return
     if (mode === 'fp' && venue) tdFootprintDay(market, venue, day).then(setFp).catch(() => {})
@@ -95,6 +108,7 @@ export function FootprintPanel({ market, spec, rev, phone, liveStarted, style }:
   const right = phone ? null : <>{modeBar}<span style={{ width: 4 }} />{venueBar}<span style={{ width: 2 }} />{nav}</>
 
   let info = ''
+  let infoWarn = false
   let body: ReactNode = null
   if (mode === 'fp') {
     if (!fp || !fp.days.length) info = tr('No day stored yet for this market: the collection downloads the newest days first.')
@@ -180,13 +194,23 @@ export function FootprintPanel({ market, spec, rev, phone, liveStarted, style }:
     )
   } else if (mode === 'depth' || mode === 'live') {
     const liveMode = mode === 'live'
-    const rows: (number | null)[][] = liveMode ? [] : depth ? [...depth.samples].reverse() : []
+    // live: the last 10 minutes on screen (24 h stay in memory); rows [ms, band 0 … 11, mid, cover bid %, cover ask %]
+    const rows: (number | null)[][] = liveMode ? (live?.rows ?? []).slice(-600).reverse() : depth ? [...depth.samples].reverse() : []
     if (!liveMode) {
       info = !depth || !depth.days.length ? tr('No day stored yet: the collection downloads the newest days first.')
         : tr('Perpetual · %1 snapshots · cumulative depth (base asset) from the price out to each distance   —   %2 days stored (%3)', depth.samples.length, depth.days.length, mb(depth.bytes))
     } else if (live) {
-      info = !live.started ? tr('The live book starts with the collection, 20 s after Deepwater opens (never in a test profile).')
-        : !live.kept ? tr('The live book of this market is not kept now (the pair is paused).') : ''
+      if (!live.available) {
+        info = !live.started ? tr('The live book starts with the collection, 20 s after Deepwater opens (never in a test profile).')
+          : !live.kept ? tr('The live book of this market is not kept now (the pair is paused).')
+            : tr('The live order book needs Charts\' depth stream, which this version does not keep yet.')
+      } else {
+        const state = live.synced ? tr('synced') : live.feed === 'open' ? tr('syncing') : tr('connecting')
+        info = tr('%1 · %2 · %3 levels in the book · bid %4 / ask %5 · %6 seconds of bands in memory (24 h kept), never on disk', venueName(venue), state,
+          int(live.bookLevels ?? 0), fin(live.bestBid) && live.bestBid > 0 ? num(live.bestBid, 2) : '—', fin(live.bestAsk) && live.bestAsk > 0 ? num(live.bestAsk, 2) : '—',
+          int(live.seconds ?? live.rows.length))
+        infoWarn = !live.synced
+      }
     }
     const band = (r: (number | null)[], k: number, side: number) => r[1 + (side ? 6 + k : 5 - k)]
     const share = (r: (number | null)[], k: number) => { const b = band(r, k, 0), a = band(r, k, 1); return fin(b) && fin(a) && a + b > 0 ? b / (a + b) : NaN }
@@ -203,13 +227,20 @@ export function FootprintPanel({ market, spec, rev, phone, liveStarted, style }:
         const x = rows[r]
         if (c === 0) return hms(x[0] as number)
         if (c <= 3) { const v = share(x, shareK[c - 1]); return Number.isFinite(v) ? `${num(v * 100, 1)} %` : '—' }
-        const v = band(x, Math.floor((c - 4) / 2), (c - 4) % 2)
-        return fin(v) ? num(v, 1) : '—'
+        if (c < 16) { const v = band(x, Math.floor((c - 4) / 2), (c - 4) % 2); return fin(v) ? num(v, 1) : '—' }
+        if (c === 16) return num(x[13], 2)
+        return `−${num(x[14] ?? 0, 2)} / +${num(x[15] ?? 0, 2)} %`
       }}
       color={(r, c) => {
         if (c === 0) return p.textDim
         if (c <= 3) { const v = share(rows[r], shareK[c - 1]); return !Number.isFinite(v) ? p.textMute : v >= 0.5 ? p.up : p.down }
-        return (c - 4) % 2 ? p.down : p.up
+        if (c < 16) {
+          // live: a band past the snapshot's reach may be short of the real depth
+          const reach = liveMode ? Number(rows[r][(c - 4) % 2 ? 15 : 14] ?? 0) : 0
+          if (reach > 0 && BANDS[6 + Math.floor((c - 4) / 2)] > reach + 1e-9) return p.textMute
+          return (c - 4) % 2 ? p.down : p.up
+        }
+        return p.textDim
       }} />
   } else {
     const rows = oi ? [...oi.rows].reverse() : []
@@ -239,10 +270,10 @@ export function FootprintPanel({ market, spec, rev, phone, liveStarted, style }:
       }} />
   }
   return (
-    <Panel title={tr('Order flow')} style={style} right={right}
+    <Panel title={tr('Order flow')} className="td-fp" style={style} right={right}
       info={tr('What the pair records besides its bars, as technical-data.sqlite keeps it, one tab each. Footprint: buyers and sellers at every price level, minute by minute, from Binance\'s daily trade archives, on levels of one basis point (0.01 % of the price); pick a minute to see its levels (imbalances: ratio 3, as the Charts footprint). Book depth: the perpetual\'s order book out to ±0.2 … ±5 % of the price, every ~30 s. Open interest: the perpetual\'s open contracts and long/short ratios, every 5 minutes. Live book: the same bands from the order book kept in memory, every second, never on disk.')}>
       {phone ? <><div className="td-modescroll">{modeBar}</div><div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{venueBar}<span style={{ flex: 1 }} />{nav}</div></> : null}
-      <div className="td-info">{info}</div>
+      <div className="td-info" style={infoWarn ? { color: p.warn } : undefined}>{info}</div>
       {body}
     </Panel>
   )

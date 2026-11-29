@@ -142,7 +142,7 @@ function useChainCanvas(laneChains: Chain[], onSelect: (lane: number, block: num
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const st = useRef({ lanes: [] as Lane[], t0: 0, t1: 1, sel: [-1, -1] as [number, number], hover: [-1, -1] as [number, number], loadedOrder: [] as number[],
-    loading: new Set<number>(), drag: null as null | { x: number; t0: number; moved: boolean }, scroll: 0, w: 600, h: 400 }).current
+    loading: new Map<number, Promise<void>>(), drag: null as null | { x: number; t0: number; moved: boolean }, scroll: 0, w: 600, h: 400 }).current
   const [tick, setTick] = useState(0)
   const [tip, setTip] = useState<{ x: number; y: number; node: ReactNode } | null>(null)
   const rev = useThemeRevision()
@@ -169,10 +169,18 @@ function useChainCanvas(laneChains: Chain[], onSelect: (lane: number, block: num
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [laneChains])
 
-  async function ensure(i: number) {
+  // a lane's facts, read once: a caller arriving while they are on their way waits for the same read (the paint asks
+  // first, then a hook's or a double-click's selection found the lane still empty)
+  function ensure(i: number): Promise<void> {
     const l = st.lanes[i]
-    if (!l || l.loaded || st.loading.has(l.chain.id)) return
-    st.loading.add(l.chain.id)
+    if (!l || l.loaded) return Promise.resolve()
+    const going = st.loading.get(l.chain.id)
+    if (going) return going
+    const p = load(i, l)
+    st.loading.set(l.chain.id, p)
+    return p
+  }
+  async function load(i: number, l: Lane) {
     try {
       const r = await macroFacts({ chain: l.chain.id })
       const cur = st.lanes[i]
@@ -533,13 +541,17 @@ export default function MacroDataPage() {
     const span = years * 365.25 * DAY
     cv.api.setRange(now - span, now + Math.max(span / 4, 120 * DAY)) // room for forecasts ahead
   }
-  const firstRange = useRef(false)
+  // the range saved (or the hook's): ALL spans the chains shown, so it is set again once they are read (the Qt page read
+  // them before setting it)
+  const firstRange = useRef(0)
   useEffect(() => {
-    if (firstRange.current) return
-    firstRange.current = true
+    if (firstRange.current === 2) return
     const h = hook('DW_MACRODATA_RANGE')
-    setYears(h != null ? Number(h) : get<number>('macrodata.years', get<number>('facts.years', 5)))
-  }, [])
+    const years = h != null ? Number(h) : get<number>('macrodata.years', get<number>('facts.years', 5))
+    if (firstRange.current === 1 && (years > 0 || !chains.length)) return
+    firstRange.current = years > 0 || chains.length ? 2 : 1
+    setYears(years)
+  }, [chains])
   // hooks: TICK ALL on a family, a block selected
   const tickAllDone = useRef(false)
   useEffect(() => {
@@ -547,7 +559,9 @@ export default function MacroDataPage() {
     if (!h || tickAllDone.current || !chains.length) return
     tickAllDone.current = true
     const i = h === 'all' ? 0 : familyIds.indexOf(h)
-    const fam = familyIds[Math.max(0, i)]
+    if (i < 0) return
+    setFamily(i) // that family's button pressed, then TICK ALL
+    const fam = familyIds[i]
     const add = chains.filter((c) => !fam || c.family === fam).map((c) => c.key)
     setShown([...shown, ...add.filter((k) => !shownSet.has(k))])
   }, [chains])
@@ -778,7 +792,11 @@ export default function MacroDataPage() {
   })
   const left = (
     <Panel title={tr('Chains')} className="md-left" style={phone ? { height: 520, flex: 'none' } : undefined}>
-      <input className="md-search" placeholder={tr('Search a chain (country, indicator, market…)')} value={search} onChange={(e) => setSearch(e.target.value)} />
+      <div className="md-searchbox">
+        <input className={`md-search${search ? ' has' : ''}`} placeholder={tr('Search a chain (country, indicator, market…)')} value={search} onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape' && search) { e.stopPropagation(); setSearch('') } }} />
+        {search ? <button className="md-clear" aria-label="clear" onClick={() => setSearch('')}>×</button> : null}
+      </div>
       <div className="md-fams">{famButtons}</div>
       <div className="md-bulk">
         <button className="md-btn" onClick={() => { const add = listRows.map((c) => c.key).filter((k) => !shownSet.has(k)); setShown([...shown, ...add]) }}>{tr('✓ TICK ALL')}</button>
@@ -824,7 +842,7 @@ export default function MacroDataPage() {
     </div>
   )
   return (
-    <div ref={root} className={`md-page${phone ? ' phone' : ''}`}>
+    <div ref={root} className={`md-page${phone ? ' phone' : ''}${!phone && vh < 420 ? ' scroll' : ''}`}>
       <div className="md-content">
         <div className="md-head">
           <span className="md-title">{tr('MACRO DATA')}</span>

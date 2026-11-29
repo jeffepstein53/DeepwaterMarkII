@@ -1,12 +1,25 @@
 // Shared formats and texts of Data › Technical data (the Qt app's pages/data/TechnicalDataPage.cpp helpers).
-import { t } from '../../../core/i18n'
+import { fill, lang, t } from '../../../core/i18n'
 import { pal } from '../../../core/theme'
 import type { ArchiveRow, Row } from '../../../api/technicaldata'
 
 export const tr = (s: string, ...a: unknown[]) => t('data', s, ...a)
-/** a Qt plural text ("%n day(s)"): English as the Qt app shows it ("7 timeframes", "1 timeframe") */
-export const trn = (s: string, n: number, ...a: unknown[]) => plural(t('data', s, ...a), n)
+/** a Qt plural text ("%n day(s)") as the Qt app shows it: English "(s)" from the count ("7 timeframes", "1 timeframe"),
+ *  French the .ts numerus form, singular for 0 and 1 (i18n/fr.json keeps only the plural form: the singulars of the
+ *  data pages' texts are below, from translations/data_fr.ts) */
+export const trn = (s: string, n: number, ...a: unknown[]) => {
+  const one = lang() === 'fr' && Math.abs(n) < 2 ? FR_SINGULAR[s] : undefined
+  return plural(one != null ? fill(one, a) : t('data', s, ...a), n)
+}
 export const plural = (s: string, n: number) => s.split('(s)').join(n === 1 ? '' : 's').split('%n').join(String(n))
+const FR_SINGULAR: Record<string, string> = {
+  '%n revision(s)': '%n révision',
+  '%n shown': '%n affichée',
+  "%n indicator column(s). From the database's own size: about 95 bytes a bar and 10 a value.": "%n colonne d'indicateur. D'après la taille de la base elle-même : environ 95 octets par bougie et 10 par valeur.",
+  '%n timeframe(s)': '%n unité de temps',
+  '%n indicator column(s)': "%n colonne d'indicateur",
+  'footprint %n day(s)': 'footprint %n jour',
+}
 /** QLocale(English).toString(v, 'f', dec): the binary value rounded (toFixed), grouped by thousands */
 export function num(v: number | null | undefined, dec: number): string {
   if (v == null || !Number.isFinite(v)) return '—'

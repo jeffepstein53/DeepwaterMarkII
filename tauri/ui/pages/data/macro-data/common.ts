@@ -4,8 +4,8 @@ import { isDark } from '../../../core/theme'
 import type { Chain } from '../../../api/macrodata'
 
 export const tr = (s: string, ...a: unknown[]) => t('data', s, ...a)
-/** a Qt plural text ("%n revision(s)") */
-export const trn = (s: string, n: number) => t('data', s).split('(s)').join(n === 1 ? '' : 's').split('%n').join(String(n))
+/** a Qt plural text ("%n revision(s)"), French singulars included (see technical-data/common.ts) */
+export { trn } from '../technical-data/common'
 
 const FAMILY: Record<string, [string, string]> = {
   rates: ['#e8b923', '#a16207'], macro: ['#fb923c', '#c2410c'], calendar: ['#22d3ee', '#0e7490'],

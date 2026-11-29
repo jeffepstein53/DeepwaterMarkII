@@ -70,7 +70,8 @@ pub fn register(r: &mut Registry) {
                 None
             };
             let m = store().monthly(ids.as_deref());
-            // columnar, ranks to 1/1000 (the views draw them; the value is the month's own figure)
+            // columnar, ranks in thousandths with three decimals (the hover note rounds rank × 100 as the Qt app does: a
+            // rank cut to 1/1000 first moved 12.45 to 13); the value is the month's own figure
             let mut out = serde_json::Map::new();
             for (id, cells) in m {
                 out.insert(
@@ -78,7 +79,7 @@ pub fn register(r: &mut Registry) {
                     json!({
                         "months": cells.iter().map(|c| c.month).collect::<Vec<_>>(),
                         "values": cells.iter().map(|c| if c.value.is_finite() { json!(c.value) } else { Value::Null }).collect::<Vec<_>>(),
-                        "ranks": cells.iter().map(|c| (c.rank * 1000.0).round() as i32).collect::<Vec<_>>(),
+                        "ranks": cells.iter().map(|c| (c.rank as f64 * 1e6).round() / 1000.0).collect::<Vec<_>>(),
                         "revisions": cells.iter().map(|c| c.revisions).collect::<Vec<_>>(),
                         "counts": cells.iter().map(|c| c.count).collect::<Vec<_>>(),
                     }),

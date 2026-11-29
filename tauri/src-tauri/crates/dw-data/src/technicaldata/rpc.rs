@@ -53,6 +53,8 @@ struct CheckArg {
 #[serde(rename_all = "camelCase", default)]
 struct SymbolArg {
     symbol: String,
+    /// the settings of a pair already recorded: Binance is asked all the same (its pair, trading, first bar)
+    recorded: bool,
 }
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -281,12 +283,12 @@ fn spec_info(market: &str, spec: &Value) -> Value {
     })
 }
 
-async fn binance_symbol_check(sym: String) -> Value {
+async fn binance_symbol_check(sym: String, recorded: bool) -> Value {
     let sym = sym.trim().to_uppercase();
     if sym.is_empty() {
         return json!({ "ok": false });
     }
-    if store().pairs().contains(&format!("BINANCE:{sym}")) {
+    if !recorded && store().pairs().contains(&format!("BINANCE:{sym}")) {
         return json!({ "ok": false, "already": true });
     }
     let r = dw_core::net::fetch(dw_core::net::Request::get(format!("https://api.binance.com/api/v3/exchangeInfo?symbol={sym}")).ttl(3600)).await;
@@ -443,7 +445,7 @@ pub fn register(r: &mut Registry) {
         Ok(Value::Array(dw_charts::core::ind::all().iter().filter(|d| storable(&d.id)).map(|d| dw_charts::def_json(d)).collect()))
     });
     r.method("technicaldata.check", |a: CheckArg| blocking(move || check_indicator(&a.id, &a.params, if a.tfs.is_empty() { &[] } else { &a.tfs })));
-    r.method("technicaldata.binanceSymbol", |a: SymbolArg| async move { Ok(binance_symbol_check(a.symbol).await) });
+    r.method("technicaldata.binanceSymbol", |a: SymbolArg| async move { Ok(binance_symbol_check(a.symbol, a.recorded).await) });
     r.method("technicaldata.majors", |_: Value| async {
         Ok(dukascopy::majors()
             .iter()

@@ -45,6 +45,8 @@ struct FakeBinance {
     outage: (i64, i64),
     flaky: (i64, i64),
     main_down: bool,
+    /// a hole asked for again (a request with an end) gets no answer: the network down then
+    holes_down: bool,
     requests: i32,
     mirror_requests: i32,
 }
@@ -58,6 +60,9 @@ impl FakeBinance {
         let mirror = url.contains("data-api.binance.vision");
         if mirror {
             self.mirror_requests += 1;
+        }
+        if self.holes_down && url.contains("endTime=") {
+            return (0, vec![], "network down".into());
         }
         if self.main_down && !mirror {
             return (451, b"{\"msg\":\"restricted\"}".to_vec(), String::new());
@@ -211,7 +216,135 @@ async fn a_paused_pair_asks_nothing_more_and_resumed_ends_whole() {
     r.col.stop();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restart_closed_mid_history_and_opened_again_ends_with_the_same_bars_as_one_run() {
+    let n = 1800i64;
+    let fake = Arc::new(Mutex::new(FakeBinance { outage: (T0 + 900 * 60, T0 + 904 * 60), flaky: (-1, -1), now_ms: (T0 + n * 60 + 20) * 1000, ..Default::default() }));
+    let make = |st: &'static Store| {
+        let c = Collector::new(st);
+        c.set_timeframes(vec![Timeframe { name: "1m", seconds: TF, binance: "1m" }]);
+        c.set_page_size(100);
+        let f = fake.clone();
+        c.set_fetch(Arc::new(move |url: String| {
+            let r = f.lock().serve(&url);
+            Box::pin(async move { r })
+        }));
+        let f = fake.clone();
+        c.set_clock(Arc::new(move || f.lock().now_ms));
+        c.set_markets(vec!["BINANCE:BTCUSDT".into()]);
+        c
+    };
+    let first = tmp_store();
+    let c = make(first);
+    c.start();
+    let t0 = std::time::Instant::now();
+    while first.state("BINANCE:BTCUSDT", TF).count < 600 && t0.elapsed().as_secs() < 20 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    c.stop(); // as at closing: an answer still coming writes nothing
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    first.wait().await;
+    let st = Store::open(first.path().clone());
+    let before = st.state("BINANCE:BTCUSDT", TF).count;
+    assert!(before >= 600 && before < n, "{before}");
+    let c = make(st);
+    c.start();
+    assert!(c.wait_idle(20_000).await);
+    let s = st.state("BINANCE:BTCUSDT", TF);
+    assert_eq!(s.count, n - 5);
+    assert!(s.history_done);
+    assert_eq!(st.range("BINANCE:BTCUSDT", TF, 0, i64::MAX, -1).len() as i64, n - 5); // no bar twice
+    assert_eq!(st.gaps("BINANCE:BTCUSDT", TF).len(), 1); // only the outage
+    c.stop();
+}
+
+async fn until(ms: u64, f: impl Fn() -> bool) -> bool {
+    let t0 = std::time::Instant::now();
+    while t0.elapsed().as_millis() < ms as u128 {
+        if f() {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    f()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_a_hole_longer_than_a_page_asked_to_its_end_a_hole_whose_asking_failed_not_marked_checked() {
+    let r = Rig::new();
+    let n = 1200i64;
+    {
+        let mut f = r.fake.lock();
+        f.now_ms = (T0 + n * 60 + 20) * 1000;
+        f.flaky = (T0 + 300 * 60, T0 + 549 * 60); // 250 bars missing on the first pass, pages of 100
+    }
+    r.col.set_markets(vec!["BINANCE:BTCUSDT".into()]);
+    r.col.start();
+    assert!(r.col.wait_idle(20_000).await);
+    assert_eq!(r.store.state("BINANCE:BTCUSDT", TF).count, n);
+    assert!(r.store.gaps("BINANCE:BTCUSDT", TF).is_empty());
+    r.col.stop();
+    // a store whose hole could not be asked for: both hosts down
+    let q = Rig::new();
+    {
+        let mut f = q.fake.lock();
+        f.now_ms = (T0 + 600 * 60 + 20) * 1000;
+        f.outage = (T0 + 200 * 60, T0 + 209 * 60);
+    }
+    // (the Qt test cut the network once 590 bars were in, before the hole was asked for; this collector, answered at
+    // once, has asked for it by then: here the hole's own request is the one that finds the network down)
+    q.fake.lock().holes_down = true;
+    q.col.set_markets(vec!["BINANCE:BTCUSDT".into()]);
+    q.col.start();
+    q.col.wait_idle(5000).await;
+    assert_eq!(q.store.state("BINANCE:BTCUSDT", TF).count, 590);
+    let gaps = q.store.gaps("BINANCE:BTCUSDT", TF);
+    assert_eq!(gaps.len(), 1);
+    assert!(!gaps[0].checked); // asked again next run
+    q.col.stop();
+}
+
 // ------------------------------------------------------------------------------------------------ indicators
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_indicators_computed_while_a_later_first_day_trims_the_series_leave_no_row_before_its_first_bar() {
+    let bars = minute_fixture();
+    let m = "BINANCE:BTCUSDT";
+    let st = tmp_store();
+    st.add(m, 60, bars.clone()).await;
+    let ind = indicators_on(st, vec![60]).await;
+    ind.set_piece(400);
+    ind.start();
+    assert!(until(20_000, || st.ind_state(m, 60).count > 0).await);
+    let mut later = default_spec();
+    later.start = bars[2500].t;
+    st.set_pair_spec(m, spec_to_json(&later)).await;
+    let v = version_of(&later);
+    assert!(until(30_000, || !ind.busy() && st.ind_state(m, 60).version == v && st.ind_state(m, 60).count == st.state(m, 60).count).await);
+    st.wait().await;
+    assert!(st.indicators(m, 60, 0, bars[2500].t - 1, -1).is_empty());
+    let is = st.ind_state(m, 60);
+    assert_eq!(is.count, st.state(m, 60).count);
+    assert_eq!(is.version, v);
+    ind.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn indicators_bars_written_without_a_pause_still_get_computed() {
+    let bars = minute_fixture();
+    let st = tmp_store();
+    let ind = indicators_on(st, vec![60]).await;
+    ind.start();
+    // a page every 300 ms for 4.5 s, as the collector writes them
+    for k in 0..15 {
+        let _ = st.add("BINANCE:BTCUSDT", 60, bars[k * 300..(k + 1) * 300].to_vec());
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+    assert!(st.ind_state("BINANCE:BTCUSDT", 60).count > 0); // computed while the pages were still coming
+    assert!(ind.wait_idle(60_000).await);
+    assert_eq!(st.ind_state("BINANCE:BTCUSDT", 60).count, 4500);
+    ind.shutdown();
+}
+
 fn minute_fixture() -> Vec<Kline> {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/charts/core/fixtures/binance-btcusdt-1m.csv");
     let text = std::fs::read_to_string(p).unwrap_or_default();
@@ -951,6 +1084,69 @@ async fn archive_collector_depth_and_open_interest_stored_and_deleted_when_untic
     let back = spec_from_json(&spec_to_json(&s));
     assert!(!back.depth && back.open_interest && !back.live_book);
     col.stop();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn footprint_collector_a_market_removed_or_a_later_first_day_deletes_its_days_a_paused_pair_writes_nothing() {
+    let m = "BINANCE:BTCUSDT";
+    let (st, col, fake) = archive_rig(fp_spec(&["spot", "perp"], utc_day(2026, 11, 18))).await;
+    {
+        let mut f = fake.lock();
+        f.files.insert(SPOT18.into(), fixture("spot-2026-11-18-head.zip"));
+        f.files.insert(PERP18.into(), fixture("perp-2026-11-18-head.zip"));
+    }
+    st.set_paused(m, true);
+    st.wait().await;
+    col.start();
+    col.wait_idle(3000).await;
+    assert!(fake.lock().asked.is_empty());
+    assert!(st.footprint_days(m, "spot").is_empty());
+    st.set_paused(m, false);
+    st.wait().await;
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    col.sync_now();
+    assert!(col.wait_idle(20_000).await);
+    assert_eq!((st.footprint_days(m, "spot").len(), st.footprint_days(m, "perp").len()), (1, 1));
+    // perp no longer recorded: its day goes, spot stays
+    st.set_pair_spec(m, spec_to_json(&fp_spec(&["spot"], utc_day(2026, 11, 18)))).await;
+    col.wait_idle(3000).await;
+    assert!(st.footprint_days(m, "perp").is_empty());
+    assert_eq!(st.footprint_days(m, "spot").len(), 1);
+    // a later first day: the days before go
+    st.set_pair_spec(m, spec_to_json(&fp_spec(&["spot"], utc_day(2026, 11, 19)))).await;
+    col.wait_idle(3000).await;
+    assert!(st.footprint_days(m, "spot").is_empty());
+    // spec round trip: the venues in their order, none written when empty
+    let s = spec_from_json(&spec_to_json(&fp_spec(&["perp", "spot"], 1786060800)));
+    assert_eq!(s.footprint, vec!["spot".to_string(), "perp".to_string()]);
+    assert_eq!(s.footprint_start, 1786060800);
+    assert!(spec_from_json(&spec_to_json(&fp_spec(&[], 0))).footprint.is_empty());
+    assert!(spec_to_json(&fp_spec(&[], 0)).get("footprint").is_none());
+    col.stop();
+}
+
+#[test]
+fn footprint_a_minutes_values_poc_value_area_imbalances() {
+    let base = level_of(65000.0);
+    let lv = |bid: f32, ask: f32| Level { bid, ask };
+    //                 level:   0           1            2           3            4
+    let m = Minute {
+        t: utc_day(2026, 11, 18), base, levels: vec![lv(1.0, 0.0), lv(2.0, 0.5), lv(1.0, 9.0), lv(0.0, 4.0), lv(0.5, 0.5)],
+        sell: 4.5, buy: 14.0, trades: 12, low: level_mid(base), open: level_mid(base), high: level_mid(base + 4), close: level_mid(base + 4),
+        ..Default::default()
+    };
+    let s = stats_of(&m);
+    assert_eq!(s.levels, 5);
+    assert!((s.poc - level_mid(base + 2)).abs() < 1e-9); // 10 at level 2
+    assert!((s.poc_volume - 10.0).abs() < 1e-9);
+    // 70 % of 18.5 = 12.95: POC 10, then the larger neighbour (level 3: 4) → 14
+    assert!((s.va_low - level_low(base + 2)).abs() < 1e-9);
+    assert!((s.va_high - level_low(base + 4)).abs() < 1e-9);
+    // ask(2) 9 ≥ 3 × bid(1) 2 → buy imbalance at 2; ask(3) 4 ≥ 3 × bid(2) 1 → at 3; ask(4) 0.5 against bid(3) 0 → at 4
+    // (a level inside the bar where nobody sold counts as 0); bid(0) 1 vs ask(1) 0.5: 1 ≥ 1.5 no
+    assert_eq!((s.buy_imbalances, s.sell_imbalances), (3, 0));
+    assert_eq!((s.buy_stacks, s.sell_stacks), (1, 0)); // three in a row
+    assert_eq!(stats_of(&Minute::default()).levels, 0);
 }
 
 // ------------------------------------------------------------------------------------------------ order flow features
