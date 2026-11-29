@@ -84,6 +84,9 @@ class Gesture {
   }
 }
 
+/** The RangeWindow rules, for the unit tests (src-tauri/crates/dw-charts/tests/ui/range_window.test.mjs). */
+export const rangeWindow = { windowPx, barsFor, clampPan, windowOf, viewOf, hitPart, Gesture, MIN_PX, LINEAR_PX, MIN_BARS }
+
 export class Navigator {
   canvas: HTMLCanvasElement
   private hover: Part = 'none'

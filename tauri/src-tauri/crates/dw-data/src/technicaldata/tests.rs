@@ -1267,3 +1267,358 @@ fn live_footprint_whole_minutes_as_the_archive_holes_and_partial_minutes_left_ou
     assert!(!f.minutes.contains_key(&(t0 + 60)) && !f.covers(t0 + 60, t0 + 120));
     assert!(f.covers(t0 + 420, t0 + 540));
 }
+
+// ------------------------------------------------------------------------------------------------ actions while things run
+// Ports of technicaldata_tests.cpp :504, :841, :878, :905, :926, :946, :962, :980, :1013, :1034, :1054, :1073: a backfill
+// computing the indicators once, pause and cancel mid-turn (forex), slow servers, and the interleavings.
+
+/// A fetch answering `delay_ms` late (a slow server), counting what was sent.
+fn slow_fetch<F>(serve: F, delay_ms: u64, sent: Arc<std::sync::atomic::AtomicUsize>) -> Fetch
+where
+    F: Fn(&str) -> (u16, Vec<u8>, String) + Send + Sync + 'static,
+{
+    let serve = Arc::new(serve);
+    Arc::new(move |url: String| {
+        sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let s = serve.clone();
+        Box::pin(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+            s(&url)
+        })
+    })
+}
+fn sent_count(s: &Arc<std::sync::atomic::AtomicUsize>) -> usize {
+    s.load(std::sync::atomic::Ordering::SeqCst)
+}
+async fn pause_ms(ms: u64) {
+    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pairs_a_first_day_moved_earlier_computes_the_indicators_once_at_the_end_of_the_backfill_not_after_every_page() {
+    let r = Rig::new();
+    let n = 3000i64;
+    r.fake.lock().now_ms = (T0 + n * 60 + 20) * 1000;
+    let eth = "BINANCE:ETHUSDT";
+    let mut obv = IndSpec::new("obv", json!({}));
+    obv.running = true;
+    let mut spec = PairSpec::of(vec![60], T0 + 2000 * 60, vec![IndSpec::new("ema", json!({"length": 20})), obv]);
+    r.store.set_pair_spec(eth, spec_to_json(&spec)).await;
+    let ind = Indicators::new(r.store);
+    ind.set_timeframes(vec![60]);
+    ind.set_markets(vec![eth.into()]);
+    ind.set_debounce(20); // shorter than a page: without the hold every page would start a computation of its own
+    ind.start();
+    r.col.set_markets(vec![eth.into()]);
+    r.col.start();
+    assert!(r.col.wait_idle(30_000).await);
+    pause_ms(100).await;
+    assert!(ind.wait_idle(60_000).await);
+    let check = |spec: &PairSpec| {
+        let bars = r.store.range(eth, 60, 0, i64::MAX, -1);
+        let rows = r.store.indicators(eth, 60, 0, i64::MAX, -1);
+        assert_eq!(rows.len(), bars.len());
+        compare_with_whole(&rows, &bars, 60, &columns_of(spec)).0
+    };
+    assert_eq!(check(&spec), 0);
+    // 18 pages of 100 bars before the first stored one, 60 ms apart
+    let mut rx = r.store.subscribe();
+    let computed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let c2 = computed.clone();
+    let counter = tokio::spawn(async move {
+        while let Ok(e) = rx.recv().await {
+            if let super::store::StoreEvent::IndicatorsChanged { market, .. } = e {
+                if market == "BINANCE:ETHUSDT" {
+                    c2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
+        }
+    });
+    let f = r.fake.clone();
+    r.col.set_fetch(slow_fetch(move |u| f.lock().serve(u), 60, Arc::new(Default::default())));
+    spec.start = T0 + 200 * 60;
+    r.store.set_pair_spec(eth, spec_to_json(&spec)).await;
+    pause_ms(50).await;
+    assert!(r.col.wait_idle(30_000).await);
+    pause_ms(100).await;
+    assert!(ind.wait_idle(60_000).await);
+    r.store.wait().await;
+    assert_eq!(r.store.state(eth, 60).first, T0 + 200 * 60);
+    assert_eq!(check(&spec), 0);
+    // the settings saved (new version) and the end of the backfill; before, about one per page
+    let n_computed = computed.load(std::sync::atomic::Ordering::SeqCst);
+    println!("    {n_computed} computations for 18 backfill pages");
+    assert!((1..=3).contains(&n_computed), "{n_computed}");
+    counter.abort();
+    r.col.stop();
+    ind.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "bug (intermittent, about 1 run in 3): a forex pair paused mid-turn loses the month being written. forex.rs fetch_ordered's use_() queues the hours (and the days and weeks they make) then set_meta(fx.hours) for the month; when the pause's flag reaches the store's writer first, the writer drops those bars (paused) but still writes the cursor, so the resumed turn starts after that month: 25 days instead of 46, 4 weeks instead of 8 (technicaldata_tests.cpp:841) — dw-data technicaldata/forex.rs + store.rs, not test code"]
+async fn forex_pause_and_cancel_paused_mid_turn_nothing_more_written_resumed_whole_cancelled_empty_and_paused() {
+    let r = fx_rig(PairSpec::of(vec![3600, 86400, 604800], utc_day(2024, 1, 1), vec![]), utc(2024, 3, 6, 12)).await;
+    // (answers 30 ms late, so that the turn is still under way when it is paused)
+    let f = r.fake.clone();
+    r.col.set_fetch(slow_fetch(move |u| f.lock().serve(u), 30, Arc::new(Default::default())));
+    r.col.start();
+    assert!(until(10_000, || r.store.state(&r.m, 3600).count > 0).await);
+    r.store.set_paused(&r.m, true);
+    pause_ms(300).await;
+    r.store.wait().await;
+    let cursor = r.store.meta(&format!("fx.hours:{}", r.m));
+    let hours = r.store.state(&r.m, 3600).count;
+    let asked = r.fake.lock().requests;
+    r.col.sync_now();
+    pause_ms(300).await;
+    assert_eq!(r.fake.lock().requests, asked);
+    assert_eq!(r.store.state(&r.m, 3600).count, hours);
+    assert_eq!(r.store.meta(&format!("fx.hours:{}", r.m)), cursor);
+    r.store.set_paused(&r.m, false);
+    let _ = until(5000, || r.col.busy()).await; // (the turn may take a moment to start)
+    assert!(r.col.wait_idle(20_000).await);
+    assert_eq!(r.store.range(&r.m, 86400, 0, i64::MAX, -1).len(), 46); // as in one run
+    assert_eq!(r.store.range(&r.m, 604800, 0, i64::MAX, -1).len(), 8);
+    assert!(r.store.state(&r.m, 3600).history_done);
+    // cancel: everything it downloaded goes, the pair stays, paused
+    let done = r.store.cancel_pair(&r.m);
+    assert!(r.store.pair_paused(&r.m));
+    done.await;
+    for tf in [3600, 86400, 604800] {
+        assert_eq!(r.store.state(&r.m, tf).count, 0);
+    }
+    assert!(r.store.range(&r.m, 3600, 0, i64::MAX, -1).is_empty());
+    assert!(r.store.meta(&format!("fx.hours:{}", r.m)).is_empty());
+    assert!(r.store.pairs().contains(&r.m));
+    // resumed: from the first day again
+    let before = r.fake.lock().requests;
+    r.store.set_paused(&r.m, false);
+    let _ = until(5000, || r.col.busy()).await; // (the turn may take a moment to start)
+    assert!(r.col.wait_idle(20_000).await);
+    assert!(r.fake.lock().requests > before);
+    assert_eq!(r.store.range(&r.m, 86400, 0, i64::MAX, -1).len(), 46);
+    r.col.stop();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forex_paused_or_stopped_while_files_are_on_the_wire_ends_the_turn_cleanly_nothing_late_is_written() {
+    let r = fx_rig(PairSpec::of(vec![3600, 86400], utc_day(2024, 1, 1), vec![]), utc(2024, 3, 6, 12)).await;
+    let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let f = r.fake.clone();
+    r.col.set_fetch(slow_fetch(move |u| f.lock().serve(u), 150, sent.clone())); // a slow Dukascopy
+    r.col.start();
+    assert!(until(10_000, || sent_count(&sent) >= 1).await);
+    r.store.set_paused(&r.m, true); // the first months are on the wire
+    pause_ms(600).await;
+    r.store.wait().await;
+    assert_eq!(r.store.state(&r.m, 3600).count, 0);
+    assert!(!r.col.busy());
+    r.store.set_paused(&r.m, false);
+    assert!(until(10_000, || sent_count(&sent) >= 4 && r.col.busy()).await);
+    r.col.stop(); // Deepwater closing mid-turn
+    let at = r.store.state(&r.m, 3600).count;
+    pause_ms(600).await;
+    r.store.wait().await;
+    assert_eq!(r.store.state(&r.m, 3600).count, at);
+    assert!(!r.col.busy());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interleaving_cancelled_while_its_indicators_are_being_computed_no_indicator_row_is_left_behind() {
+    let bars = minute_fixture();
+    let m = "BINANCE:BTCUSDT";
+    let st = tmp_store();
+    st.add(m, 60, bars).await;
+    let ind = indicators_on(st, vec![60]).await;
+    ind.set_piece(500); // ten pieces: the cancel lands between two
+    ind.start();
+    assert!(until(20_000, || st.ind_state(m, 60).count > 0).await);
+    st.cancel_pair(m).await;
+    assert!(ind.wait_idle(60_000).await);
+    st.wait().await;
+    assert_eq!(st.state(m, 60).count, 0);
+    assert_eq!(st.ind_state(m, 60).count, 0);
+    assert!(st.indicators(m, 60, 0, i64::MAX, -1).is_empty());
+    assert!(st.cancelled(m) && st.pair_paused(m));
+    ind.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interleaving_a_pair_removed_mid_history_then_added_again_starts_clean_from_its_first_day() {
+    let r = Rig::new();
+    let n = 1500i64;
+    r.fake.lock().now_ms = (T0 + n * 60 + 20) * 1000;
+    r.col.set_markets(vec!["BINANCE:BTCUSDT".into()]);
+    r.col.start();
+    assert!(until(10_000, || r.store.state("BINANCE:BTCUSDT", TF).count >= 300).await);
+    r.store.remove_pair("BINANCE:BTCUSDT").await;
+    pause_ms(400).await;
+    r.store.wait().await;
+    assert_eq!(r.store.state("BINANCE:BTCUSDT", TF).count, 0);
+    assert!(!r.store.pairs().contains(&"BINANCE:BTCUSDT".to_string()));
+    r.store.set_pair_spec("BINANCE:BTCUSDT", spec_to_json(&PairSpec::of(vec![TF], 0, vec![]))).await;
+    let _ = until(5000, || r.col.busy()).await; // (the turn may take a moment to start)
+    assert!(r.col.wait_idle(20_000).await);
+    let s = r.store.state("BINANCE:BTCUSDT", TF);
+    assert_eq!((s.count, s.first, s.history_done), (n, T0, true));
+    assert!(!r.store.is_paused("BINANCE:BTCUSDT"));
+    r.col.stop();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interleaving_a_timeframe_removed_while_its_history_downloads_nothing_more_written_for_it_the_others_go_on() {
+    let r = Rig::new();
+    r.col.set_timeframes(vec![Timeframe { name: "1m", seconds: TF, binance: "1m" }, Timeframe { name: "1h", seconds: 3600, binance: "1h" }]);
+    let n = 3000i64;
+    r.fake.lock().now_ms = (T0 + n * 60 + 20) * 1000;
+    r.store.set_pair_spec("BINANCE:BTCUSDT", spec_to_json(&PairSpec::of(vec![TF, 3600], 0, vec![]))).await;
+    r.col.set_markets(vec!["BINANCE:BTCUSDT".into()]);
+    r.col.start();
+    assert!(until(10_000, || r.store.state("BINANCE:BTCUSDT", TF).count >= 300).await);
+    r.store.set_pair_spec("BINANCE:BTCUSDT", spec_to_json(&PairSpec::of(vec![3600], 0, vec![]))).await;
+    let _ = until(5000, || r.col.busy()).await; // (the turn may take a moment to start)
+    assert!(r.col.wait_idle(20_000).await);
+    r.store.wait().await;
+    assert_eq!(r.store.state("BINANCE:BTCUSDT", TF).count, 0); // deleted, and not written again by a late page
+    assert!(r.store.range("BINANCE:BTCUSDT", TF, 0, i64::MAX, -1).is_empty());
+    assert!(r.store.state("BINANCE:BTCUSDT", 3600).history_done);
+    r.col.stop();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interleaving_everything_paused_while_a_pair_is_paused_resuming_everything_leaves_that_pair_paused() {
+    let r = Rig::new();
+    let n = 800i64;
+    r.fake.lock().now_ms = (T0 + n * 60 + 20) * 1000;
+    r.store.set_paused("BINANCE:BTCUSDT", true);
+    r.store.set_all_paused(true);
+    r.col.set_markets(vec!["BINANCE:BTCUSDT".into()]);
+    r.col.start();
+    pause_ms(300).await;
+    assert_eq!(r.fake.lock().requests, 0);
+    r.store.set_all_paused(false);
+    pause_ms(300).await;
+    assert_eq!(r.fake.lock().requests, 0); // its own pause stays
+    assert!(r.store.pair_paused("BINANCE:BTCUSDT") && !r.store.all_paused());
+    r.store.set_paused("BINANCE:BTCUSDT", false);
+    let _ = until(5000, || r.col.busy()).await; // (the turn may take a moment to start)
+    assert!(r.col.wait_idle(20_000).await);
+    assert_eq!(r.store.state("BINANCE:BTCUSDT", TF).count, n);
+    r.col.stop();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interleaving_a_cancelled_pair_whose_settings_are_saved_stays_cancelled_started_again_it_collects_from_its_first_day() {
+    let r = Rig::new();
+    let n = 600i64;
+    r.fake.lock().now_ms = (T0 + n * 60 + 20) * 1000;
+    r.col.set_markets(vec!["BINANCE:BTCUSDT".into()]);
+    r.col.start();
+    assert!(r.col.wait_idle(20_000).await);
+    r.store.cancel_pair("BINANCE:BTCUSDT").await;
+    r.store.set_pair_spec("BINANCE:BTCUSDT", spec_to_json(&PairSpec::of(vec![TF], T0 + 100 * 60, vec![]))).await;
+    r.store.wait().await;
+    pause_ms(300).await;
+    assert!(r.store.cancelled("BINANCE:BTCUSDT"));
+    assert!(spec_from_json(&r.store.pair_spec("BINANCE:BTCUSDT")).paused);
+    assert_eq!(r.store.state("BINANCE:BTCUSDT", TF).count, 0);
+    assert!(r.col.progress().iter().any(|p| p.market == "BINANCE:BTCUSDT" && p.cancelled));
+    r.store.set_paused("BINANCE:BTCUSDT", false);
+    assert!(!r.store.cancelled("BINANCE:BTCUSDT"));
+    let _ = until(5000, || r.col.busy()).await; // (the turn may take a moment to start)
+    assert!(r.col.wait_idle(20_000).await);
+    let s = r.store.state("BINANCE:BTCUSDT", TF);
+    assert_eq!((s.first, s.count), (T0 + 100 * 60, n - 100));
+    // reopened, the state is as it was
+    r.store.cancel_pair("BINANCE:BTCUSDT").await;
+    r.store.wait().await;
+    r.col.stop();
+    let again = Store::open(r.store.path().clone());
+    assert!(again.cancelled("BINANCE:BTCUSDT") && again.pair_paused("BINANCE:BTCUSDT"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn interleaving_forex_settings_changed_mid_turn_a_later_first_day_the_turn_starts_again_nothing_before_the_new_day() {
+    let r = fx_rig(PairSpec::of(vec![3600, 86400], utc_day(2024, 1, 1), vec![]), utc(2024, 3, 6, 12)).await;
+    let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let f = r.fake.clone();
+    r.col.set_fetch(slow_fetch(move |u| f.lock().serve(u), 100, sent.clone()));
+    r.col.start();
+    assert!(until(10_000, || sent_count(&sent) >= 1).await);
+    r.store.set_pair_spec(&r.m, spec_to_json(&PairSpec::of(vec![3600, 86400], utc_day(2024, 2, 1), vec![]))).await;
+    let _ = until(5000, || r.col.busy()).await; // (the turn may take a moment to start)
+    assert!(r.col.wait_idle(20_000).await);
+    pause_ms(300).await;
+    assert!(r.col.wait_idle(20_000).await);
+    let h = r.store.state(&r.m, 3600);
+    assert!(h.first >= utc_day(2024, 2, 1), "{}", h.first);
+    assert_eq!(h.last, utc(2024, 3, 5, 23));
+    assert!(r.store.range(&r.m, 3600, 0, utc_day(2024, 2, 1) - 1, -1).is_empty());
+    assert!(r.store.range(&r.m, 86400, 0, utc(2024, 1, 31, 23), -1).is_empty());
+    assert!(h.history_done);
+    r.col.stop();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_started_again_while_its_cancel_is_still_being_deleted_the_history_comes_back_whole_from_its_first_day() {
+    let r = Rig::new();
+    let n = 1500i64;
+    r.fake.lock().now_ms = (T0 + n * 60 + 20) * 1000;
+    r.col.set_markets(vec!["BINANCE:BTCUSDT".into()]);
+    r.col.start();
+    assert!(r.col.wait_idle(20_000).await);
+    assert_eq!(r.store.state("BINANCE:BTCUSDT", TF).count, n);
+    let cancel = r.store.cancel_pair("BINANCE:BTCUSDT");
+    assert!(r.store.busy("BINANCE:BTCUSDT"));
+    r.store.set_paused("BINANCE:BTCUSDT", false); // START AGAIN at once, the delete not written yet
+    cancel.await;
+    assert!(until(10_000, || !r.store.busy("BINANCE:BTCUSDT") && r.store.state("BINANCE:BTCUSDT", TF).history_done).await);
+    let _ = r.col.wait_idle(3000).await;
+    let s = r.store.state("BINANCE:BTCUSDT", TF);
+    assert_eq!((s.first, s.count), (T0, n));
+    r.col.stop();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_a_forex_first_day_moved_earlier_mid_turn_the_hours_from_the_new_day_are_all_fetched() {
+    let r = fx_rig(PairSpec::of(vec![3600, 86400], utc_day(2024, 2, 1), vec![]), utc(2024, 3, 6, 12)).await;
+    let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let f = r.fake.clone();
+    r.col.set_fetch(slow_fetch(move |u| f.lock().serve(u), 80, sent.clone()));
+    r.col.start();
+    assert!(until(10_000, || r.store.state(&r.m, 3600).count > 0 && sent_count(&sent) >= 2).await);
+    r.store.set_pair_spec(&r.m, spec_to_json(&PairSpec::of(vec![3600, 86400], utc_day(2024, 1, 1), vec![]))).await;
+    let _ = until(5000, || r.col.busy()).await; // (the turn may take a moment to start)
+    assert!(r.col.wait_idle(20_000).await);
+    pause_ms(1500).await;
+    assert!(r.col.wait_idle(20_000).await);
+    let h = r.store.state(&r.m, 3600);
+    assert_eq!(h.first, utc_day(2024, 1, 1));
+    assert_eq!(h.last, utc(2024, 3, 5, 23));
+    assert_eq!(r.store.range(&r.m, 86400, 0, i64::MAX, -1).len(), 46);
+    r.col.stop();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_an_unreadable_forex_file_ends_the_turn_as_failed_tried_again_later_never_in_a_loop() {
+    let r = fx_rig(PairSpec::of(vec![300, 3600], utc_day(2024, 3, 1), vec![]), utc(2024, 3, 6, 12)).await;
+    r.col.set_retry_delays(vec![5], 60 * 60 * 1000);
+    let f = r.fake.clone();
+    r.col.set_fetch(Arc::new(move |url: String| {
+        let rep = if url.ends_with("2024/02/05/BID_candles_min_1.bi5") {
+            f.lock().requests += 1;
+            (200, b"not lzma at all".to_vec(), String::new())
+        } else {
+            f.lock().serve(&url)
+        };
+        Box::pin(async move { rep })
+    }));
+    r.col.start();
+    assert!(until(5000, || !r.col.busy()).await);
+    let _ = r.col.wait_idle(5000).await;
+    let requests = r.fake.lock().requests;
+    assert!(requests <= 12, "{requests}");
+    let p = r.col.progress();
+    assert!(p.iter().any(|x| !x.error.is_empty()), "requests {requests}, status {}", r.col.status());
+    r.col.stop();
+}

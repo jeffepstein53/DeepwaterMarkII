@@ -27,3 +27,7 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 flate2 = "1"
 sha1 = "0.10"
 base64 = "0.22"
+
+[dev-dependencies]
+# the fake network of the tests (dw_core::net::testing)
+dw-core = { path = "../dw-core", features = ["test-net"] }

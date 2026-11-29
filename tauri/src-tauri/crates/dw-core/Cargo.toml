@@ -20,3 +20,7 @@ log.workspace = true
 dirs.workspace = true
 regex = "1"
 plist = "1"
+
+[features]
+# The fake network of the tests (net::testing): enabled only in other crates' [dev-dependencies], refused in release builds.
+test-net = []

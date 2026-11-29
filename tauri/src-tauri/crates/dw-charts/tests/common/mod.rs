@@ -16,6 +16,38 @@ pub fn data_fixture(name: &str) -> PathBuf {
 pub fn qt_fixture(name: &str) -> PathBuf {
     root().join("quant-terminal/test/fixtures").join(name)
 }
+/// The Pine definitions of the built-ins (docs/charts/pine/<id>.pine).
+pub fn pine_definitions() -> PathBuf {
+    root().join("docs/charts/pine")
+}
+/// Seeded random numbers for the tests' made-up data (the Qt tests' std::mt19937 role; only invariants are checked
+/// on such data, so the generator itself does not matter).
+pub struct TestRng(pub u64);
+impl TestRng {
+    pub fn next_u32(&mut self) -> u32 {
+        // splitmix64
+        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        ((z ^ (z >> 31)) >> 32) as u32
+    }
+    /// [0, 1)
+    pub fn uniform(&mut self) -> f64 {
+        self.next_u32() as f64 / 4294967296.0
+    }
+    pub fn normal(&mut self, sd: f64) -> f64 {
+        let (u, v) = (self.uniform().max(1e-12), self.uniform());
+        sd * (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+    }
+}
+/// A folder of its own for one test, emptied first.
+pub fn temp_dir(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("dw-charts-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
 pub fn read_json(p: &PathBuf) -> Value {
     serde_json::from_slice(&std::fs::read(p).unwrap_or_else(|e| panic!("cannot open {}: {e}", p.display()))).unwrap()
 }

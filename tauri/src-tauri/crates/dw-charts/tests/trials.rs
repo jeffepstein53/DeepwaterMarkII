@@ -221,6 +221,48 @@ fn pbo_across_tries() {
     assert!(good.pbo.pbo < 0.1);
 }
 
+fn equity_of(day0: i64, d: &[f32]) -> Vec<EquityPoint> {
+    let mut e = vec![EquityPoint { time: day0 * 86400, value: 10000.0 }];
+    let mut v = 10000.0f64;
+    for (i, x) in d.iter().enumerate() {
+        v *= 1.0 + *x as f64;
+        e.push(EquityPoint { time: (day0 + i as i64) * 86400 + 86399, value: v });
+    }
+    e
+}
+
+#[test]
+fn quant_checks_with_the_registry_count_the_other_strategies_and_gate_pbo_across_them() {
+    let reg = Registry::new(&temp_db("withreg"));
+    let d0 = 20000;
+    let fam = backtest_family("BINANCE:BTCUSDT", 86400);
+    for k in 0..4u32 {
+        let mut t = user(&format!("other{k}"), 0.0);
+        t.family = fam.clone();
+        set_returns(&mut t, &equity_of(d0, &daily_series(120, 0.0005 * k as f64, 10 + k)));
+        reg.add(&t);
+    }
+    let mut me = user("me", 0.0);
+    me.family = fam.clone();
+    let eq = equity_of(d0, &daily_series(120, 0.001, 99));
+    set_returns(&mut me, &eq);
+    reg.add(&me); // its own row is left out of the others
+    let gate = || quant::Gate { key: "dsr".into(), label: "Deflated Sharpe".into(), value: "old".into(), pass: false };
+    let mut c = quant::Checks { trial_sharpes: vec![0.05, 0.02, -0.01], base_sharpe: me.sharpe, gates: vec![gate()], ..Default::default() };
+    with_registry_checks(&mut c, &eq, &fam, "me", &reg, 0);
+    assert_eq!(c.trials, 7);
+    assert!(c.gates[0].value.contains("after 7 tries on this data: 3 nearby settings and 4 other strategies"), "{}", c.gates[0].value);
+    assert_eq!(c.gates.len(), 2);
+    assert_eq!(c.gates[1].key, "pbo_tries");
+    assert!(c.gates[1].value.contains("of the 5 strategies"), "{}", c.gates[1].value);
+    assert_eq!(c.passed, c.gates.iter().filter(|g| g.pass).count() as i64);
+    // alone on its data: nothing changes
+    let mut alone = quant::Checks { gates: vec![gate()], ..Default::default() };
+    with_registry_checks(&mut alone, &eq, &backtest_family("BINANCE:ETHUSDT", 86400), "me", &reg, 0);
+    assert_eq!(alone.gates.len(), 1);
+    assert_eq!(alone.gates[0].value, "old");
+}
+
 // ------------------------------------------------------------------------------------------------ agent eval
 
 #[test]
