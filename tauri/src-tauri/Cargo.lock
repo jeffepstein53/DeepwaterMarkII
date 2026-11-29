@@ -1445,11 +1445,20 @@ version = "2.5.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "dw-charts",
  "dw-core",
+ "dw-data",
+ "dw-economy",
  "dw-market",
+ "dw-positioning",
+ "hex",
  "log",
+ "parking_lot",
+ "regex",
  "serde",
  "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
  "tokio",
 ]
 

@@ -1,0 +1,104 @@
+/* AI › ML (the Qt app's MlPage), measured at 1600x966. */
+.ml-page { position: absolute; inset: 0; background: var(--bg); display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; overflow: hidden; }
+.ml-page.narrow { gap: 8px; padding: 8px 12px; }
+.ml-head { display: flex; align-items: center; gap: 12px; flex: none; min-height: 30px; min-width: 0; }
+.ml-title { font: 700 13px var(--mono); letter-spacing: 1.7px; color: var(--accent-text); white-space: nowrap; }
+.ml-desc { font: 11px var(--mono); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ml-env { font: 10px var(--mono); white-space: nowrap; user-select: text; }
+.ml-page.phone .ml-env { white-space: normal; flex: 1; }
+.ml-installline { font: 10px var(--mono); color: var(--text-mute); flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -4px; }
+.ml-fams { display: flex; align-items: center; gap: 14px; flex: none; min-width: 0; }
+.ml-famdesc { font: 12px var(--sans); color: var(--text-dim); min-width: 0; line-height: 1.3; }
+.ml-famscroll { overflow-x: auto; scrollbar-width: none; flex: none; }
+.ml-famscroll::-webkit-scrollbar { display: none; }
+.ml-body { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.ml-body > .dw-panel { min-width: 0; }
+.ml-col-data, .ml-col-model { flex: 4 1 0; }
+.ml-col-runs { flex: 6 1 0; }
+.ml-page.narrow .ml-body > .dw-panel { flex: 1 1 0; }
+.ml-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 6px; }
+.ml-scroll > * { flex: none; }
+.ml-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+/* text */
+.ml-micro { font: 9px var(--mono); letter-spacing: 2.4px; color: var(--text-mute); line-height: 1.35; }
+.ml-t { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.22; user-select: text; }
+.ml-t.mono10 { font: 10px var(--mono); } .ml-t.mono11 { font: 11px var(--mono); } .ml-t.mono12 { font: 12px var(--mono); }
+.ml-t.sans10 { font: 10px var(--sans); } .ml-t.sans11 { font: 11px var(--sans); } .ml-t.sans12 { font: 12px var(--sans); }
+.ml-t.b { font-weight: 700; } .ml-t.db { font-weight: 600; }
+.ml-t.micro { font: 9px var(--mono); letter-spacing: 2.4px; }
+.ml-grid { display: grid; row-gap: 3px; align-items: baseline; line-height: 1.25; }
+.ml-grid .ml-t { line-height: 1.25; }
+.ml-grid .ml-t { white-space: nowrap; }
+.ml-grid .ml-t.wrap { white-space: normal; }
+.ml-grid.groups .ml-t { white-space: pre-wrap; }
+.ml-page.phone .ml-grid { column-gap: 8px !important; }
+.ml-page.phone .ml-grid > div:first-child .ml-t, .ml-page.phone .ml-grid .ml-t.sans11 { white-space: normal; }
+
+/* buttons */
+.ml-btn { font: 700 10px var(--mono); letter-spacing: 1.2px; color: var(--text-dim); background: transparent; border: 1px solid var(--border); border-radius: 3px;
+  padding: 4px 10px; cursor: pointer; white-space: nowrap; flex: none; }
+.ml-btn:hover:not(:disabled) { color: var(--text); border-color: var(--border-hi); }
+.ml-btn:disabled { color: var(--text-mute); cursor: default; }
+.ml-btn.primary { background: var(--accent); color: var(--on-accent); border: 0; padding: 6px 14px; }
+.ml-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 80%, var(--text)); color: var(--on-accent); }
+.ml-btn.primary:disabled { background: var(--panel-alt); color: var(--text-mute); }
+.ml-page.phone .ml-btn, .ml-page.phone .touch { min-height: 34px; }
+
+/* form */
+.ml-select { position: relative; display: inline-flex; min-width: 0; }
+.ml-select select { appearance: none; -webkit-appearance: none; width: 100%; min-width: 0; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 3px;
+  color: var(--text); font: 12px var(--mono); padding: 4px 22px 4px 8px; height: 27px; outline: none; cursor: pointer; text-overflow: ellipsis; }
+.ml-select select:focus { border-color: var(--accent); }
+.ml-select::after { content: ''; position: absolute; right: 10px; top: 8px; width: 6px; height: 6px; border-right: 1.5px solid var(--text); border-bottom: 1.5px solid var(--text);
+  transform: rotate(45deg); pointer-events: none; }
+.ml-select.dis select { color: var(--text-mute); cursor: default; }
+.ml-select.dis::after { border-color: var(--text-mute); }
+.ml-page.phone .ml-select select { height: 34px; }
+.ml-spin { display: inline-flex; align-items: center; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 3px; height: 26px; padding: 0 0 0 3px;
+  color: var(--text); font: 12px var(--mono); min-width: 0; }
+.ml-spin:focus-within { border-color: var(--accent); }
+.ml-spin input { background: transparent; border: 0; outline: none; color: inherit; font: inherit; padding: 0; width: 5ch; min-width: 1ch; flex: none; }
+.ml-spin .sfx { white-space: pre; flex: 1; }
+.ml-spin .arrows { display: flex; flex-direction: column; margin-left: auto; padding: 0 4px; font-size: 7px; line-height: 9px; color: var(--text-dim); cursor: pointer; user-select: none; }
+.ml-spin .arrows i { font-style: normal; }
+.ml-spin.dis { color: var(--text-mute); }
+.ml-page.phone .ml-spin { height: 34px; }
+.ml-edit { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 3px; color: var(--text); font: 12px var(--mono); padding: 4px 8px; height: 28px; outline: none;
+  min-width: 0; }
+.ml-edit:focus { border-color: var(--accent); }
+.ml-edit::placeholder { color: var(--text-mute); }
+.ml-page.phone .ml-edit { height: 34px; }
+.ml-check { display: inline-flex; align-items: center; gap: 6px; font: 12px var(--sans); color: var(--text); cursor: pointer; white-space: nowrap; }
+.ml-check input { accent-color: var(--accent); margin: 0; }
+
+/* lists */
+.ml-list { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 3px; overflow-y: auto; font: 11px var(--mono); color: var(--text); }
+.ml-item { padding: 3px 4px; display: flex; align-items: center; gap: 8px; min-height: 17px; cursor: default; user-select: none; }
+.ml-algo .ml-item { padding: 4px 9px; height: 23px; box-sizing: border-box; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-item.sel { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.ml-item.off { color: var(--text-mute); cursor: default; }
+.ml-feat .ml-item { padding: 6px 12px; cursor: pointer; }
+.ml-page.phone .ml-item { padding-top: 8px; padding-bottom: 8px; }
+.ml-box { width: 12px; height: 12px; border: 1px solid var(--text-mute); border-radius: 2px; flex: none; box-sizing: border-box; }
+.ml-box.on { border-color: var(--up); background: color-mix(in srgb, var(--up) 59%, transparent); }
+.ml-page.phone .ml-box { width: 18px; height: 18px; }
+.ml-progress { height: 8px; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 3px; flex: none; overflow: hidden; box-sizing: border-box; }
+.ml-progress > i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.ml-runscroll { overflow-y: auto; overflow-x: hidden; flex: none; }
+.ml-result { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 6px; padding: 6px 6px 0 0; }
+.ml-result > * { flex: none; }
+.ml-runsbody { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.ml-page.short .ml-runsbody { flex-direction: row; gap: 10px; }
+.ml-page.short .ml-runsbody .ml-runscroll { flex: 4 1 0; max-height: none !important; height: auto !important; }
+.ml-page.short .ml-runsbody .ml-result { flex: 5 1 0; }
+.ml-mini { display: flex; flex-direction: column; gap: 6px; }
+
+/* question */
+.ml-modal { position: fixed; inset: 0; z-index: 5000; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; }
+.ml-ask { background: var(--panel); border: 1px solid var(--border-hi); padding: 18px 20px; max-width: 520px; display: flex; flex-direction: column; gap: 12px;
+  font: 12px var(--sans); color: var(--text); white-space: pre-wrap; }
+.ml-ask b { font-size: 13px; }
+/* the DATA column widens when its rows need it (Technical data: timeframes, rows and order flow on one row), as Qt's layout does */
+.ml-page:not(.narrow) .ml-body > .dw-panel.ml-col-data { min-width: min-content; }
+.ml-page:not(.narrow) .ml-col-data .ml-scroll { min-width: min-content; }
