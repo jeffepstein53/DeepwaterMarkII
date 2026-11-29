@@ -328,9 +328,10 @@ mod tests {
         let txt = "# Deepwater bridge\n#platform=MT5;login=7654321;currency=eur;broker=Demo;deposits=5000;times=verified\nticket;symbol;side;lots;open_utc;open_price;close_utc;close_price;sl;tp;commission;swap;profit;comment\n\
                    42;EURUSD;buy;0.10;1763280000;1.08;1763283600;1.09;0;0;-0.7;0;100;hello\n";
         let tmp = dir.join("Deepwater_MT5_7654321.tmp");
+        // the delay counts from the folder's first change (the .tmp written: inotify reports it at once on Linux)
+        let t0 = std::time::Instant::now();
         std::fs::write(&tmp, txt).unwrap();
         std::fs::rename(&tmp, dir.join("Deepwater_MT5_7654321.csv")).unwrap();
-        let t0 = std::time::Instant::now();
         while state().lock().st != St::Synced && t0.elapsed() < std::time::Duration::from_secs(5) {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }

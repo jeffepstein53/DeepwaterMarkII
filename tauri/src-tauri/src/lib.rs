@@ -226,6 +226,8 @@ fn notification_clicks(app: &tauri::App) {
         let page = a.notification().and_then(|n| n.extra().get("page")).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let h = handle.clone();
         let _ = handle.run_on_main_thread(move || {
+            // a phone brings the app forward itself when its notification is tapped
+            #[cfg(desktop)]
             if let Some(w) = h.get_webview_window("main") {
                 if w.is_minimized().unwrap_or(false) {
                     let _ = w.unminimize();

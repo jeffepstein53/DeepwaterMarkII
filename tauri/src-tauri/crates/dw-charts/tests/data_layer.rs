@@ -228,7 +228,17 @@ fn market_info_earnings_dividends_news() {
         &json!({"date": "2026-11-12", "symbol": "US:AAPL", "ticker": "AAPL", "name": "Apple", "exDate": "11/12/2026", "payDate": "11/16/2026", "recordDate": "11/12/2026", "amount": 0.27, "annual": 1.08})
     ));
     let news: Value = serde_json::from_slice(&slurp("nasdaq-news-aapl.json")).unwrap();
-    same_array(&market_info::nasdaq_news_rows(&news), &read_json(&data_fixture("nasdaq-news-aapl.expected.json")), "news");
+    // "Nov 15, 2026" is read in local time (as JavaScript's Date.parse): the expected file was written in Paris (CET in
+    // November), so its times move by the difference between this machine's zone and Paris's
+    let mut want_news = read_json(&data_fixture("nasdaq-news-aapl.expected.json"));
+    for v in want_news.as_array_mut().unwrap() {
+        if let Some(t) = v["time"].as_i64() {
+            let paris = chrono::DateTime::from_timestamp_millis(t).unwrap().naive_utc() + chrono::Duration::hours(1);
+            let local = chrono::Local.from_local_datetime(&paris).earliest().unwrap().timestamp_millis();
+            v["time"] = json!(local);
+        }
+    }
+    same_array(&market_info::nasdaq_news_rows(&news), &want_news, "news");
     for (t, b) in [("BTCUSDT", "BTC"), ("ETH-USD", "ETH"), ("SOLUSDT.P", "SOL"), ("XBTUSD", "BTC"), ("USDT", "BTC")] {
         assert_eq!(market_info::coin_base(t), b);
     }

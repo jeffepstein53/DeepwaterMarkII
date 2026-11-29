@@ -650,12 +650,46 @@ pub async fn start(tries: u16) -> Result<u16, String> {
     let app = axum::Router::new().fallback(handle);
     PORT.store(port, Ordering::Relaxed);
     tokio::spawn(async move {
-        if let Err(e) = axum::serve(listener, app).await {
-            log::warn!("[charts] local API stopped: {e}");
+        loop {
+            let (stream, _) = match listener.accept().await {
+                Ok(x) => x,
+                Err(e) => {
+                    log::warn!("[charts] local API: {e}");
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    continue;
+                }
+            };
+            let app = app.clone();
+            tokio::spawn(serve_connection(stream, app));
         }
     });
     log::info!("[charts] local API on http://localhost:{port}");
     Ok(port)
+}
+
+/// One connection: HTTP/1.1 through hyper, then a lingering close. A request refused from its head (413, 403) leaves
+/// its body unread; closing a socket with unread data makes Windows send a reset that also throws away the answer the
+/// client has not read yet. So the write side is shut first and what still comes is read and dropped (at most 2 s or
+/// 8 MB), as web servers do, before the socket closes.
+async fn serve_connection(stream: tokio::net::TcpStream, app: axum::Router) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let svc = hyper::service::service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+        let app = app.clone();
+        async move { tower::ServiceExt::oneshot(app, req.map(Body::new)).await }
+    });
+    let conn = hyper::server::conn::http1::Builder::new().serve_connection(hyper_util::rt::TokioIo::new(stream), svc).without_shutdown();
+    let Ok(parts) = conn.await else { return };
+    let mut s = parts.io.into_inner();
+    let _ = s.shutdown().await;
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut left: usize = 8 << 20;
+    let end = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    while left > 0 {
+        match tokio::time::timeout_at(end, s.read(&mut buf)).await {
+            Ok(Ok(n)) if n > 0 => left = left.saturating_sub(n),
+            _ => break,
+        }
+    }
 }
 
 /// What the app does at launch (the Qt launch()): load the custom indicators, start the alerts checker (one per data
