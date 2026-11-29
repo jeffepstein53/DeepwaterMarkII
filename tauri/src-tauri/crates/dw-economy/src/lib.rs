@@ -181,33 +181,43 @@ pub fn register(r: &mut Registry) {
     r.method("macro.yieldCurve", |a: Iso| async move { Ok(curves::curve(&a.iso2).await) });
 
     // ---------------------------------------------------------------------------------------- central banks
-    r.method("banks.list", |_: J| async {
+    r.method("centralbanks.list", |_: J| async {
         banks::ensure_loaded();
         Ok(banks::banks().iter().map(banks::view).collect::<Vec<_>>())
     });
-    r.method("banks.get", |a: KeyArg| async move {
+    r.method("centralbanks.get", |a: KeyArg| async move {
         banks::ensure_loaded();
         Ok(banks::bank(&a.key).map(|b| banks::view(&b)))
     });
-    r.method("banks.setActive", |a: OwnerActive| async move {
+    r.method("centralbanks.setActive", |a: OwnerActive| async move {
         banks::set_active(&a.owner, a.active);
         Ok(())
     });
-    r.method("banks.refreshOdds", |a: MaxAge| async move {
+    r.method("centralbanks.refreshOdds", |a: MaxAge| async move {
         banks::refresh_odds(a.max_age_sec.unwrap_or(300));
         Ok(())
     });
-    r.method("banks.polymarket", |_: J| async {
+    r.method("centralbanks.polymarket", |_: J| async {
         let (ok, status) = banks::polymarket();
         Ok(serde_json::json!({ "reachable": ok, "status": status }))
     });
-    r.method("banks.decisionText", |a: En| async move { Ok(banks::decision_text_shown(&a.en)) });
+    r.method("centralbanks.decisionText", |a: En| async move { Ok(banks::decision_text_shown(&a.en)) });
 
     // ---------------------------------------------------------------------------------------- key figures
     r.method("checks.list", |_: J| async {
         let items = tokio::task::spawn_blocking(keyfigures::compute).await?;
         Ok(Checks { summary: keyfigures::summary(&items), items: items.iter().map(keyfigures::view).collect(), checked_at: chrono::Utc::now() })
     });
+    // the names the app shell's watchdog and Sources › Data check read (dw-app)
+    r.method("checks.items", |_: J| async {
+        let items = tokio::task::spawn_blocking(keyfigures::compute).await?;
+        Ok(items.iter().map(keyfigures::view).collect::<Vec<_>>())
+    });
+    r.method("checks.summary", |_: J| async {
+        let items = tokio::task::spawn_blocking(keyfigures::compute).await?;
+        Ok(keyfigures::summary(&items))
+    });
+    r.method("checks.loading", |_: J| async { Ok(store::store().lock().loading()) });
     r.method("checks.item", |a: CheckArg| async move {
         let items = tokio::task::spawn_blocking(keyfigures::compute).await?;
         Ok(items.iter().find(|i| i.ccy == a.ccy && i.figure == a.figure).map(keyfigures::view))

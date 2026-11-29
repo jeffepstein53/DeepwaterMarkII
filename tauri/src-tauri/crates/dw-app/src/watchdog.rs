@@ -137,7 +137,7 @@ pub async fn look() {
         if let Some(Value::Array(items)) = optional("checks.items", Value::Null).await {
             for it in items {
                 let s = |k: &str| it.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let (verdict, figure, ccy) = (s("verdict"), s("figure"), s("ccy"));
+                let (verdict, figure, ccy) = (s("verdict").to_lowercase(), s("figure"), s("ccy"));
                 if verdict != "differ" && verdict != "late" && (verdict != "missing" || loading) {
                     continue;
                 }
@@ -158,7 +158,8 @@ pub async fn look() {
         if let Some(Value::Array(events)) = optional("calendar.missingResults", Value::Null).await {
             for e in events {
                 let s = |k: &str| e.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let t = e.get("time").and_then(|v| v.as_i64()).and_then(|m| Utc.timestamp_millis_opt(m).single()).unwrap_or(now);
+                let t = e.get("time").and_then(|v| v.as_i64().and_then(|m| Utc.timestamp_millis_opt(m).single())
+                    .or_else(|| v.as_str().and_then(|x| chrono::DateTime::parse_from_rfc3339(x).ok()).map(|d| d.with_timezone(&Utc)))).unwrap_or(now);
                 out.push(blank(Kind::Result, format!("result:{}", s("key")), "news/calendar", format!("{} · {}", s("currency"), s("title")),
                     trf("checks", "Published at %1, no figure yet", &[&hm(t)])));
             }

@@ -102,6 +102,9 @@ Qt reference screenshots (built Qt app, given in your task as <qt build>):
 `DW_PROFILE=<tmp>/qt-profile DW_CACHE_DIR=<shared cache> ../tools/shot.sh <tab/sub> out.png 9000 1600x1042 <qt build>`
 Compare both side by side and iterate until they match (layout, fonts, colours, spacing, labels, hover states).
 
+`cargo test` binaries without `DW_PROFILE` run in a temporary profile automatically (dw-core paths); never
+remove that guard.
+
 Port the Qt unit tests of your domain (`../tests/<domain>`) to `cargo test` where they test computations.
 
 ## Done means

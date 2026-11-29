@@ -164,6 +164,8 @@ pub fn register(r: &mut Registry) {
         let sk = a.key.clone();
         Ok(tokio::task::spawn_blocking(move || calendar::recorded_releases(&sk)).await?)
     });
+    // the app shell's watchdog: releases still without a figure 30 min after their time
+    r.method("calendar.missingResults", |_: J| async move { Ok(calendar::missing_results(1800, None).iter().map(calendar::EventView::of).collect::<Vec<_>>()) });
     r.method("calendar.missing", |a: LateArgs| async move { Ok(calendar::missing_results(a.late_sec.unwrap_or(1800), None).iter().map(calendar::EventView::of).collect::<Vec<_>>()) });
     r.method("calendar.recordedWeeks", |_: J| async { Ok(calendar::recorded_weeks()) });
     r.method("calendar.refresh", |_: J| async {

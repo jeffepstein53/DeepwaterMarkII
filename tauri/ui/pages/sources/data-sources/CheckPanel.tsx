@@ -50,11 +50,11 @@ export function CheckPanel({ phone }: { phone: boolean }) {
     let ccy = ''
     for (const it of f.items) {
       if (it.ccy !== ccy) { ccy = it.ccy; figures.push({ head: true, left: ccy, mark: '', mid: '', right: '', tip: '', tone: 0 }) }
-      const v = String(it.verdict ?? '')
+      const v = String(it.verdict ?? '').toLowerCase()
       const tone = v === 'agree' ? 1 : v === 'differ' ? 2 : v === 'alone' ? 0 : 3
       const left = it.figureName ?? it.figure ?? ''
       const mid = [it.valueText ?? it.value ?? '', it.periodText ?? '', it.sourceText ? '·  ' + it.sourceText : ''].filter(Boolean).join('  ')
-      const right = it.others ?? ''
+      const right = it.othersText ?? (typeof it.others === 'string' ? it.others : '')
       figures.push({ tone, mark: it.verdictName ?? v.toUpperCase(), left, mid, right,
         tip: left + ': ' + mid + (right ? '\n' + t('checks', 'Other sources: %1', right) : '') + (it.line ? '\n' + it.line : '') })
     }

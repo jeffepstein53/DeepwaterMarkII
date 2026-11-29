@@ -22,9 +22,24 @@ fn root() -> &'static PathBuf {
     })
 }
 
-/// The test profile folder (`DW_PROFILE`), if any.
+/// The test profile folder (`DW_PROFILE`), if any. A `cargo test` binary (target/<profile>/deps/…) without
+/// `DW_PROFILE` gets a temporary profile of its own: tests never read or write the user's data (a test once created
+/// the user's settings.json, 2026-11-29).
 pub fn profile_dir() -> Option<PathBuf> {
-    std::env::var_os("DW_PROFILE").filter(|v| !v.is_empty()).map(PathBuf::from)
+    static P: OnceLock<Option<PathBuf>> = OnceLock::new();
+    P.get_or_init(|| {
+        if let Some(p) = std::env::var_os("DW_PROFILE").filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(p));
+        }
+        let exe = std::env::current_exe().ok()?;
+        let in_deps = exe.parent().and_then(|p| p.file_name()).map(|n| n == "deps").unwrap_or(false);
+        let in_target = exe.components().any(|c| c.as_os_str() == "target");
+        if in_deps && in_target {
+            return Some(std::env::temp_dir().join(format!("deepwater-cargo-test-{}", std::process::id())));
+        }
+        None
+    })
+    .clone()
 }
 
 fn ensure(p: PathBuf) -> PathBuf {

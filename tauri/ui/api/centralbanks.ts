@@ -30,12 +30,12 @@ export interface Bank {
   otherOdds: OtherOdds[]; pictureAt: string | null
 }
 
-export const banksList = () => call<Bank[]>('banks.list')
+export const banksList = () => call<Bank[]>('centralbanks.list')
 /** By id, code, currency or iso2. */
-export const bank = (key: string) => call<Bank | null>('banks.get', { key })
-export const banksSetActive = (owner: string, active: boolean) => call<void>('banks.setActive', { owner, active })
+export const bank = (key: string) => call<Bank | null>('centralbanks.get', { key })
+export const banksSetActive = (owner: string, active: boolean) => call<void>('centralbanks.setActive', { owner, active })
 /** Fed and ECB odds older than maxAgeSec (default 300) are asked again now. */
-export const refreshOdds = (maxAgeSec?: number) => call<void>('banks.refreshOdds', { maxAgeSec })
-export const polymarketStatus = () => call<{ reachable: boolean; status: string }>('banks.polymarket')
+export const refreshOdds = (maxAgeSec?: number) => call<void>('centralbanks.refreshOdds', { maxAgeSec })
+export const polymarketStatus = () => call<{ reachable: boolean; status: string }>('centralbanks.polymarket')
 /** A decision's English text (as Facts stores it) in the interface language. */
-export const decisionText = (en: string) => call<string>('banks.decisionText', { en })
+export const decisionText = (en: string) => call<string>('centralbanks.decisionText', { en })
