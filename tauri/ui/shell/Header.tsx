@@ -149,13 +149,15 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     }
     return SUBFITS[2]
   }, [width, main, lang()])
+  const subsRight = subs.reduce((a, s) => a + measure(t('nav', s.label).toUpperCase(), subFont(sfit.px), sfit.sp) + sfit.pad + 4, 16) - 4
   const loc = locale()
   const pad2 = (n: number) => String(n).padStart(2, '0')
   const hms = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`
+  // QLocale's "ddd dd MMM": "Sun 29 Nov" in English, "dim. 29 nov." in French (as Intl writes them)
   const dayMon = () => {
-    const wd = new Intl.DateTimeFormat(loc, { weekday: 'short' }).format(now).replace('.', '')
-    const mo = new Intl.DateTimeFormat(loc, { month: 'short' }).format(now).replace('.', '')
-    return `${wd.charAt(0).toUpperCase() + wd.slice(1)} ${pad2(now.getDate())} ${mo.charAt(0).toUpperCase() + mo.slice(1)}  ${hms}`
+    const wd = new Intl.DateTimeFormat(loc, { weekday: 'short' }).format(now)
+    const mo = new Intl.DateTimeFormat(loc, { month: 'short' }).format(now)
+    return `${wd} ${pad2(now.getDate())} ${mo}  ${hms}`
   }
   const utc = `UTC ${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}`
   const tabX = tabsStart(fit.word)
@@ -165,12 +167,14 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     onMouseLeave: () => setTip(null),
   })
   const issuesTip = [...issues.slice(0, 8).map((i) => `${i.title}: ${i.detail}`), ...(issues.length > 8 ? ['…'] : [])].join('\n')
+  // the Qt rectangles: 26 px squares 4 px apart (36 px on a phone: a finger's size), the ⚠ with its count left of them
+  const box = compact ? { width: 36, height: 36 } : { width: 26, height: 26 }
   const icons = (
     <>
-      {issues.length ? <button className="icon" style={{ width: checkW - 4 }} onClick={() => shellHooks.navigate('sources/sources')} {...tipOn(issuesTip)}><CheckIcon issues={issues} /></button> : null}
-      <button className="icon" onClick={onUpdate} style={{ width: compact ? 36 : UPDATE_W - 4, height: compact ? 36 : 26 }} {...tipOn(t('update', 'Updates'))}><UpdateIcon u={updR.data} /></button>
-      <button className="icon help" onClick={onHelp} style={{ width: compact ? 18 : HELP_W - 12 }}>?</button>
-      <button className="icon" onClick={onOptions} style={{ width: compact ? 36 : 26, height: compact ? 36 : 26 }}><Gear /></button>
+      {issues.length ? <button className="icon" style={{ width: checkW - 4, height: box.height, justifyContent: 'flex-start', paddingLeft: 3 }} onClick={() => shellHooks.navigate('sources/sources')} {...tipOn(issuesTip)}><CheckIcon issues={issues} /></button> : null}
+      <button className="icon" onClick={onUpdate} style={box} {...tipOn(t('update', 'Updates'))}><UpdateIcon u={updR.data} /></button>
+      <button className="icon" onClick={onHelp} style={box}><span className="ring">?</span></button>
+      <button className="icon" onClick={onOptions} style={box}><Gear /></button>
     </>
   )
   const layer = <ShellLayer main={main} sub={sub} onNavigate={onNavigate} />
@@ -179,16 +183,28 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     const mainLabel = t('nav', TABS[main].label).toUpperCase()
     const subLabel = subs.length > 1 ? t('nav', subs[sub].label).toUpperCase() : ''
     const c = pal()
+    // the Qt layout: ☰ 4..48, the label from 56; the icons from the right (gear, ?, update 40 px apart, then ⚠); the time
+    // when the label keeps more than 140 px beside it
+    const hm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`
+    const left = 56
+    let right = width - 8 - 36 - 2 * 40 - checkW - 10
+    const showTime = right - measure(hm, clockFont, 0.5) - left > 140
+    if (showTime) right -= measure(hm, clockFont, 0.5) + 14
+    const whereFont = `700 12px ${FONT.mono}`
+    const both = !subLabel || measure(`${mainLabel} › ${subLabel}`, whereFont, 1.4) <= right - left
     return (
       <div ref={ref} className="dw-header compact" style={{ height: COMPACT_HEIGHT }}>
-        <div className="crow">
+        {/* a tap on the left half opens the menu, as the Qt header */}
+        <div className="crow" onClick={(e) => { if (!(e.target as HTMLElement).closest('button') && e.clientX < width / 2) setDrawer(true) }}>
           <button className="menu" onClick={() => setDrawer(true)} aria-label="menu">
             <svg width="22" height="16" viewBox="-11 -8 22 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round">{[-6, 0, 6].map((y) => <line key={y} x1={-9} y1={y} x2={9} y2={y} />)}</svg>
           </button>
-          <span className="where" onClick={() => setDrawer(true)}>
-            {subLabel ? <><span style={{ color: c.textDim }}>{mainLabel} › </span><span style={{ color: c.accent }}>{subLabel}</span></> : <span style={{ color: c.accent }}>{mainLabel}</span>}
+          <span className="where">
+            {!subLabel ? <span style={{ color: c.accent }}>{mainLabel}</span>
+              : both ? <><span style={{ color: c.textDim }}>{mainLabel} › </span><span style={{ color: c.accent }}>{subLabel}</span></>
+              : <span style={{ color: c.accent }}>{subLabel}</span>/* the page's own name first */}
           </span>
-          {width > 380 ? <span className="ctime">{`${pad2(now.getHours())}:${pad2(now.getMinutes())}`}</span> : null}
+          {showTime ? <span className="ctime">{hm}</span> : null}
           <div className="right">{extra}{icons}</div>
         </div>
         <NavDrawer open={drawer} main={main} sub={sub} onPick={onNavigate} onClose={() => setDrawer(false)} />
@@ -225,7 +241,8 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
             </button>
           ))}
         </nav>
-        <span className="desc">{t('nav', subs[sub].description)}</span>
+        {/* the page's description right of the sub-tabs, when it keeps more than 120 px */}
+        {width - subsRight - 24 - 16 > 120 ? <span className="desc">{t('nav', subs[sub].description)}</span> : null}
       </div>
       {layer}{tipEl}
     </div>

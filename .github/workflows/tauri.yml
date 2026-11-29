@@ -5,6 +5,12 @@
 #   Deepwater-<version>-macos.dmg, Deepwater-<version>-win64-setup.exe (NSIS), Deepwater-<version>-linux.AppImage
 # (plus the .deb, .msi and .app.tar.gz Tauri also makes). Nothing is published: a release is made by hand from the
 # artifacts (updates are switched off in 2.5.0: no repository is set).
+#
+# Each system builds for its own processor (macOS: Apple silicon, as the Qt app's release; Windows and Linux: x86-64).
+# The deepwater-llm sidecar (bundle.externalBin "binaries/deepwater-llm") is built by crates/dw-llm-helper's build
+# script, a build-dependency of the app: it runs for the machine that builds, so a native build finds
+# binaries/deepwater-llm-<its target triple>[.exe] (aarch64-apple-darwin, x86_64-pc-windows-msvc,
+# x86_64-unknown-linux-gnu). A cross build (--target …) would need that file built for the target first.
 name: Tauri
 
 on:
@@ -24,9 +30,9 @@ jobs:
         include:
           - name: macos
             os: macos-14
-            args: --target universal-apple-darwin
-            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
-            bundle: tauri/src-tauri/target/universal-apple-darwin/release/bundle
+            args: ''
+            rust_targets: ''
+            bundle: tauri/src-tauri/target/release/bundle
           - name: windows
             os: windows-latest
             args: ''
@@ -44,11 +50,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Linux packages (WebKitGTK, AppImage tools)
+      - name: Linux packages (WebKitGTK 4.1, tray, AppImage tools, CMake for the sidecar)
         if: matrix.name == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev
+          sudo apt-get install -y build-essential cmake curl wget file libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libssl-dev libxdo-dev libfuse2
+
+      - name: NASM (aws-lc, the TLS of the HTTP client)
+        if: matrix.name == 'windows'
+        uses: ilammy/setup-nasm@v1
 
       - uses: actions/setup-node@v4
         with:
@@ -72,11 +83,15 @@ jobs:
         working-directory: tauri
         run: npx tsc --noEmit
 
-      - name: Tests (account, app, sources)
+      - name: French texts
+        working-directory: tauri
+        run: node scripts/i18n-check.mjs
+
+      - name: Tests (core, app, account, sources)
         working-directory: tauri/src-tauri
         env:
           DW_PROFILE: ${{ runner.temp }}/dw-test-profile
-        run: cargo test -p dw-account -p dw-app -p dw-sources
+        run: cargo test -p dw-core -p dw-app -p dw-account -p dw-sources
 
       - name: Build the app
         working-directory: tauri

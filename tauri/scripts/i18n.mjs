@@ -1,5 +1,6 @@
-// Converts the Qt Linguist files (../translations/*_fr.ts) into i18n/fr.json: { context: { english: french } }.
-// The interface (ui/core/i18n.ts) and Rust (dw-core::i18n) read that file. Run: node scripts/i18n.mjs
+// Converts the Qt Linguist files (../translations/*_fr.ts) into i18n/fr.json: { context: { english: french } }, with
+// i18n/fr-tauri.json (the French of the texts only the Tauri app has) merged in. The interface (ui/core/i18n.ts) and Rust
+// (dw-core::i18n) read fr.json. Run: node scripts/i18n.mjs; node scripts/i18n-check.mjs lists the texts without French.
 // Once Qt is gone, i18n/fr.json is the source and translations/ can be removed.
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -30,5 +31,12 @@ if (existsSync(dir)) {
     }
   }
 }
-writeFileSync(join(here, '..', 'i18n', 'fr.json'), JSON.stringify(out, null, 0) + '\n')
+// the French of texts only the Tauri app has (same shape; an entry there wins over the Qt one)
+const extra = join(here, '..', 'i18n', 'fr-tauri.json')
+if (existsSync(extra))
+  for (const [c, m] of Object.entries(JSON.parse(readFileSync(extra, 'utf8')))) Object.assign((out[c] ??= {}), m)
+// one message a line: several people add texts at once, a merge then touches only their lines
+const lines = Object.keys(out).sort().map((c) => `${JSON.stringify(c)}: {\n` +
+  Object.entries(out[c]).map(([en, fr]) => `  ${JSON.stringify(en)}: ${JSON.stringify(fr)}`).join(',\n') + '\n}')
+writeFileSync(join(here, '..', 'i18n', 'fr.json'), `{\n${lines.join(',\n')}\n}\n`)
 console.log(`i18n/fr.json: ${Object.keys(out).length} contexts, ${Object.values(out).reduce((a, m) => a + Object.keys(m).length, 0)} messages`)

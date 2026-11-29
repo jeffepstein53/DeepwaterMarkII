@@ -18,6 +18,7 @@ pub mod settings;
 pub mod sources;
 pub mod tools;
 mod core_methods;
+mod qt_prefs;
 
 pub use rpc::Registry;
 pub use sources::{Access, Source};

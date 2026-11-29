@@ -6,6 +6,7 @@
 import { Suspense, useEffect, useMemo, useState, Component, type ReactNode } from 'react'
 import { PageContext } from '../core/page'
 import { t } from '../core/i18n'
+import { call } from '../core/ipc'
 import { pageComponent, hasPage, preloadPage } from './registry'
 import { TABS, findPage } from './nav'
 
@@ -48,9 +49,25 @@ export function schedulePreloads(delayMs: number) {
   setTimeout(next, delayMs)
 }
 
+/** Paper orders fill from the Charts page's quotes and pages are made on first visit: when the saved paper account has
+ *  working orders, the Charts page is made now (hidden), so its stops, targets and limits fire without a visit (the Qt
+ *  app's MainWindow::keepPaperOrdersWatched, 3 s after launch). */
+async function keepPaperOrdersWatched() {
+  const id = 'charts/charts'
+  if (!hasPage(id)) return
+  try {
+    const st = await call<Record<string, any>>('charts.stateGet')
+    if (Array.isArray(st?.paper?.orders) && st.paper.orders.length) mountHidden?.(id)
+  } catch { /* no Charts state yet */ }
+}
+
 export function PageHost({ current }: { current: string }) {
   const [visited, setVisited] = useState<string[]>([])
-  useEffect(() => { mountHidden = (id) => setVisited((v) => (v.includes(id) ? v : [...v, id])); return () => { mountHidden = null } }, [])
+  useEffect(() => {
+    mountHidden = (id) => setVisited((v) => (v.includes(id) ? v : [...v, id]))
+    const h = setTimeout(keepPaperOrdersWatched, 3000)
+    return () => { mountHidden = null; clearTimeout(h) }
+  }, [])
   const list = useMemo(() => (visited.includes(current) ? visited : [...visited, current]), [visited, current])
   if (list !== visited) queueMicrotask(() => setVisited(list))
   return (

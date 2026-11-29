@@ -114,6 +114,10 @@ pub fn start() {
 pub async fn look() {
     let now = Utc::now();
     let from = state().lock().from.unwrap_or(now);
+    if crate::keep_fresh() {
+        // the figures compared stay current while no page shows them, each at its own pace
+        optional("macro.ensure", json!({ "deep": false })).await;
+    }
     let mut out: Vec<Issue> = vec![];
     let blank = |kind: Kind, key: String, page: &str, title: String, detail: String| Issue { kind, key, title, detail, since: 0, page: page.into() };
     // ---- sources that have stopped answering
@@ -150,7 +154,9 @@ pub async fn look() {
                 let odds = figure == "Odds" || figure == "Meeting";
                 let page = if odds || figure == "Policy rate" { "economy/rates" } else { "market/fundamental-heatmap" };
                 let name = if s("figureName").is_empty() { figure.clone() } else { s("figureName") };
-                out.push(blank(if odds { Kind::Odds } else { Kind::Figure }, format!("figure:{ccy}:{figure}:{verdict}"), page,
+                // the Qt app's key (its Verdict as a number): a problem it told this week is not told again
+                let n = match verdict.as_str() { "differ" => 1, "late" => 3, _ => 4 };
+                out.push(blank(if odds { Kind::Odds } else { Kind::Figure }, format!("figure:{ccy}:{figure}:{n}"), page,
                     format!("{ccy} · {name}"), s("line")));
             }
         }

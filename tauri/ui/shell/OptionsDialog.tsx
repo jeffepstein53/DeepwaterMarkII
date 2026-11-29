@@ -2,7 +2,9 @@
 // drawn in its own theme's colours), data kept fresh in the background, alerts (system notifications), the daily backup.
 // Changes apply immediately and are saved. Esc closes. Its width follows the window (640 at most; a phone: the window's
 // width less a margin) and its content scrolls when the window is shorter than it.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { TipBox } from '../kit'
 import { t, lang, setLang } from '../core/i18n'
 import { THEMES, current, setTheme, useThemeRevision, pal, map, alpha } from '../core/theme'
 import { useEvent, useRpc } from '../core/page'
@@ -14,6 +16,8 @@ import './help.css'
 const otr = (s: string, ...a: unknown[]) => t('options', s, ...a)
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 const isWin = /Win/.test(navigator.platform)
+// iOS / Android: no daily copy (it would fill the phone's storage unseen, the Qt app's Backup::start)
+const isMobile = /iPhone|iPad|Android/.test(navigator.userAgent)
 
 export function OptionsDialog({ onClose }: { onClose: () => void }) {
   useThemeRevision()
@@ -30,6 +34,16 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
   const backup = useRpc<app.BackupStatus>('backup.status', null, [])
   useEvent('backup', () => backup.reload())
   const [zoom, setZoom] = useState(savedZoom())
+  // dragged by its title row (not on a phone: it fills the width there), as the Qt dialog
+  const [off, setOff] = useState({ x: 0, y: 0 })
+  const drag = useRef<{ x: number; y: number } | null>(null)
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
+  useEffect(() => {
+    const move = (e: MouseEvent) => { const d = drag.current; if (d) setOff({ x: e.clientX - d.x, y: e.clientY - d.y }) }
+    const up = () => { drag.current = null }
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up)
+    return () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up) }
+  }, [])
   const w = Math.min(640, size.w - (size.w < 760 ? 16 : 48))
   const narrow = w < 560
   const pad = narrow ? 16 : 26
@@ -56,10 +70,11 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
   const section = (label: string, hint: string) => <><div className="opt-label">{label}</div><div className="opt-hint">{hint}</div></>
   return (
     <div className="dw-dlg-back" style={{ background: 'transparent', ['--opt-bg' as string]: map('#0e0a05') } as React.CSSProperties} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="dw-dlg" style={{ width: w, maxHeight: size.h - 16, background: map('#0b0804') }}>
-        <i className="br tl" /><i className="br tr" /><i className="br bl" /><i className="br br2" />
+      <div className="dw-dlg" style={{ width: w, maxHeight: size.h - 16, background: map('#0b0804'), transform: off.x || off.y ? `translate(${off.x}px, ${off.y}px)` : undefined }}>
+        <i className="br tl" /><i className="br br2" />
         <div className="dw-dlg-body">
-          <div className="dw-dlg-title" style={{ margin: `0 ${pad}px` }}>
+          <div className="dw-dlg-title" style={{ margin: `0 ${pad}px` }}
+            onMouseDown={(e) => { if (!narrow && !(e.target as HTMLElement).closest('button')) { drag.current = { x: e.clientX - off.x, y: e.clientY - off.y }; e.preventDefault() } }}>
             <i className="dot" /><span className="t" style={{ marginLeft: 5 }}>{otr('OPTIONS')}</span><span style={{ flex: 1 }} />
             <button className="help-x" onClick={onClose}><svg width="14" height="14" viewBox="-7 -7 14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><line x1={-6} y1={-6} x2={6} y2={6} /><line x1={6} y1={-6} x2={-6} y2={6} /></svg></button>
           </div>
@@ -90,8 +105,10 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
                 const kind = th.id === 'deepwater' ? otr('DEFAULT') : th.dark ? otr('DARK') : otr('LIGHT')
                 const sw = [r.panel, r.accent, r.up, r.down, r.text]
                 return (
-                  <button key={th.id} title={t('theme', th.description)} onClick={() => setTheme(th.id)}
-                    style={{ position: 'relative', height: narrow ? 58 : 54, background: r.background, border: `${on ? 2 : 1}px solid ${on ? c.accent : c.border}`, borderRadius: 3, cursor: 'pointer', padding: 0, textAlign: 'left' }}>
+                  <button key={th.id} className={`opt-theme${on ? ' on' : ''}`} onClick={() => setTheme(th.id)}
+                    onMouseEnter={(e) => setTip({ x: e.clientX, y: e.clientY, text: t('theme', th.description) })}
+                    onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, text: t('theme', th.description) })} onMouseLeave={() => setTip(null)}
+                    style={{ position: 'relative', height: narrow ? 58 : 54, background: r.background, borderRadius: 3, cursor: 'pointer', padding: 0, textAlign: 'left' }}>
                     {narrow ? <>
                       <span style={{ position: 'absolute', left: 10, top: 8, right: 24, font: '700 12px var(--mono)', letterSpacing: 1, color: r.accent, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('theme', th.name).toUpperCase()}</span>
                       <span style={{ position: 'absolute', left: 10, top: 34, display: 'flex', gap: 3 }}>{sw.map((x, i) => <i key={i} style={{ width: 10, height: 10, borderRadius: 2, background: x, border: `1px solid ${r.panelLine}` }} />)}</span>
@@ -117,17 +134,20 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
                 {button(otr('TRY ONE'), () => app.alertsTry())}
               </div>
             </div>
-            <div className="opt-section">{section(otr('BACKUP'), backupHint)}</div>
-            <div style={{ display: 'flex', gap: 10 }}>
-              {button(otr('COPY NOW'), () => { app.backupRun().then(() => backup.reload()) })}
-              {button(otr('OPEN THE FOLDER'), async () => { const f = await app.backupFolder(); if (inTauri) openPath(f); else console.info('[backup] folder', f) })}
-            </div>
+            {isMobile ? null : <>
+              <div className="opt-section">{section(otr('BACKUP'), backupHint)}</div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                {button(otr('COPY NOW'), () => { app.backupRun().then(() => backup.reload()) })}
+                {button(otr('OPEN THE FOLDER'), async () => { const f = await app.backupFolder(); if (inTauri) openPath(f); else console.info('[backup] folder', f) })}
+              </div>
+            </>}
             <div style={{ marginTop: 14, minHeight: 32, display: 'flex', alignItems: 'center', font: '10px var(--mono)', letterSpacing: 1, color: c.textFaint }}>
               {otr('Changes apply immediately and are saved.  Esc closes.')}
             </div>
           </div>
         </div>
       </div>
+      {tip ? createPortal(<TipBox x={tip.x} y={tip.y}>{tip.text}</TipBox>, document.body) : null}
     </div>
   )
 }

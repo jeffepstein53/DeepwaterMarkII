@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t, lang } from '../core/i18n'
 import { pal, alpha, map, onAccent, useThemeRevision } from '../core/theme'
 import { openWebLink } from '../core/ipc'
+import { hook } from '../core/page'
 import { TABS } from './nav'
 import { parse, fold, type Chapter } from './markdown'
 
@@ -41,7 +42,8 @@ export function HelpWindow({ chapter, section, search, onClose }: { chapter: str
   const [query, setQuery] = useState(search ?? '')
   const [match, setMatch] = useState(-1)
   const [tocCur, setTocCur] = useState('')
-  const [pane, setPane] = useState(0)
+  // narrow windows: 1 the chapters, 2 the sections pulled over the text (test hook DW_HELP_PANE=1|2 with --help-page)
+  const [pane, setPane] = useState(() => Number(hook('DW_HELP_PANE') ?? 0) || 0)
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight })
   const text = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -191,7 +193,7 @@ export function HelpWindow({ chapter, section, search, onClose }: { chapter: str
   return (
     <div className="help-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="help-win" style={{ left: m, top: m, width: W, height: H, background: body, borderColor: c.borderHi }}>
-        <i className="br tl" /><i className="br tr" /><i className="br bl" /><i className="br br2" />
+        <i className="br tl" /><i className="br br2" />
         <div className="help-title">
           {leftPanel ? btn(pane === 1, true, () => setPane(pane === 1 ? 0 : 1)) : null}
           {compact ? <span className="chap" style={{ color: c.accentText, font: '700 13px var(--mono)', letterSpacing: 2 }}>{ch?.title.toUpperCase()}</span> : <>

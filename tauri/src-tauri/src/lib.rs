@@ -9,7 +9,7 @@
 //!   event `app.menu` {id}; elsewhere the interface's own keyboard shortcuts do the same (no menu bar in the window).
 //! - dev flags (unknown ones are ignored): --page tab/sub, --lang en|fr, --theme id (saved, like the Options dialog),
 //!   --size WxH (below 640x480 the minimum is lifted, to see the phone layout), --options, --updates,
-//!   --help-page chapter[#section], --help-search text. The interface opens the asked window from DW_SHELL_OPEN.
+//!   --help-page chapter[#section], --help-search text, --goto tab/sub [--goto-at ms], --quit-after ms. The interface opens the asked window from DW_SHELL_OPEN.
 use tauri::Manager;
 
 #[tauri::command]
@@ -19,6 +19,7 @@ async fn rpc(method: String, args: Option<serde_json::Value>) -> Result<serde_js
 
 struct Flags {
     size: Option<(f64, f64)>,
+    quit_after: Option<u64>,
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
@@ -51,11 +52,17 @@ fn read_flags() -> Flags {
     if let Some(q) = flag(&args, "--help-search") {
         std::env::set_var("DW_HELP_SEARCH", q);
     }
+    // --goto tab/sub [--goto-at ms]: that page later (what a visit finds after the background preloads)
+    if let Some(g) = flag(&args, "--goto") {
+        std::env::set_var("DW_GOTO", g);
+        std::env::set_var("DW_GOTO_AT", flag(&args, "--goto-at").unwrap_or_else(|| "5000".into()));
+    }
     let size = flag(&args, "--size").and_then(|s| {
         let (w, h) = s.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
     });
-    Flags { size }
+    let quit_after = flag(&args, "--quit-after").and_then(|v| v.parse().ok());
+    Flags { size, quit_after }
 }
 
 /// The lock of this data folder, or None when another Deepwater holds it (kept until the process ends: however it ends,
@@ -63,10 +70,15 @@ fn read_flags() -> Flags {
 fn acquire_instance() -> Option<std::fs::File> {
     let path = dw_core::paths::data("").join("instance.lock");
     let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).ok()?;
-    match f.try_lock() {
-        Ok(()) => Some(f),
-        Err(std::fs::TryLockError::WouldBlock) => None,
-        Err(_) => Some(f), // a file system without locks: open anyway (the Qt app's behaviour on a lock error)
+    // up to 1.5 s for a Deepwater that is just ending to let go (the Qt app's acquire(dataDir, 1500))
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    loop {
+        match f.try_lock() {
+            Ok(()) => return Some(f),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(std::fs::TryLockError::WouldBlock) => return None,
+            Err(_) => return Some(f), // a file system without locks: open anyway (the Qt app's behaviour on a lock error)
+        }
     }
 }
 
@@ -98,6 +110,34 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
     app.set_menu(Menu::with_items(app, &[&app_menu, &edit, &view, &window, &help])?)?;
     app.on_menu_event(|_, e| dw_core::events::emit("app.menu", serde_json::json!({ "id": e.id().0 })));
     Ok(())
+}
+
+/// DW_SELFTEST=1 in a test profile: a tracked child process (it must be gone once the app has quit), the menu's state
+/// and the window's for the interface's report (ShellLayer: `app.env` hands it the DW_SELFTEST_* values), then the app
+/// quits when the report is written (`app.selftest.done`), through the normal exit (children killed, quit hooks run).
+fn selftest(app: &tauri::App) {
+    #[cfg(unix)]
+    if let Ok(child) = std::process::Command::new("sleep").arg("600").spawn() {
+        std::env::set_var("DW_SELFTEST_CHILD", child.id().to_string());
+        std::mem::forget(dw_core::procs::track(Some(child.id())));
+        std::mem::forget(child);
+    }
+    #[cfg(target_os = "macos")]
+    std::env::set_var("DW_SELFTEST_MENU", app.handle().menu().map(|m| m.items().map(|i| i.len()).unwrap_or(0)).unwrap_or(0).to_string());
+    if let Some(w) = app.get_webview_window("main") {
+        std::env::set_var("DW_SELFTEST_WINDOW", format!("{}", w.inner_size().map(|s| format!("{}x{}", s.width, s.height)).unwrap_or_default()));
+    }
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        let mut rx = dw_core::events::subscribe();
+        while let Ok(e) = rx.recv().await {
+            if e.topic == "app.selftest.done" {
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                handle.exit(0);
+                break;
+            }
+        }
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -147,6 +187,17 @@ pub fn run() {
                 .build()?;
             #[cfg(target_os = "macos")]
             menu(app)?;
+            if let Some(ms) = flags.quit_after {
+                // --quit-after ms (profiling runs): the normal exit, children killed
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+                    h.exit(0);
+                });
+            }
+            if std::env::var_os("DW_SELFTEST").is_some() && dw_core::settings::is_test_profile() {
+                selftest(app);
+            }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut rx = dw_core::events::subscribe();
