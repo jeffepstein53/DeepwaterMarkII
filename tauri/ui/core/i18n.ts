@@ -26,5 +26,15 @@ export function t(context: string, text: string, ...args: unknown[]): string {
   return fill(tr || text, args)
 }
 
+/** A Qt plural text ("%n source(s)", translate(…, n)): %n is the count; English resolves "(s)" from it (the Qt app's
+ *  EnglishPlurals: "1 source", "3 sources"), French takes the singular form for 0 and 1 (Qt's numerus forms).
+ *    tn('sources', '%n source(s)', 3)   tn('ai', '%n call(s) since %1', n, when) */
+export function tn(context: string, text: string, n: number, ...args: unknown[]): string {
+  let s: string | undefined
+  if (lang() === 'fr') s = (Math.abs(n) <= 1 ? FR[context]?.[text + '\u0005one'] : undefined) || FR[context]?.[text]
+  if (!s) s = text.split('(s)').join(n === 1 ? '' : 's')
+  return fill(s, args).split('%n').join(String(n))
+}
+
 /** A translator bound to one context: `const tr = ctx('news'); tr('Calendar')`. */
 export function ctx(context: string) { return (text: string, ...args: unknown[]) => t(context, text, ...args) }

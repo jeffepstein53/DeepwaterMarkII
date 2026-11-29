@@ -22,13 +22,27 @@ async function invoke(cmd: string, args: any) {
   return tauriInvoke(cmd, args)
 }
 
+// The page a background preload is building (the Qt app's net::BackgroundScope): the calls made while it is set carry
+// it, and their requests wait behind every other request to their host until the page is opened (net.promote).
+let backgroundTag: string | null = null
+/** Runs `f` with every call it makes (synchronously) tagged as a background preload of page `tag`. */
+export function withBackground<T>(tag: string, f: () => T): T {
+  const was = backgroundTag
+  backgroundTag = tag
+  try { return f() } finally { backgroundTag = was }
+}
+
 /** Calls a Rust method registered with `r.method(name, …)`. Rejects with the error text. */
-export async function call<T = any>(method: string, args?: unknown): Promise<T> {
-  if (inTauri) return (await invoke('rpc', { method, args: args ?? null })) as T
+export function call<T = any>(method: string, args?: unknown): Promise<T> {
+  return callTagged<T>(method, args, backgroundTag)
+}
+
+async function callTagged<T>(method: string, args: unknown, bg: string | null): Promise<T> {
+  if (inTauri) return (await invoke('rpc', bg ? { method, args: args ?? null, bg } : { method, args: args ?? null })) as T
   const res = await fetch(`${bridgeBase()}/rpc`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ method, args: args ?? null }),
+    body: JSON.stringify(bg ? { method, args: args ?? null, bg } : { method, args: args ?? null }),
   })
   const j = await res.json()
   if ('error' in j) throw new Error(j.error)

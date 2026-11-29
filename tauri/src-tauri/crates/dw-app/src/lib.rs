@@ -2,6 +2,7 @@
 //! notifications through the shell), the daily backup, updates (GitHub releases + ntfy), and data kept fresh in the
 //! background. RPC methods `checks.*`, `alerts.*`, `backup.*`, `update.*`, `background.*` (ui/api/app.ts).
 pub mod alerts;
+pub mod audit;
 pub mod backup;
 pub mod updater;
 pub mod watchdog;
@@ -57,7 +58,8 @@ async fn background_tick() {
     if !keep_fresh() {
         return;
     }
-    dw_market::quotes::refresh_stale(&core_symbols(), 55_000).await;
+    // not "urgent": it must not queue ahead of a page
+    dw_market::quotes::refresh_stale_with(&core_symbols(), 55_000, false).await;
     // the risk index: reloaded when its inputs are older than 15 min (a load in progress is shared, not doubled)
     let updated = optional("risk.current", Value::Null).await.and_then(|r| r.get("updated").and_then(|u| u.as_str()).map(str::to_string));
     let age = updated
@@ -105,7 +107,10 @@ pub fn register(r: &mut Registry) {
         for k in ["positioning.myfxbookEmail", "positioning.myfxbookSession"] {
             let _ = dw_core::settings::secret_value(k);
         }
-        updater::start();
+        // not during the audits, which measure pages (the Qt app's main.cpp)
+        if std::env::var_os("DW_AUDIT").is_none() {
+            updater::start();
+        }
         // after the first page and the launch's requests (the Qt app's main.cpp: 20 s)
         let quiet = std::env::var("DW_NO_SERVICES").is_ok();
         if !quiet {
@@ -189,22 +194,37 @@ pub fn register(r: &mut Registry) {
         Ok(())
     });
 
-    // ---- the window's self-test (DW_SELFTEST=1, a test profile only): what the browser bridge cannot check — the rpc
-    // command and dw-event events in the webview, the plugins' permissions, the menu, the children killed on quit. The
-    // interface pings (an event comes back), then reports; the report goes to <data>/selftest.json and the app quits
-    // (src-tauri/src/lib.rs listens to `app.selftest.done`).
+    // ---- the window's self-test (DW_SELFTEST=1 in a test profile, or `--selftest file`): what the browser bridge
+    // cannot check (the rpc command and dw-event events in the webview, the plugins' permissions, the menu, the
+    // children killed on quit) and this platform's engines (the Qt app's app/SelfTest: a PDF written, read back by
+    // the PDF reader, its page read by the OCR). The interface pings (an event comes back), then reports; the report
+    // goes to the --selftest file (else <data>/selftest.json) and the app quits (src-tauri/src/lib.rs listens to
+    // `app.selftest.done` {ok}).
     r.method("app.selftest.ping", |a: Value| async move {
         dw_core::events::emit("app.selftest", json!({ "nonce": a.get("nonce").cloned().unwrap_or(Value::Null) }));
         Ok(())
     });
     r.method("app.selftest.report", |a: Value| async move {
-        if !dw_core::settings::is_test_profile() || std::env::var_os("DW_SELFTEST").is_none() {
-            anyhow::bail!("self-test only in a test profile with DW_SELFTEST");
+        let out = std::env::var("DW_SELFTEST_OUT").ok().filter(|f| !f.is_empty());
+        if out.is_none() && (!dw_core::settings::is_test_profile() || std::env::var_os("DW_SELFTEST").is_none()) {
+            anyhow::bail!("self-test only with --selftest, or in a test profile with DW_SELFTEST");
         }
-        let f = dw_core::paths::data("").join("selftest.json");
+        let f = out.map(std::path::PathBuf::from).unwrap_or_else(|| dw_core::paths::data("").join("selftest.json"));
         dw_core::paths::write_atomic(&f, &serde_json::to_vec_pretty(&a)?)?;
-        dw_core::events::emit("app.selftest.done", json!({ "file": f.display().to_string() }));
+        let ok = a.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
+        log::info!("[selftest] {} ({})", if ok { "ok" } else { "FAILED" }, f.display());
+        dw_core::events::emit("app.selftest.done", json!({ "file": f.display().to_string(), "ok": ok }));
         Ok(f.display().to_string())
+    });
+    // the on-device OCR the RBA / RBNZ pictures use (dw-economy ocr), on a page the interface rendered with pdf.js
+    r.method("app.selftest.ocr", |a: audit::Png| async move { audit::ocr(a).await });
+
+    // ---- the audits (--layout-audit, --perf-audit: ui/shell/audit.ts drives them): their files, the process's cost
+    r.method("app.audit.write", |a: audit::Write| async move { audit::write(a) });
+    r.method("app.audit.process", |_: Value| async { Ok(audit::process()) });
+    r.method("app.audit.done", |_: Value| async {
+        dw_core::events::emit("app.audit.done", json!({}));
+        Ok(())
     });
 
     // ---- notifications from the interface or another service (shown by the app shell)

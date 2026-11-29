@@ -17,6 +17,10 @@ struct Id {
     id: String,
 }
 #[derive(Deserialize)]
+struct Tag {
+    tag: String,
+}
+#[derive(Deserialize)]
 struct Switch {
     id: String,
     disabled: bool,
@@ -100,4 +104,6 @@ pub fn register(r: &mut Registry) {
         Ok(m)
     });
     r.method("rpc.methods", |_: Value| async { Ok(crate::rpc::method_names()) });
+    // a page opened: what was being preloaded for it goes ahead of the other pages' preloads (the Qt app's net::promote)
+    r.method("net.promote", |a: Tag| async move { Ok(crate::net::promote(&a.tag)) });
 }

@@ -33,6 +33,20 @@ pub fn trf(context: &str, text: &str, args: &[&str]) -> String {
     fill(&tr(context, text), args)
 }
 
+/// A Qt plural text ("%n source(s)", translate(…, n)) with %n the count: English resolves "(s)" from it ("1 source",
+/// "3 sources", the Qt app's EnglishPlurals), French takes the singular form for 0 and 1 (the .ts numerus forms).
+pub fn trn(context: &str, text: &str, n: i64) -> String {
+    let fr_text = is_french()
+        .then(|| {
+            let m = fr().get(context)?;
+            let one = if n.abs() <= 1 { m.get(&format!("{text}\u{5}one")).filter(|t| !t.is_empty()) } else { None };
+            one.or_else(|| m.get(text).filter(|t| !t.is_empty())).cloned()
+        })
+        .flatten();
+    let s = fr_text.unwrap_or_else(|| text.replace("(s)", if n == 1 { "" } else { "s" }));
+    s.replace("%n", &n.to_string())
+}
+
 pub fn fill(t: &str, args: &[&str]) -> String {
     let mut s = t.to_string();
     for (i, a) in args.iter().enumerate().rev() {
@@ -43,4 +57,20 @@ pub fn fill(t: &str, args: &[&str]) -> String {
 
 pub fn all_json() -> Value {
     serde_json::from_str(FR_JSON).unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn plurals_in_both_languages() {
+        crate::settings::set_value("ui.language", serde_json::json!("en"));
+        assert_eq!(super::trn("sources", "%n source(s)", 1), "1 source");
+        assert_eq!(super::trn("sources", "%n source(s)", 3), "3 sources");
+        assert_eq!(super::trn("sources", "%n source(s)", 0), "0 sources");
+        crate::settings::set_value("ui.language", serde_json::json!("fr"));
+        assert_eq!(super::trn("sources", "%n source(s)", 1), "1 source");
+        assert_eq!(super::trn("sources", "%n source(s)", 0), "0 source");
+        assert_eq!(super::trn("sources", "%n source(s)", 4), "4 sources");
+        crate::settings::set_value("ui.language", serde_json::json!("en"));
+    }
 }

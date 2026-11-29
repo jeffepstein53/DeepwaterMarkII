@@ -115,8 +115,9 @@ pub async fn look() {
     let now = Utc::now();
     let from = state().lock().from.unwrap_or(now);
     if crate::keep_fresh() {
-        // the figures compared stay current while no page shows them, each at its own pace
-        optional("macro.ensure", json!({ "deep": false })).await;
+        // the figures compared stay current while no page shows them, each at its own pace; behind the shown page's
+        // requests (the Qt app's BackgroundScope "economy/macro": opening that page promotes them)
+        dw_core::net::background("economy/macro", optional("macro.ensure", json!({ "deep": false }))).await;
     }
     let mut out: Vec<Issue> = vec![];
     let blank = |kind: Kind, key: String, page: &str, title: String, detail: String| Issue { kind, key, title, detail, since: 0, page: page.into() };

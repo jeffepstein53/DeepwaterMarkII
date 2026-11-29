@@ -27,7 +27,13 @@
     ],
     "category": "Finance",
     "shortDescription": "Deepwater market terminal",
-    "copyright": "GPL-3.0-or-later",
+    "copyright": "GNU AGPL 3.0",
+    "license": "AGPL-3.0-only",
+    "licenseFile": "../../LICENSE",
+    "resources": {
+      "../../LICENSE": "LICENSE",
+      "../../docs/charts/NOTICE.md": "NOTICE.md"
+    },
     "externalBin": [
       "binaries/deepwater-llm"
     ]

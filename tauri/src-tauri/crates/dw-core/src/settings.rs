@@ -77,9 +77,18 @@ pub fn is_test_profile() -> bool {
     crate::paths::profile_dir().is_some()
 }
 
+/// A key removed in a test profile (the Qt app's `__removed/<key>`): it no longer falls back to the user's store.
+const REMOVED: &str = "__removed.";
+
 pub fn value(key: &str) -> Option<Value> {
-    if let Some(v) = store().lock().values.get(key) {
-        return Some(v.clone());
+    {
+        let s = store().lock();
+        if let Some(v) = s.values.get(key) {
+            return Some(v.clone());
+        }
+        if s.values.contains_key(&format!("{REMOVED}{key}")) {
+            return None;
+        }
     }
     if is_test_profile() && key.starts_with("keys.") {
         return user_keys().get(key).cloned();
@@ -119,7 +128,11 @@ pub fn string_list(key: &str) -> Vec<String> {
 
 pub fn set_value(key: &str, v: Value) {
     let mut s = store().lock();
+    let marker = s.values.remove(&format!("{REMOVED}{key}")).is_some();
     if s.values.get(key) == Some(&v) {
+        if marker {
+            s.save();
+        }
         return;
     }
     s.values.insert(key.to_string(), v);
@@ -128,11 +141,19 @@ pub fn set_value(key: &str, v: Value) {
     crate::events::emit("settings", serde_json::json!({ "key": key }));
 }
 
+/// Removes a preference. In a test profile a removed `keys.*` stays removed (no fallback to the user's key).
 pub fn remove(key: &str) {
     let mut s = store().lock();
-    if s.values.remove(key).is_some() {
-        s.save();
+    let mut changed = s.values.remove(key).is_some();
+    if is_test_profile() {
+        changed |= s.values.insert(format!("{REMOVED}{key}"), Value::Bool(true)).is_none();
     }
+    if !changed {
+        return;
+    }
+    s.save();
+    drop(s);
+    crate::events::emit("settings", serde_json::json!({ "key": key }));
 }
 
 pub fn contains(key: &str) -> bool {
@@ -142,7 +163,7 @@ pub fn contains(key: &str) -> bool {
 /// Every preference except keys and secrets (the interface's startup snapshot).
 pub fn snapshot() -> Map<String, Value> {
     let mut m = store().lock().values.clone();
-    m.retain(|k, _| !k.starts_with("keys.") && !k.starts_with("secret."));
+    m.retain(|k, _| !k.starts_with("keys.") && !k.starts_with("secret.") && !k.starts_with(REMOVED));
     m
 }
 
@@ -281,4 +302,20 @@ pub mod secret {
 /// The Qt app's preferences, flattened to dotted keys (qt_prefs: the macOS plist, the Windows registry, the Linux INI).
 fn import_qt() -> Map<String, Value> {
     crate::qt_prefs::import()
+}
+
+#[cfg(test)]
+mod tests {
+    // A key removed in a test profile stays removed (the Qt app's __removed/ marker): no fallback to the user's store.
+    #[test]
+    fn removed_key_stays_removed_in_a_test_profile() {
+        assert!(super::is_test_profile());
+        super::set_value("keys.dwtestremoved", serde_json::json!("abc"));
+        assert_eq!(super::api_key("dwtestremoved"), "abc");
+        super::remove("keys.dwtestremoved");
+        assert_eq!(super::value("keys.dwtestremoved"), None);
+        assert!(!super::snapshot().keys().any(|k| k.starts_with("__removed.")));
+        super::set_value("keys.dwtestremoved", serde_json::json!("def"));
+        assert_eq!(super::api_key("dwtestremoved"), "def");
+    }
 }

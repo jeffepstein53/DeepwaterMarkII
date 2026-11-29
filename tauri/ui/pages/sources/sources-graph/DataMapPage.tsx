@@ -6,7 +6,7 @@
 // Test hooks: DW_DATAMAP_HOVER=<source id | tab/sub | tab>, DW_DATAMAP_SEARCH=<text>.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { t } from '../../../core/i18n'
+import { t, tn } from '../../../core/i18n'
 import { pal, isDark, useThemeRevision, FONT } from '../../../core/theme'
 import { hook, useEvent, useRpc } from '../../../core/page'
 import { useCanvas } from '../../../core/canvas'
@@ -269,7 +269,7 @@ export default function DataMapPage() {
     const sub = subs.find((x) => x.page === h)
     if (sub) {
       const names = src.filter((x) => x.pages.includes(sub.page)).map((x) => x.name)
-      return `${sub.label}\n${names.length ? (names.length === 1 ? t('sources', '%n source(s): ').replace('%n', '1') : t('sources', '%n source(s): ').replace('%n', String(names.length))) + names.join(', ') : t('sources', 'No outside source.')}`
+      return `${sub.label}\n${names.length ? tn('sources', '%n source(s): ', names.length) + names.join(', ') : t('sources', 'No outside source.')}`
     }
     return ''
   }
@@ -278,7 +278,7 @@ export default function DataMapPage() {
     if (!matches.length || !scroller.current) return
     scroller.current.scrollTop = Math.max(0, matches[at % matches.length] - scroller.current.clientHeight / 3)
   }, [matches, at])
-  const found = !q ? '' : !matches.length ? t('sources', 'no source') : t('sources', '%n source(s)').replace('%n', String(matches.length))
+  const found = !q ? '' : !matches.length ? t('sources', 'no source') : tn('sources', '%n source(s)', matches.length)
   const counts = t('sources', '%1 sources  ·  %2 sub-tabs  ·  %3 links', src.filter((s) => !s.local).length, subs.length,
     src.reduce((a, s) => a + s.pages.filter((p) => subIndex.has(p)).length, 0))
   const search = <input className="src-input" placeholder={t('sources', 'Search a source…')} value={query} onChange={(e) => { setQuery(e.target.value); setAt(0) }}

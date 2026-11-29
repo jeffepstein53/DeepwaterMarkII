@@ -35,6 +35,9 @@ if (existsSync(dir)) {
         const s = unescape(src[1])
         if (cm) { map[s + '\u0004' + unescape(cm[1])] = t; if (!plain[name]?.[s]) map[s] = t }
         else { map[s] = t; (plain[name] ??= {})[s] = t }
+        // a plural ("%n source(s)"): the key keeps the plural form, "source\u0005one" the singular (French: n <= 1),
+        // read by tn() / trn() (ui/core/i18n.ts, dw-core i18n.rs)
+        if (num.length > 1 && !cm && num[0][1]) map[s + '\u0005one'] = unescape(num[0][1])
       }
     }
   }

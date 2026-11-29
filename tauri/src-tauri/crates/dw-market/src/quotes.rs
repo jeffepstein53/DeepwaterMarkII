@@ -81,7 +81,7 @@ async fn poll() {
         s.into_iter().map(|a| yahoo_of(&a)).collect()
     };
     if !want.is_empty() {
-        request(want, true).await;
+        request(want, true, false).await;
     }
 }
 
@@ -108,13 +108,14 @@ pub async fn subscribe(owner: &str, symbols: &[String], active: bool, urgent: bo
         (fresh, known)
     };
     if active && !fresh.is_empty() {
-        tokio::spawn(async move { request(fresh, false).await });
+        // an urgent owner's first quotes go ahead of the Yahoo queue (the Overview's tape)
+        tokio::spawn(async move { request(fresh, false, urgent).await });
     }
     known
 }
 
 pub async fn set_active(owner: &str, active: bool) {
-    let (fresh, stale) = {
+    let (fresh, stale, urgent) = {
         let mut h = hub().lock();
         let now = now_ms();
         let Hub { subs, quotes, fetched } = &mut *h;
@@ -136,13 +137,15 @@ pub async fn set_active(owner: &str, active: bool) {
                 stale.push(yahoo_of(a));
             }
         }
-        (fresh, stale)
+        (fresh, stale, s.urgent)
     };
+    // never quoted yet: a first load (an urgent owner's goes ahead of the queue: the tape subscribes inactive and
+    // activates on show), not a refresh
     if !fresh.is_empty() {
-        tokio::spawn(async move { request(fresh, false).await });
+        tokio::spawn(async move { request(fresh, false, urgent).await });
     }
     if !stale.is_empty() {
-        tokio::spawn(async move { request(stale, true).await });
+        tokio::spawn(async move { request(stale, true, false).await });
     }
 }
 
@@ -160,8 +163,15 @@ pub fn age_ms(symbol: &str) -> Option<i64> {
 }
 
 /// Asks again every symbol whose last live answer is older than max_age_ms (or has none), and waits for the answers.
-/// For tools (agents) that must not answer with a quote nothing refreshed. Returns how many were asked.
+/// For tools (agents) that must not answer with a quote nothing refreshed: ahead of the Yahoo queue, someone waits for
+/// it (the Qt app's refreshStale default). Returns how many were asked.
 pub async fn refresh_stale(symbols: &[String], max_age_ms: i64) -> usize {
+    refresh_stale_with(symbols, max_age_ms, true).await
+}
+
+/// [`refresh_stale`] with `priority` false for work nobody waits for (the background keeping quotes warm must not
+/// queue ahead of a page).
+pub async fn refresh_stale_with(symbols: &[String], max_age_ms: i64, priority: bool) -> usize {
     let stale: Vec<String> = symbols
         .iter()
         .filter(|s| age_ms(s).map(|a| a > max_age_ms).unwrap_or(true))
@@ -169,7 +179,7 @@ pub async fn refresh_stale(symbols: &[String], max_age_ms: i64) -> usize {
         .collect();
     let n = stale.len();
     if n > 0 {
-        request(stale, true).await;
+        request(stale, true, priority).await;
     }
     n
 }
@@ -178,12 +188,13 @@ pub async fn refresh_stale(symbols: &[String], max_age_ms: i64) -> usize {
 pub async fn quotes_now(symbols: &[String]) -> Vec<Quote> {
     let missing: Vec<String> = symbols.iter().filter(|s| quote(s).is_none()).map(|s| yahoo_of(s)).collect();
     if !missing.is_empty() {
-        request(missing, false).await;
+        request(missing, false, false).await;
     }
     symbols.iter().filter_map(|s| quote(s)).collect()
 }
 
-async fn request(symbols: Vec<String>, force: bool) {
+/// `priority`: ahead of the host's ordinary queued requests (dw_core::net::Request::priority).
+async fn request(symbols: Vec<String>, force: bool, priority: bool) {
     // sorted and deduplicated: the chunk URLs are the HTTP cache keys
     let mut y = symbols;
     y.sort();
@@ -195,7 +206,7 @@ async fn request(symbols: Vec<String>, force: bool) {
         let mut u = url::Url::parse("https://query1.finance.yahoo.com/v7/finance/spark").unwrap();
         u.query_pairs_mut().append_pair("symbols", &chunk.join(",")).append_pair("range", "1d").append_pair("interval", "5m");
         let unquoted = !force || chunk.iter().any(|y| quote(y).is_none());
-        let mut r = net::Request::get(u.to_string()).ttl(if force { 0 } else { 15 }).stale_on_error(unquoted);
+        let mut r = net::Request::get(u.to_string()).ttl(if force { 0 } else { 15 }).stale_on_error(unquoted).priority(priority);
         if force && !unquoted {
             r = r.no_store();
         }
