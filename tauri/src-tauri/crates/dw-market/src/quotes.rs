@@ -285,3 +285,44 @@ fn absorb(rep: &net::Reply) -> Vec<Quote> {
     }
     changed
 }
+
+/// Daily closes of a period for many symbols at once (Yahoo spark, 20 per request, cached 30 min): Markets Watch's
+/// 1W / 1M changes (the Qt app's WatchHistory).
+#[derive(Clone, Debug, Serialize)]
+pub struct DailyCloses {
+    pub symbol: String,
+    pub dates: Vec<String>,
+    pub closes: Vec<f64>,
+}
+
+pub async fn daily_closes(symbols: &[String], range: &str) -> Vec<DailyCloses> {
+    let mut y: Vec<String> = symbols.iter().map(|s| yahoo_of(s)).collect();
+    y.sort();
+    y.dedup();
+    let mut out = vec![];
+    for chunk in y.chunks(20) {
+        let mut u = url::Url::parse("https://query1.finance.yahoo.com/v7/finance/spark").unwrap();
+        u.query_pairs_mut().append_pair("symbols", &chunk.join(",")).append_pair("range", range).append_pair("interval", "1d");
+        let rep = net::fetch(net::Request::get(u.to_string()).ttl(1800)).await;
+        if !rep.ok() {
+            continue;
+        }
+        let Ok(v) = rep.json::<serde_json::Value>() else { continue };
+        for o in v.pointer("/spark/result").and_then(|r| r.as_array()).cloned().unwrap_or_default() {
+            let Some(r0) = o.pointer("/response/0") else { continue };
+            let off = r0.pointer("/meta/gmtoffset").and_then(|x| x.as_i64()).unwrap_or(0);
+            let ts = r0["timestamp"].as_array().cloned().unwrap_or_default();
+            let cl = r0.pointer("/indicators/quote/0/close").and_then(|c| c.as_array()).cloned().unwrap_or_default();
+            let mut d = DailyCloses { symbol: app_symbol(o["symbol"].as_str().unwrap_or("")), dates: vec![], closes: vec![] };
+            for (t, c) in ts.iter().zip(cl.iter()) {
+                let (Some(t), Some(c)) = (t.as_i64(), c.as_f64()) else { continue };
+                if let Some(day) = chrono::DateTime::from_timestamp(t + off, 0) {
+                    d.dates.push(day.format("%Y-%m-%d").to_string());
+                    d.closes.push(c);
+                }
+            }
+            out.push(d);
+        }
+    }
+    out
+}

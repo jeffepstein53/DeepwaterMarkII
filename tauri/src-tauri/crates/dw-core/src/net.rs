@@ -327,18 +327,35 @@ pub async fn fetch(r: Request) -> Reply {
     let ik = r.inflight_key();
     if shareable {
         if let Some(rx) = join_inflight(&ik) {
-            return rx.await.unwrap_or_else(|_| Reply::fail(0, "request dropped"));
+            // the leader's caller went away (a page closed, its RPC dropped): ask again ourselves
+            return match rx.await {
+                Ok(rep) => rep,
+                Err(_) => Box::pin(fetch(r)).await,
+            };
         }
     }
+    // While this request leads, its key stays in the in-flight table; if this future is dropped before the answer,
+    // the guard removes the key (and with it the waiters' senders, so they ask again) instead of leaving every later
+    // identical request waiting forever.
+    let mut lead = Lead(shareable.then(|| ik.clone()));
     let rep = network(&r, &host).await;
-    if shareable {
-        if let Some(waiters) = inflight().lock().remove(&ik) {
+    if let Some(key) = lead.0.take() {
+        if let Some(waiters) = inflight().lock().remove(&key) {
             for w in waiters {
                 let _ = w.send(rep.clone());
             }
         }
     }
     rep
+}
+
+struct Lead(Option<String>);
+impl Drop for Lead {
+    fn drop(&mut self) {
+        if let Some(k) = self.0.take() {
+            inflight().lock().remove(&k);
+        }
+    }
 }
 
 fn stale_or(r: &Request, mut fail: Reply) -> Reply {
@@ -447,4 +464,29 @@ async fn network(r: &Request, host: &str) -> Reply {
         store_cache(r, &rep);
     }
     rep
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A leading request dropped before its answer must not leave its key behind (later identical requests would wait
+    // forever).
+    #[tokio::test]
+    async fn dropped_leader_frees_its_key() {
+        let key = "GET test://dropped".to_string();
+        assert!(join_inflight(&key).is_none()); // this call leads
+        {
+            let _lead = Lead(Some(key.clone()));
+        } // the leader's future dropped here
+        assert!(!inflight().lock().contains_key(&key));
+        let rx = {
+            assert!(join_inflight(&key).is_none());
+            let l = Lead(Some(key.clone()));
+            let rx = join_inflight(&key).expect("a follower");
+            drop(l);
+            rx
+        };
+        assert!(rx.await.is_err(), "the follower learns the leader is gone and asks again");
+    }
 }

@@ -37,6 +37,11 @@ struct Symbols {
     max_age_ms: Option<i64>,
 }
 #[derive(Deserialize)]
+struct DailyArgs {
+    symbols: Vec<String>,
+    range: Option<String>,
+}
+#[derive(Deserialize)]
 struct CandleArgs {
     symbol: String,
     interval: String,
@@ -84,6 +89,7 @@ pub fn register(r: &mut Registry) {
     });
     r.method("quotes.get", |a: Symbols| async move { Ok(quotes::quotes_now(&a.symbols).await) });
     r.method("quotes.refreshStale", |a: Symbols| async move { Ok(quotes::refresh_stale(&a.symbols, a.max_age_ms.unwrap_or(60_000)).await) });
+    r.method("quotes.dailyCloses", |a: DailyArgs| async move { Ok(quotes::daily_closes(&a.symbols, a.range.as_deref().unwrap_or("3mo")).await) });
     r.method("candles.get", |a: CandleArgs| async move { Ok(candles::candles(&a.symbol, &a.interval, &a.range, a.ttl).await) });
     r.method("candles.between", |a: BetweenArgs| async move { Ok(candles::candles_between(&a.symbol, &a.interval, a.from, a.to).await) });
 }

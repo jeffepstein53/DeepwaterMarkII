@@ -128,6 +128,29 @@ pub fn register(r: &mut Registry) {
     });
     r.method("wire.movers", |_: J| async { Ok(wire::movers()) });
     r.method("wire.status", |_: J| async { Ok(wire::status()) });
+    // the first archived day (YYYY-MM-DD), from the archive's file names; null when there is none (Session Recap's note)
+    r.method("wire.archiveStart", |_: J| async {
+        let mut days: Vec<String> = std::fs::read_dir(dw_core::paths::data("wire"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".jsonl")).filter(|d| d.len() == 10).map(str::to_string))
+            .collect();
+        days.sort();
+        Ok(days.into_iter().next())
+    });
+    // News › Squawk's TV: the official embed player (the Qt app's TvPane kYouTube)
+    r.source(dw_core::Source {
+        id: "youtube-embed".into(),
+        publisher: "YouTube (channels' own live streams)".into(),
+        hosts: vec!["www.youtube.com".into(), "www.youtube-nocookie.com".into()],
+        access: dw_core::Access::Keyless,
+        pace_ms: 1000,
+        data: "Official embed player of the channels' live streams (Bloomberg Television, Yahoo Finance, CNBC Television)".into(),
+        terms: "YouTube Terms / API Services policies allow embedding public videos with the official player; nothing is downloaded or re-hosted by the app; loaded only while News › Squawk is visible".into(),
+        pages: vec!["news/squawk".into()],
+        ..Default::default()
+    });
     r.method("wire.setActive", |a: OwnerActive| async move {
         wire::set_active(&a.owner, a.active);
         Ok(())
