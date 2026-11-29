@@ -35,6 +35,13 @@ const addMonths = (d: string, n: number) => { const x = new Date(d + 'T00:00:00Z
 
 /** A modal question with a destructive answer (the Qt QMessageBox). */
 export function Confirm({ title, text, yes, no, onYes, onNo }: { title: string; text: string; yes: string; no: string; onYes: () => void; onNo: () => void }) {
+  const no_ = useRef(onNo)
+  no_.current = onNo
+  useEffect(() => { // Escape: the rejecting answer, as a QMessageBox
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); no_.current() } }
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [])
   return createPortal(
     <div className="td-modal" onClick={onNo}>
       <div className="td-confirm" onClick={(e) => e.stopPropagation()}>
@@ -127,7 +134,7 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
     if (!s) { setSym({ ok: false, text: '', color: 'var(--text-dim)', listing: 0, checked: '' }); return }
     if (isNew) setSym({ ok: false, text: tr('checking with Binance…'), color: 'var(--text-dim)', listing: 0, checked: '' })
     const h = setTimeout(() => {
-      tdBinanceSymbol(s).then((r) => {
+      tdBinanceSymbol(s, !isNew).then((r) => {
         if (gen !== symGen.current) return
         if (isNew && r.already) { setSym({ ok: false, text: tr('already recorded: open its settings from the list'), color: 'var(--warn)', listing: 0, checked: '' }); return }
         if (!r.ok && !r.already) {
@@ -159,6 +166,16 @@ export function PairDialog({ market, phone, existing, onClose, onDone }: {
   const curKey = JSON.stringify(cur)
   useEffect(() => { tdSpecInfo(market, cur).then(setInfo).catch(() => {}) }, [curKey])
   const derived = fx && tfs.some((s) => s > 3600)
+  // forex: 1h ticked with 4h, 1D or 1W stays ticked when they go (the Qt dialog checks it then)
+  useEffect(() => { if (derived && !tfs.includes(3600)) setTfs([...tfs, 3600]) }, [derived, tfs])
+  // Escape closes the window as a QDialog does (the question over it first)
+  const askRef = useRef(ask)
+  askRef.current = ask
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key !== 'Escape' || askRef.current) return; e.stopPropagation(); onClose() } // a question open answers it itself
+    window.addEventListener('keydown', k, true)
+    return () => window.removeEventListener('keydown', k, true)
+  }, [])
 
   // the indicator picked: its settings as Charts' own; checked on test bars before it can be added
   const def = defs.find((d) => d.id === pick)

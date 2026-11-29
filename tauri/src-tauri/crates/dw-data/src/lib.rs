@@ -32,10 +32,27 @@ pub fn fmt_int(n: i64) -> String {
     }
 }
 
-/// A Qt plural text ("%n day(s)"): its translation with %n filled (English keeps the "(s)" as the Qt app shows it).
+/// A Qt plural text ("%n day(s)") as the Qt app shows it: in English "(s)" from the count (its core/I18n.cpp
+/// translator), in French the .ts numerus form (singular for 0 and 1). i18n/fr.json keeps only the plural form, so the
+/// singulars of this crate's texts are here (translations/data_fr.ts).
 pub fn tn(context: &str, text: &str, n: i64) -> String {
-    dw_core::i18n::tr(context, text).replace("%n", &n.to_string())
+    let fr = dw_core::i18n::tr(context, text);
+    let s = if fr != text {
+        match (n.abs() < 2).then(|| FR_SINGULAR.iter().find(|x| x.0 == text)).flatten() {
+            Some(x) => x.1.to_string(),
+            None => fr,
+        }
+    } else {
+        text.replace("(s)", if n == 1 { "" } else { "s" })
+    };
+    s.replace("%n", &n.to_string())
 }
+const FR_SINGULAR: &[(&str, &str)] = &[
+    ("footprint %1: its %n day(s)", "footprint %1 : son %n jour"),
+    ("footprint %1: %n day(s) before %2", "footprint %1 : %n jour avant le %2"),
+    ("the book depth: its %n day(s)", "la profondeur du carnet : son %n jour"),
+    ("the open interest: its %n day(s)", "l’open interest : son %n jour"),
+];
 
 pub fn ser_f64<S: serde::Serializer>(v: &f64, s: S) -> Result<S::Ok, S::Error> {
     if v.is_finite() {

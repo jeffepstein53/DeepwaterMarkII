@@ -533,13 +533,17 @@ export default function MacroDataPage() {
     const span = years * 365.25 * DAY
     cv.api.setRange(now - span, now + Math.max(span / 4, 120 * DAY)) // room for forecasts ahead
   }
-  const firstRange = useRef(false)
+  // the range saved (or the hook's): ALL spans the chains shown, so it is set again once they are read (the Qt page read
+  // them before setting it)
+  const firstRange = useRef(0)
   useEffect(() => {
-    if (firstRange.current) return
-    firstRange.current = true
+    if (firstRange.current === 2) return
     const h = hook('DW_MACRODATA_RANGE')
-    setYears(h != null ? Number(h) : get<number>('macrodata.years', get<number>('facts.years', 5)))
-  }, [])
+    const years = h != null ? Number(h) : get<number>('macrodata.years', get<number>('facts.years', 5))
+    if (firstRange.current === 1 && (years > 0 || !chains.length)) return
+    firstRange.current = years > 0 || chains.length ? 2 : 1
+    setYears(years)
+  }, [chains])
   // hooks: TICK ALL on a family, a block selected
   const tickAllDone = useRef(false)
   useEffect(() => {
@@ -547,7 +551,9 @@ export default function MacroDataPage() {
     if (!h || tickAllDone.current || !chains.length) return
     tickAllDone.current = true
     const i = h === 'all' ? 0 : familyIds.indexOf(h)
-    const fam = familyIds[Math.max(0, i)]
+    if (i < 0) return
+    setFamily(i) // that family's button pressed, then TICK ALL
+    const fam = familyIds[i]
     const add = chains.filter((c) => !fam || c.family === fam).map((c) => c.key)
     setShown([...shown, ...add.filter((k) => !shownSet.has(k))])
   }, [chains])
@@ -778,7 +784,11 @@ export default function MacroDataPage() {
   })
   const left = (
     <Panel title={tr('Chains')} className="md-left" style={phone ? { height: 520, flex: 'none' } : undefined}>
-      <input className="md-search" placeholder={tr('Search a chain (country, indicator, market…)')} value={search} onChange={(e) => setSearch(e.target.value)} />
+      <div className="md-searchbox">
+        <input className={`md-search${search ? ' has' : ''}`} placeholder={tr('Search a chain (country, indicator, market…)')} value={search} onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape' && search) { e.stopPropagation(); setSearch('') } }} />
+        {search ? <button className="md-clear" aria-label="clear" onClick={() => setSearch('')}>×</button> : null}
+      </div>
       <div className="md-fams">{famButtons}</div>
       <div className="md-bulk">
         <button className="md-btn" onClick={() => { const add = listRows.map((c) => c.key).filter((k) => !shownSet.has(k)); setShown([...shown, ...add]) }}>{tr('✓ TICK ALL')}</button>
@@ -824,7 +834,7 @@ export default function MacroDataPage() {
     </div>
   )
   return (
-    <div ref={root} className={`md-page${phone ? ' phone' : ''}`}>
+    <div ref={root} className={`md-page${phone ? ' phone' : ''}${!phone && vh < 420 ? ' scroll' : ''}`}>
       <div className="md-content">
         <div className="md-head">
           <span className="md-title">{tr('MACRO DATA')}</span>

@@ -953,6 +953,69 @@ async fn archive_collector_depth_and_open_interest_stored_and_deleted_when_untic
     col.stop();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn footprint_collector_a_market_removed_or_a_later_first_day_deletes_its_days_a_paused_pair_writes_nothing() {
+    let m = "BINANCE:BTCUSDT";
+    let (st, col, fake) = archive_rig(fp_spec(&["spot", "perp"], utc_day(2026, 11, 18))).await;
+    {
+        let mut f = fake.lock();
+        f.files.insert(SPOT18.into(), fixture("spot-2026-11-18-head.zip"));
+        f.files.insert(PERP18.into(), fixture("perp-2026-11-18-head.zip"));
+    }
+    st.set_paused(m, true);
+    st.wait().await;
+    col.start();
+    col.wait_idle(3000).await;
+    assert!(fake.lock().asked.is_empty());
+    assert!(st.footprint_days(m, "spot").is_empty());
+    st.set_paused(m, false);
+    st.wait().await;
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    col.sync_now();
+    assert!(col.wait_idle(20_000).await);
+    assert_eq!((st.footprint_days(m, "spot").len(), st.footprint_days(m, "perp").len()), (1, 1));
+    // perp no longer recorded: its day goes, spot stays
+    st.set_pair_spec(m, spec_to_json(&fp_spec(&["spot"], utc_day(2026, 11, 18)))).await;
+    col.wait_idle(3000).await;
+    assert!(st.footprint_days(m, "perp").is_empty());
+    assert_eq!(st.footprint_days(m, "spot").len(), 1);
+    // a later first day: the days before go
+    st.set_pair_spec(m, spec_to_json(&fp_spec(&["spot"], utc_day(2026, 11, 19)))).await;
+    col.wait_idle(3000).await;
+    assert!(st.footprint_days(m, "spot").is_empty());
+    // spec round trip: the venues in their order, none written when empty
+    let s = spec_from_json(&spec_to_json(&fp_spec(&["perp", "spot"], 1786060800)));
+    assert_eq!(s.footprint, vec!["spot".to_string(), "perp".to_string()]);
+    assert_eq!(s.footprint_start, 1786060800);
+    assert!(spec_from_json(&spec_to_json(&fp_spec(&[], 0))).footprint.is_empty());
+    assert!(spec_to_json(&fp_spec(&[], 0)).get("footprint").is_none());
+    col.stop();
+}
+
+#[test]
+fn footprint_a_minutes_values_poc_value_area_imbalances() {
+    let base = level_of(65000.0);
+    let lv = |bid: f32, ask: f32| Level { bid, ask };
+    //                 level:   0           1            2           3            4
+    let m = Minute {
+        t: utc_day(2026, 11, 18), base, levels: vec![lv(1.0, 0.0), lv(2.0, 0.5), lv(1.0, 9.0), lv(0.0, 4.0), lv(0.5, 0.5)],
+        sell: 4.5, buy: 14.0, trades: 12, low: level_mid(base), open: level_mid(base), high: level_mid(base + 4), close: level_mid(base + 4),
+        ..Default::default()
+    };
+    let s = stats_of(&m);
+    assert_eq!(s.levels, 5);
+    assert!((s.poc - level_mid(base + 2)).abs() < 1e-9); // 10 at level 2
+    assert!((s.poc_volume - 10.0).abs() < 1e-9);
+    // 70 % of 18.5 = 12.95: POC 10, then the larger neighbour (level 3: 4) → 14
+    assert!((s.va_low - level_low(base + 2)).abs() < 1e-9);
+    assert!((s.va_high - level_low(base + 4)).abs() < 1e-9);
+    // ask(2) 9 ≥ 3 × bid(1) 2 → buy imbalance at 2; ask(3) 4 ≥ 3 × bid(2) 1 → at 3; ask(4) 0.5 against bid(3) 0 → at 4
+    // (a level inside the bar where nobody sold counts as 0); bid(0) 1 vs ask(1) 0.5: 1 ≥ 1.5 no
+    assert_eq!((s.buy_imbalances, s.sell_imbalances), (3, 0));
+    assert_eq!((s.buy_stacks, s.sell_stacks), (1, 0)); // three in a row
+    assert_eq!(stats_of(&Minute::default()).levels, 0);
+}
+
 // ------------------------------------------------------------------------------------------------ order flow features
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn order_flow_features_from_the_bars_own_minutes_and_what_came_before_its_close() {

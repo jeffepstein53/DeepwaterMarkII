@@ -3,7 +3,10 @@
 /* ---------------------------------------------------------------------------------------------- macro data */
 .md-page { position: absolute; inset: 0; background: var(--bg); overflow: hidden; }
 .md-page.phone { overflow-y: auto; }
-.md-content { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 10px 16px; min-height: 680px; }
+.md-content { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 10px 16px; }
+/* a page this short (phone sideways): it scrolls, its content at least 680 px tall (Qt: PageScroll, max(vh, 680)) */
+.md-page.scroll { overflow-y: auto; }
+.md-page.scroll .md-content { bottom: auto; min-height: 680px; }
 .md-page.phone .md-content { position: relative; inset: auto; min-height: 0; }
 .md-head { display: flex; align-items: center; gap: 12px; flex: none; min-width: 0; }
 .md-head2 { display: flex; align-items: center; gap: 12px; flex: none; min-width: 0; }
@@ -16,10 +19,15 @@
 .md-page.phone .md-body { flex-direction: column; }
 .md-left { width: 324px; min-width: 290px; max-width: 360px; flex: none; }
 .md-page.phone .md-left { width: auto; max-width: none; min-width: 0; }
-.md-search { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 3px; padding: 4px 8px; color: var(--text); font: 12px var(--mono); height: 28px; outline: none; flex: none; }
+.md-search { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 3px; padding: 4px 8px; color: var(--text); font: 12px var(--mono); height: 28px; outline: none; flex: none; text-overflow: ellipsis; }
 .md-search:focus { border-color: var(--accent); }
 .md-search::placeholder { color: var(--text-mute); }
 .md-page.phone .md-search { min-height: 36px; }
+.md-searchbox { position: relative; display: flex; flex-direction: column; flex: none; }
+.md-searchbox .md-search.has { padding-right: 26px; }
+.md-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; border: 0; border-radius: 9px; padding: 0;
+  background: var(--border); color: var(--panel); font: 700 12px/18px var(--sans); cursor: pointer; text-align: center; }
+.md-clear:hover { background: var(--text-dim); }
 .md-fams { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; flex: none; }
 .md-fam { font: 700 8px var(--mono); letter-spacing: 1px; color: var(--text-dim); border: 1px solid var(--border); border-radius: 3px; padding: 3px 4px; background: transparent; cursor: pointer; height: 19px; white-space: nowrap; overflow: hidden; }
 .md-page.phone .md-fam, .md-page.phone .md-btn, .md-page.phone .md-view { min-height: 34px; }
@@ -64,7 +72,9 @@
 /* ---------------------------------------------------------------------------------------------- technical data */
 .td-page { position: absolute; inset: 0; background: var(--bg); overflow: hidden; }
 .td-page.scroll { overflow-y: auto; }
-.td-content { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 10px 16px; min-height: 640px; }
+.td-content { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 10px 16px; }
+/* two columns on a page this short: it scrolls, its content at least 640 px tall (Qt: PageScroll, max(vh, 640)) */
+.td-page.scroll:not(.onecol) .td-content { bottom: auto; min-height: 640px; }
 .td-page.onecol .td-content { position: relative; inset: auto; min-height: 0; }
 .td-head { display: flex; align-items: center; gap: 12px; flex: none; min-width: 0; height: 30px; }
 .td-head2 { display: flex; flex-direction: column; gap: 4px; flex: none; }
@@ -128,7 +138,8 @@
 .td-tf { font: 700 11px var(--mono); color: var(--text-dim); border: 1px solid var(--border); border-radius: 3px; padding: 5px 0; min-width: 46px; background: transparent; cursor: pointer; }
 .td-tf:hover { border-color: var(--border-hi); }
 .td-tf.on { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
-.td-tf.wide { min-width: 170px; padding: 5px 10px; }
+/* the Qt dialog's style sheet (min-width: 46px) wins over its setMinimumWidth(170): these buttons are as wide as their text */
+.td-tf.wide { padding: 5px 4px; }
 .td-primary { font: 700 10px var(--mono); letter-spacing: 1.2px; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 3px; padding: 7px 16px; cursor: pointer; }
 .td-primary:disabled { background: var(--panel-alt); color: var(--text-mute); cursor: default; }
 .td-sec { font: 700 10px var(--mono); letter-spacing: 1.2px; background: transparent; color: var(--text-dim); border: 1px solid var(--border); border-radius: 3px; padding: 5px 12px; cursor: pointer; white-space: nowrap; }
