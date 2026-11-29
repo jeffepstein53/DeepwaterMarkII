@@ -550,6 +550,7 @@ pub fn register(r: &mut Registry) {
         // the same statement imported again with a corrected offset corrects the times of the trades already there
         let (added, fixed) = j.add_trades(&id, &res.trades, true, 0);
         j.set_current(&id);
+        *pending().lock() = None; // imported once: a second click finds nothing to import
         Ok(Committed { account_id: id, added, already: res.trades.len() - added, fixed })
     });
 

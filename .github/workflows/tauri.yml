@@ -1,0 +1,110 @@
+# Deepwater on Tauri 2: builds the app for macOS, Windows and Linux and keeps the bundles as artifacts. Runs on a version
+# tag (vX.Y.Z) and by hand (Actions › Tauri › Run workflow). The Qt workflows are left as they are.
+#
+# Bundles are renamed to the names the updater looks for (crates/dw-app/src/updater.rs):
+#   Deepwater-<version>-macos.dmg, Deepwater-<version>-win64-setup.exe (NSIS), Deepwater-<version>-linux.AppImage
+# (plus the .deb, .msi and .app.tar.gz Tauri also makes). Nothing is published: a release is made by hand from the
+# artifacts (updates are switched off in 2.5.0: no repository is set).
+name: Tauri
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            os: macos-14
+            args: --target universal-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            bundle: tauri/src-tauri/target/universal-apple-darwin/release/bundle
+          - name: windows
+            os: windows-latest
+            args: ''
+            rust_targets: ''
+            bundle: tauri/src-tauri/target/release/bundle
+          - name: linux
+            os: ubuntu-22.04
+            args: ''
+            rust_targets: ''
+            bundle: tauri/src-tauri/target/release/bundle
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux packages (WebKitGTK, AppImage tools)
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tauri/src-tauri -> target
+
+      - name: Interface dependencies
+        working-directory: tauri
+        run: npm ci
+
+      - name: Type check
+        working-directory: tauri
+        run: npx tsc --noEmit
+
+      - name: Tests (account, app, sources)
+        working-directory: tauri/src-tauri
+        env:
+          DW_PROFILE: ${{ runner.temp }}/dw-test-profile
+        run: cargo test -p dw-account -p dw-app -p dw-sources
+
+      - name: Build the app
+        working-directory: tauri
+        run: npx tauri build ${{ matrix.args }}
+
+      - name: Name the bundles
+        run: |
+          set -e
+          version=$(node -p "require('./tauri/package.json').version")
+          mkdir -p dist
+          b='${{ matrix.bundle }}'
+          case '${{ matrix.name }}' in
+            macos)
+              cp "$(ls $b/dmg/*.dmg | head -1)" "dist/Deepwater-$version-macos.dmg"
+              for f in $b/macos/*.app.tar.gz; do [ -f "$f" ] && cp "$f" dist/; done ;;
+            windows)
+              cp "$(ls $b/nsis/*.exe | head -1)" "dist/Deepwater-$version-win64-setup.exe"
+              for f in $b/msi/*.msi; do [ -f "$f" ] && cp "$f" dist/; done ;;
+            linux)
+              cp "$(ls $b/appimage/*.AppImage | head -1)" "dist/Deepwater-$version-linux.AppImage"
+              for f in $b/deb/*.deb; do [ -f "$f" ] && cp "$f" dist/; done ;;
+          esac
+          ls -l dist
+          # the fingerprints the updater compares (GitHub also shows them as each asset's digest)
+          (cd dist && for f in *; do shasum -a 256 "$f" 2>/dev/null || sha256sum "$f"; done) > dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deepwater-tauri-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error

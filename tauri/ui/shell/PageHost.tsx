@@ -1,9 +1,12 @@
 // Pages: created on first visit and kept mounted (hidden) afterwards, like the Qt app's stacked widget, so a page keeps
 // its selection, filters, zoom and scroll. PageContext tells each page whether it is on screen.
-import { Suspense, useMemo, useState, Component, type ReactNode } from 'react'
+// Background preload (the Qt app's MainWindow::preloadNext): the pages that load dozens of requests when first shown are
+// built hidden one by one a few seconds after launch (1.5 s apart), so their first visit finds the data there. A hidden
+// page's timers and polls stay paused (usePageActive); only its first loads run.
+import { Suspense, useEffect, useMemo, useState, Component, type ReactNode } from 'react'
 import { PageContext } from '../core/page'
 import { t } from '../core/i18n'
-import { pageComponent } from './registry'
+import { pageComponent, hasPage, preloadPage } from './registry'
 import { TABS, findPage } from './nav'
 
 class Boundary extends Component<{ id: string; children: ReactNode }, { error: string | null }> {
@@ -21,8 +24,33 @@ function Placeholder({ id }: { id: string }) {
   return <div className="dw-placeholder">{s ? `${t('nav', s.label)} — ${t('nav', s.description)}` : id}</div>
 }
 
+/** Measured on the Qt app (2026-11-19, fresh profile): the pages with the most requests on their first show. */
+export const PRELOAD_PAGES = ['global/overview', 'market/technical-heatmap', 'economy/rates', 'economy/macro', 'market/fundamental-heatmap',
+  'global/session-recap', 'market/markets-watch', 'news/bank-research']
+
+let mountHidden: ((id: string) => void) | null = null
+let preloadGen = 0
+/** Builds the preload pages hidden, one every 1.5 s, starting after `delayMs` (a new call restarts the chain). */
+export function schedulePreloads(delayMs: number) {
+  const gen = ++preloadGen
+  let i = 0
+  const next = () => {
+    if (gen !== preloadGen) return
+    while (i < PRELOAD_PAGES.length) {
+      const id = PRELOAD_PAGES[i++]
+      if (!hasPage(id)) continue
+      preloadPage(id)
+      mountHidden?.(id)
+      setTimeout(next, 1500)   // one page per step
+      return
+    }
+  }
+  setTimeout(next, delayMs)
+}
+
 export function PageHost({ current }: { current: string }) {
   const [visited, setVisited] = useState<string[]>([])
+  useEffect(() => { mountHidden = (id) => setVisited((v) => (v.includes(id) ? v : [...v, id])); return () => { mountHidden = null } }, [])
   const list = useMemo(() => (visited.includes(current) ? visited : [...visited, current]), [visited, current])
   if (list !== visited) queueMicrotask(() => setVisited(list))
   return (
