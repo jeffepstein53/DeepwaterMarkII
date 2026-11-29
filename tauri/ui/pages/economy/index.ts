@@ -1,3 +1,4 @@
 // Pages of the "economy" tab: registerPage('economy/<sub>', () => import('./<sub>/<Page>'))
 import { registerPage } from '../../shell/registry'
-void registerPage
+registerPage('economy/macro', () => import('./macro/MacroPage'))
+registerPage('economy/rates', () => import('./rates/RatesPage'))
