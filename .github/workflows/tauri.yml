@@ -181,7 +181,8 @@ jobs:
         run: |
           set -e
           mkdir -p smoke
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dwdmg" "dist/Deepwater-$VERSION-macos.dmg"
+          # the .dmg carries the AGPL licence agreement: hdiutil asks to agree to it (yes answers, as a user would)
+          yes | hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dwdmg" "dist/Deepwater-$VERSION-macos.dmg" > /dev/null
           ditto "$RUNNER_TEMP/dwdmg/Deepwater.app" smoke/Deepwater.app
           hdiutil detach "$RUNNER_TEMP/dwdmg"
           # sealed and valid (an app whose signature does not hold is "damaged" for Gatekeeper)
