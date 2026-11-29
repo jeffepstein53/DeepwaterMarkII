@@ -714,10 +714,20 @@ async fn evaluate_once() {
     }
 }
 
+const WATCH_MS: u64 = 1000;
 /// The checker: first check 2 s after start, then every interval after the previous check ended. Off with
 /// DW_CHARTS_API=0 (as the Qt app). A second Deepwater on the same data folder leaves the checking to the first one
 /// (the API server's lock decides, see api).
 pub fn start(interval_ms: u64) {
+    // alerts.json and alert-log.json watched on disk (Qt: a QFileSystemWatcher on the data folder): a change by another
+    // Deepwater or a hand edit shows within a second, not at the next 15 s check. A stat of the two files a second
+    // (re-read only when their stamp moved), on any platform.
+    tokio::spawn(async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(WATCH_MS)).await;
+            let _ = tokio::task::spawn_blocking(sync_from_disk).await;
+        }
+    });
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(2)).await;
         loop {

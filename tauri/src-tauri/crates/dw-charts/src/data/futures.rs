@@ -16,6 +16,10 @@
 //! BTCUSDT is kept recording from 25 s after launch (not in a test profile unless DW_FUTURES_COLLECT=1, not when
 //! Binance futures is switched off in Sources); any other symbol while a liquidation heatmap uses it (an hour after its
 //! last frame, it stops).
+//! One writer per symbol folder across processes (<dir>/.lock, Qt FuturesStats::acquireLock): a second Deepwater on
+//! the same data folder keeps its points in memory only; when the first one quits it takes the lock over at its next
+//! flush, merges the files with what it holds and writes them whole (two appenders wrote the same points twice, out of
+//! order). The pending real liquidations are written at quit ([`flush_all`]).
 use super::fetch;
 use crate::core::flow::heatmap::{colour_at, contrast_of, encode_qty, palette, ramp, HATCH, NO_DATA};
 use crate::core::flow::liq_calibration::{calibrate, calibration_leverages, parse_force_order, prepare_liq, Calibration, LiqEvent};
@@ -64,6 +68,8 @@ struct Stats {
     used: i64,
     /// changes when points or liquidations are added (the frame cache's key)
     gen: u64,
+    /// <dir>/.lock held: this process writes the folder's files
+    lock: Option<std::fs::File>,
 }
 fn all() -> &'static Mutex<HashMap<String, Arc<Mutex<Stats>>>> {
     static S: OnceLock<Mutex<HashMap<String, Arc<Mutex<Stats>>>>> = OnceLock::new();
@@ -241,6 +247,7 @@ fn acquire(symbol: &str) -> Arc<Mutex<Stats>> {
             st.liq = load_liq(&file(symbol, LIQ));
             st.liq_saved = st.liq.len();
             drop_old_liquidations(&mut st);
+            acquire_lock(symbol, &mut st);   // just loaded: nothing to merge if it is ours
             st.gen += 1;
             tokio::spawn(collect(symbol.to_string(), s.clone()));
             tokio::spawn(live_liquidations(symbol.to_string(), s.clone()));
@@ -356,11 +363,19 @@ async fn collect(symbol: String, s: Arc<Mutex<Stats>>) {
                 let before = series.len();
                 let (added, tail) = merge_by_time(series, &page);
                 if added > 0 {
-                    let path = file(&symbol, kind);
-                    if tail {
-                        append(&path, kind, 24, &point_bytes(&series[before..]));
-                    } else {
-                        rewrite(&path, kind, 24, &point_bytes(series));
+                    // without the lock the points stay in memory; take_over_files writes them if the other Deepwater quits
+                    if st.lock.is_some() {
+                        let path = file(&symbol, kind);
+                        let series = match kind {
+                            OI => &st.oi,
+                            RATIO => &st.ratio,
+                            _ => &st.funding,
+                        };
+                        if tail {
+                            append(&path, kind, 24, &point_bytes(&series[before..]));
+                        } else {
+                            rewrite(&path, kind, 24, &point_bytes(series));
+                        }
                     }
                     st.gen += 1;
                 }
@@ -407,8 +422,64 @@ fn drop_old_liquidations(st: &mut Stats) {
     st.liq_saved = 0;
     st.liq_rewrite = true;
 }
+/// <dir>/.lock, held while this process runs (the OS drops it with a process that is gone). false: another Deepwater
+/// writes this folder.
+fn acquire_lock(symbol: &str, st: &mut Stats) -> bool {
+    if st.lock.is_some() {
+        return true;
+    }
+    let d = dir(symbol);
+    let _ = std::fs::create_dir_all(&d);
+    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(d.join(".lock")) else { return false };
+    if f.try_lock().is_err() {
+        return false;
+    }
+    st.lock = Some(f);
+    true
+}
+/// The other Deepwater wrote this folder until it quit: what it stored after this one loaded the files is merged with
+/// what this one gathered meanwhile (the same points from Binance, ours win at equal times; liquidations deduplicated),
+/// and every file is rewritten whole, so nothing is appended twice.
+fn take_over_files(symbol: &str, st: &mut Stats) {
+    let mut gained = 0usize;
+    for kind in [OI, RATIO, FUNDING] {
+        let path = file(symbol, kind);
+        let mut merged = load_points(&path, kind);
+        let on_disk = merged.len();
+        let series = match kind {
+            OI => &mut st.oi,
+            RATIO => &mut st.ratio,
+            _ => &mut st.funding,
+        };
+        merge_by_time(&mut merged, series);
+        gained += merged.len().saturating_sub(series.len());
+        *series = merged;
+        if !series.is_empty() || on_disk > 0 {
+            rewrite(&path, kind, 24, &point_bytes(series));
+        }
+    }
+    let mut liq = load_liq(&file(symbol, LIQ));
+    let before = st.liq.len();
+    liq.extend(st.liq.iter().cloned());
+    liq.sort_by_key(|e| e.time_ms);
+    liq.dedup_by(|a, b| a.time_ms == b.time_ms && a.price == b.price && a.qty == b.qty && a.long_liquidated == b.long_liquidated);
+    gained += liq.len().saturating_sub(before);
+    st.liq = liq;
+    st.liq_saved = 0;
+    st.liq_rewrite = true; // flush_liquidations, right after, writes them whole
+    drop_old_liquidations(st);
+    if gained > 0 {
+        st.gen += 1;
+    }
+}
 fn flush_liquidations(symbol: &str, st: &mut Stats) {
     drop_old_liquidations(st);
+    if st.lock.is_none() {
+        if !acquire_lock(symbol, st) {
+            return; // still written by another Deepwater
+        }
+        take_over_files(symbol, st);
+    }
     if st.liq_saved == st.liq.len() && !st.liq_rewrite {
         return;
     }
@@ -421,6 +492,14 @@ fn flush_liquidations(symbol: &str, st: &mut Stats) {
     if ok {
         st.liq_saved = st.liq.len();
         st.liq_rewrite = false;
+    }
+}
+
+/// At quit: the real liquidations received since the last 5 s flush are written (Qt: FuturesCollector's aboutToQuit).
+pub fn flush_all() {
+    let all: Vec<(String, Arc<Mutex<Stats>>)> = all().lock().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    for (sym, s) in all {
+        flush_liquidations(&sym, &mut s.lock());
     }
 }
 

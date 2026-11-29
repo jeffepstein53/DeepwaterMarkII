@@ -12,11 +12,24 @@ import { trc, esc, tr, tx, ticker, fmtPrice, fmtPct, parseTf, download, localeDa
 import { call } from '../../../core/ipc'
 import { lang } from '../../../core/i18n'
 import { ruleHtml, bindRules, readRules, compileRules, toOperand, defaultRule, type UiRule } from './rules'
+import { INDICATORS } from '../defs'
+import type { ChartPane } from '../pane'
 
 const GROUPS = ['entryLong', 'exitLong', 'entryShort', 'exitShort'] as const
 const MONEY = ['initialCapital', 'positionPct', 'feePct', 'slippagePct', 'spreadPct', 'intrabar']
 const STORED_RULES = 100000, STORED_PINE = 20000   // newest stored bars a test takes (the gold box runs 26 more)
 interface StoredSource { market: string; tf?: number; count?: number; first?: number; last?: number }
+
+// The quant checks of the result shown (Qt QuantChecks.cpp Job): a collapsed panel, a tab switch or a theme change
+// rebuilds the box, which shows where the checks are (running, or their outcome) instead of losing them. Only the latest
+// result's checks are ever shown; a newer run stops the older one in Rust (charts.quantChecks supersedes).
+type Outcome = { q?: api.QuantChecks; error?: string }
+const job: { runId: number; running: boolean; outcome: Outcome | null; show: ((o: Outcome) => void) | null } = { runId: -1, running: false, outcome: null, show: null }
+let resultSeq = 0
+
+/** Tester.cpp barsKey / barsStale: the market the chart's bars are (cfg names the new one while a switch loads). */
+const barsKey = (p: ChartPane) => ({ symbol: p.barsSymbol || p.cfg.symbol, tf: p.barsTf || p.cfg.tf })
+const barsStale = (p: ChartPane) => { const k = barsKey(p); return k.symbol !== p.cfg.symbol || k.tf !== p.cfg.tf }
 
 export class Tester {
   private groups: Record<string, UiRule[]> | null = null
@@ -32,7 +45,9 @@ export class Tester {
   private equityChart: IChartApi | null = null
   private el: HTMLElement | null = null
   private storedRunning = false
+  private pineRunning = false
   private runGen = 0
+  private marksPane: ChartPane | null = null
   constructor(private app: App) {
     api.exampleStrategies().then((x) => {
       this.examples = x
@@ -238,58 +253,79 @@ export class Tester {
       const stored = src.count ?? bars.length
       let note = stored > cap ? tr('Data › Technical data: the newest %1 of %2 stored bars', localeNum(cap), localeNum(stored)) : tr('Data › Technical data: the whole stored history')
       if (sub.length) note += ' · ' + tr('magnifier on %1 stored %2 bars', localeNum(sub.length), subTf)
+      const { symbol, tf } = barsKey(p)
       if (pine) {
-        this.app.toast(tr('Running %1…', esc(pine.file)))
-        const r = await api.pineStrategy(pine.code, { bars }, { chartSymbol: p.cfg.symbol, timeframe: undefined })
-        if (r.error) throw new Error(r.error)
-        this.finish(p, bars, { ...r.result }, { initialCapital: Number(r.config?.initial_capital ?? r.config?.initialCapital ?? 10000) }, null, pine, note)
+        this.storedRunning = false
+        await this.runPine(p, bars, symbol, tf, pine, note, src.market)
         return
       }
-      const r = await api.backtest({ bars }, strat!, { subBars: sub.length ? sub : undefined })
-      this.finish(p, bars, r, strat, sub.length ? sub : null, null, note)
+      const record = await this.recordArg(p, symbol, tf, note, null, src.market)
+      const r = await api.backtest({ bars }, strat!, { subBars: sub.length ? sub : undefined, record })
+      this.finish(p, bars, r, strat, sub.length ? sub : null, null, note, symbol, tf)
     } catch (e: any) { this.app.toast(esc(tx(e.message)), 'err') } finally { this.storedRunning = false }
+  }
+
+  /** Where a run comes from, for the trial registry (Tester.cpp recordTrial). */
+  private async recordArg(p: ChartPane, symbol: string, tf: string, dataNote: string, pine: { file: string } | null, market = ''): Promise<api.TrialRecord> {
+    if (!market) market = await call<string>('technicaldata.storedMarket', { symbol }).catch(() => '')
+    return { symbol, tf, market, replay: !!p.replay, dataNote, pineFile: pine?.file || '' }
+  }
+  /** A Pine strategy on these bars (Tester.cpp runPine): one at a time, a newer run's result stands. */
+  private async runPine(p: ChartPane, bars: api.Bar[], symbol: string, tf: string, pine: { file: string; code: string }, dataNote = '', market = '') {
+    if (this.pineRunning) return this.app.toast(tr('The Pine strategy is still running.'))
+    this.pineRunning = true
+    const gen = ++this.runGen
+    this.app.toast(tr('Running %1…', esc(pine.file)))
+    try {
+      const record = await this.recordArg(p, symbol, tf, dataNote, pine, market)
+      const r = await api.pineStrategy(pine.code, { bars }, { chartSymbol: symbol, timeframe: undefined, record })
+      if (gen !== this.runGen) return
+      if (r.error) return this.app.toast(tr('%1: %2', esc(pine.file), esc(tx(r.error))), 'err')
+      if (!this.app.panes.includes(p)) return
+      this.finish(p, bars, { ...r.result, trial: r.trial }, { initialCapital: Number(r.config?.initial_capital ?? 1000000) }, null, pine, dataNote, symbol, tf)
+    } catch (e: any) { this.app.toast(esc(tx(e.message)), 'err') } finally { this.pineRunning = false }
   }
 
   private async run(el: HTMLElement) {
     const p = this.app.active
     if (!p?.bars.length) return this.app.toast(tr('The active chart has no data yet.'), 'err')
+    // Right after a change of symbol or timeframe the cfg names the new market while the bars are still the old one's:
+    // a run then would be titled and marked on the wrong market.
+    if (barsStale(p)) return this.app.toast(tr('The chart is still loading.'), 'err')
+    const key = barsKey(p)
     // Data › Technical data holds more of this market and timeframe than the chart: the test runs on the stored history
     if (this.useStored()) {
       const src = await this.storedSource()
       if (src.market) return this.runStored(el, src)
     }
     const bars = p.replay ? p.bars.slice(0, p.replay.index + 1) : p.bars
-    if (this.pineStrategy) {
-      try {
-        this.app.toast(tr('Running %1…', esc(this.pineStrategy.file)))
-        const r = await api.pineStrategy(this.pineStrategy.code, { bars }, { chartSymbol: p.cfg.symbol, timeframe: undefined })
-        if (r.error) throw new Error(r.error)
-        this.finish(p, bars, { ...r.result }, { initialCapital: Number(r.config?.initial_capital ?? r.config?.initialCapital ?? 10000) }, null, this.pineStrategy)
-      } catch (e: any) { this.app.toast(esc(tx(e.message)), 'err') }
-      return
-    }
+    if (this.pineStrategy) return this.runPine(p, bars, key.symbol, key.tf, this.pineStrategy)
     let strat: api.Strategy
     try { strat = this.read(el) } catch (e: any) { return this.app.toast(esc(e.message), 'err') }
     if (!strat.entryLong?.length && !strat.entryShort?.length) return this.app.toast(tr('Add at least one entry condition.'), 'err')
     try {
       let subBars: api.Bar[] | undefined
       if (strat.intrabar === 'magnifier') {
-        const sec = parseTf(p.cfg.tf).seconds
+        const sec = parseTf(key.tf).seconds
         const m = await api.magnifierTf(sec, bars[bars.length - 1].time - bars[0].time + sec)
         if (!m) this.app.toast(tr('This chart is already as fine as the bar magnifier goes, so it uses the OHLC path.'))
         else {
           this.app.toast(tr('Loading %1 bars for the bar magnifier…', m.tf))
           const span = bars[bars.length - 1].time - bars[0].time + sec
-          const r = await api.candles(p.cfg.symbol, m.tf, Math.ceil(span / m.seconds) + 10)
+          const r = await api.candles(key.symbol, m.tf, Math.ceil(span / m.seconds) + 10)
           subBars = r.candles.filter((c) => c.time >= bars[0].time && c.time < bars[bars.length - 1].time + sec)
         }
       }
-      const r = await api.backtest({ bars }, strat, { subBars })
-      this.finish(p, bars, r, strat, subBars ?? null, null)
+      const record = await this.recordArg(p, key.symbol, key.tf, '', null)
+      const r = await api.backtest({ bars }, strat, { subBars, record })
+      this.finish(p, bars, r, strat, subBars ?? null, null, '', key.symbol, key.tf)
     } catch (e: any) { this.app.toast(esc(tx(e.message)), 'err') }
   }
-  private finish(p: any, bars: api.Bar[], r: any, strat: any, subBars: api.Bar[] | null, pine: { file: string; code: string } | null, dataNote = '') {
-    this.lastResult = { ...r, symbol: p.cfg.symbol, tf: p.cfg.tf, bars, strat, subBars, pine, dataNote }
+  private finish(p: ChartPane, bars: api.Bar[], r: any, strat: any, subBars: api.Bar[] | null, pine: { file: string; code: string } | null, dataNote = '', symbol = p.cfg.symbol, tf = p.cfg.tf) {
+    this.lastResult = { ...r, symbol, tf, bars, strat, subBars, pine, dataNote, runId: ++resultSeq }
+    // the previous result's marks go with it, wherever they were drawn
+    if (this.marksPane && this.marksPane !== p && this.app.panes.includes(this.marksPane)) { this.marksPane.extraMarkers = []; void this.marksPane.renderIndicators() }
+    this.marksPane = p
     p.extraMarkers = (r.trades as api.Trade[]).flatMap((t) => [
       { time: t.entryTime, position: t.side === 'long' ? 'belowBar' : 'aboveBar', shape: t.side === 'long' ? 'arrowUp' : 'arrowDown', color: t.side === 'long' ? '#2962ff' : '#ff6d00', text: t.side === 'long' ? tr('Buy') : tr('Short') },
       { time: t.exitTime, position: t.side === 'long' ? 'aboveBar' : 'belowBar', shape: 'circle', color: t.pnl >= 0 ? '#089981' : '#f23645', text: `${t.pnlPct >= 0 ? '+' : ''}${t.pnlPct.toFixed(1)}%` },
@@ -305,7 +341,8 @@ export class Tester {
     const stat = (k: string, val: any, cls = '') => `<div class="stat"><div class="k">${esc(tr(k))}</div><div class="v ${cls}">${val ?? '—'}</div></div>`
     const pc = (val: number | null) => (val == null ? '—' : `${val >= 0 ? '+' : ''}${val}%`)
     const day = (t: number) => localeDate(t * 1000)
-    out.innerHTML = `<div class="row-flex"><b>${esc(ticker(r.symbol))} ${esc(r.tf)}</b><span class="hint-text">${r.bars.length} ${esc(tr('Bars').toLowerCase())} · ${day(r.bars[0].time)} – ${day(r.bars[r.bars.length - 1].time)}${r.dataNote ? ` · ${esc(r.dataNote)}` : ''}${s.feesAndSlippage ? ` · ${esc(tx(s.feesAndSlippage))}` : ''}${s.fills ? ` · ${esc(tx(s.fills))}` : ''}</span><span class="spacer"></span><button class="btn small" data-csv>${esc(tr('Export trades (CSV)'))}</button><button class="btn small" data-clear>${esc(tr('Clear chart marks'))}</button></div>
+    const info = tr('%n bars · %1 to %2 · %3', day(r.bars[0].time), day(r.bars[r.bars.length - 1].time), tx(s.feesAndSlippage || '')).replace('%n', localeNum(r.bars.length)) + (s.fills ? ` · ${tx(s.fills)}` : '')
+    out.innerHTML = `<div class="row-flex"><b>${esc(ticker(r.symbol))} ${esc(r.tf)}</b><span class="hint-text">${esc(info)}</span><span class="spacer"></span><button class="btn small" data-csv>${esc(tr('Export trades (CSV)'))}</button><button class="btn small" data-clear>${esc(tr('Clear chart marks'))}</button></div>${r.dataNote ? `<p class="hint-text">${esc(r.dataNote)}</p>` : ''}${registryLine(r.trial)}
       <div class="stats">${stat('Net profit', pc(s.netProfitPct), (s.netProfitPct ?? 0) >= 0 ? 'up' : 'down')}${stat('Buy and hold', pc(s.buyHoldPct), (s.buyHoldPct ?? 0) >= 0 ? 'up' : 'down')}${stat('Max drawdown', s.maxDrawdownPct == null ? '—' : `-${s.maxDrawdownPct}%`, 'down')}${stat('Trades', s.totalTrades)}${stat('Win rate', s.winRatePct == null ? '—' : `${s.winRatePct}%`)}${stat('Profit factor', s.profitFactor)}${stat('Sharpe', s.sharpe)}${stat('Sortino', s.sortino)}${stat('Avg trade', pc(s.avgTradePct))}${stat('Time in market', s.exposurePct == null ? '—' : `${s.exposurePct}%`)}</div>
       <div class="equity" data-eq></div>
       <div data-quant></div>
@@ -315,7 +352,11 @@ export class Tester {
       const csv = r.csv ?? (await api.backtest({ bars: r.bars }, r.strat).then((x) => x.csv).catch(() => ''))
       void download(`${ticker(r.symbol)}-${r.tf}-trades.csv`, csv)
     }
-    $('[data-clear]', out).onclick = () => { if (this.app.active) { this.app.active.extraMarkers = []; void this.app.active.renderIndicators() } }
+    // the marks are on the chart the run was shown on, which need not be the active one any more
+    $('[data-clear]', out).onclick = () => {
+      const mp = this.marksPane && this.app.panes.includes(this.marksPane) ? this.marksPane : this.app.active
+      if (mp) { mp.extraMarkers = []; void mp.renderIndicators() }
+    }
     this.equityChart?.remove()
     const el = $('[data-eq]', out)
     const th = v()
@@ -334,30 +375,79 @@ export class Tester {
     this.mountQuantChecks($('[data-quant]', out), r)
   }
 
-  /** The gold "Bonus: quant checks" box (quantui.js). */
+  /** The gold "Bonus: quant checks" box (quantui.js), with the Qt port's job: the checks of this result survive a rebuilt
+   *  box, and they count every strategy tried on the same data (the trial registry). */
   private mountQuantChecks(el: HTMLElement, result: any) {
     el.innerHTML = `<div class="gold-box">
       <div class="gold-head"><span class="gold-badge">${esc(tr('Bonus'))}</span><b>${esc(tr('Quant checks'))}</b></div>
       <p class="hint-text">${esc(tr('The checks quant desks run before they trust a backtest: walk-forward, overfitting (PBO), deflated Sharpe, cost stress, nearby settings, and a Monte Carlo of these trades. It re-runs this strategy about 25 times with nearby settings, here on your computer.'))}</p>
       <div class="row-flex"><button class="btn gold" data-run>${esc(tr('Run quant checks'))}</button></div><div data-out></div></div>`
     const btn = $<HTMLButtonElement>('[data-run]', el), out = $('[data-out]', el)
-    btn.onclick = async () => {
-      btn.disabled = true
-      btn.textContent = tr('Checking…')
-      try {
-        let q: api.QuantChecks | null
-        if (result.pine) {
-          const r = await api.pineQuantChecks(result.pine.code, { bars: result.bars }, { chartSymbol: result.symbol })
-          if (r.error) throw new Error(r.error)
-          q = r.checks
-        } else q = await api.quantChecks({ bars: result.bars }, result.strat, { subBars: result.subBars || undefined, strategyText: JSON.stringify(result.strat) })
-        out.innerHTML = q ? renderChecks(q) : ''
-      } catch (err: any) { out.innerHTML = `<p class="down">${esc(tx(err.message))}</p>` }
+    const show = (o: Outcome) => {
+      if (!out.isConnected) return
+      out.innerHTML = o.error ? `<p class="down">${esc(tx(o.error))}</p>` : o.q ? renderChecks(o.q) : ''
       btn.disabled = false
       btn.textContent = tr('Run again')
     }
+    const runId: number = result.runId
+    // a box rebuilt for the result whose checks run or ran: show where they are
+    if (job.runId === runId) {
+      job.show = show
+      if (job.running) { btn.disabled = true; btn.textContent = tr('Checking…') } else if (job.outcome) show(job.outcome)
+    }
+    btn.onclick = async () => {
+      if (job.running && job.runId === runId) return   // already checking this result
+      Object.assign(job, { runId, running: true, outcome: null, show })
+      btn.disabled = true
+      btn.textContent = tr('Checking…')
+      const fam = { family: result.trial?.family || undefined, config: result.trial?.config || undefined }
+      let o: Outcome
+      try {
+        if (result.pine) {
+          const r = await api.pineQuantChecks(result.pine.code, { bars: result.bars }, { chartSymbol: result.symbol, ...fam })
+          if (r.cancelled) return   // a newer run took over
+          o = r.error ? { error: r.error } : { q: r.checks ?? undefined }
+        } else {
+          const q = await api.quantChecks({ bars: result.bars }, result.strat, { subBars: result.subBars || undefined, strategyText: JSON.stringify(result.strat), ...fam })
+          if (q.cancelled) return
+          o = { q }
+        }
+      } catch (err: any) { o = { error: String(err?.message ?? err) } }
+      if (job.runId !== runId) return   // dropped: a newer result took the job meanwhile
+      job.running = false
+      job.outcome = o
+      job.show?.(o)
+    }
   }
-  destroy() { this.equityChart?.remove(); this.equityChart = null }
+  destroy() { this.equityChart?.remove(); this.equityChart = null; if (job.running) void api.quantChecksCancel().catch(() => {}) }
+}
+
+/** The trial registry line under a result: how many strategies were tried on this data, and what that does to the best. */
+function registryLine(t: api.TrialLine | null | undefined): string {
+  if (!t || t.tried <= 0) return ''
+  let text = t.tried === 1 ? tr('Trial registry: the first strategy tested on this market and timeframe.')
+    : `${tr('Trial registry: %n different strategies tested on this market and timeframe').replace('%n', localeNum(t.tried))} (${tr('%n by you').replace('%n', localeNum(t.triedUser))}, ${tr('%n by the agents').replace('%n', localeNum(t.triedAgents))}). `
+  if (t.tried > 1 && t.bestDsr != null && Number.isFinite(t.bestDsr))
+    text += tr(t.bestIsThis ? 'This one is the best: its deflated Sharpe after these tries is %1 (above 0.95 it is likely real).' : "The best one's deflated Sharpe after these tries is %1 (above 0.95 it is likely real).",
+      t.bestDsr.toLocaleString(lang() === 'fr' ? 'fr-FR' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+  const tip = tr("Every backtest, yours here and the agents', is written in the trial registry and never removed. Trying many strategies on the same data and keeping the best is how luck looks like an edge: the deflated Sharpe accounts for every try.")
+  return `<p class="hint-text" data-registry title="${esc(tip)}">${esc(text.trim())}</p>`
+}
+
+/** A tunable's label is built in Rust as the indicator name without its " (…)" + " " + the input label in lower case
+ *  ("Exponential Moving Average length"): rebuilt here from the translated parts in French (QuantChecks.cpp). */
+function tunableLabel(label: string): string {
+  if (lang() !== 'fr') return label
+  const paren = / \(.*\)$/
+  for (const def of INDICATORS) {
+    const name = def.name.replace(paren, '')
+    if (!label.startsWith(`${name} `)) continue
+    for (const inp of def.inputs || []) {
+      if (inp.type !== 'int' || `${name} ${String(inp.label || '').toLowerCase()}` !== label) continue
+      return `${tx(def.name).replace(paren, '')} · ${tx(String(inp.label || '')).toLowerCase()}`
+    }
+  }
+  return tx(label)
 }
 
 function renderChecks(q: api.QuantChecks): string {
@@ -379,19 +469,19 @@ function renderChecks(q: api.QuantChecks): string {
     const [a, b] = q.tunables
     const cell = (x: number[]) => q.variants.find((y) => y.values[0] === x[0] && y.values[1] === x[1])
     html += `<h4>${esc(tr('Nearby settings'))}</h4><p class="hint-text">${esc(tr('Net return for each pair of settings. A real edge is a broad patch of green, not one lucky square. Outlined: yours.'))}</p>
-      <table class="t heat"><thead><tr><th class="l">${esc(tx(a.label))} \\ ${esc(tx(b.label))}</th>${b.values.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${a.values.map((va) => `<tr><td class="l"><b>${va}</b></td>${b.values.map((vb) => {
+      <table class="t heat"><thead><tr><th class="l">${esc(tunableLabel(a.label))} \\ ${esc(tunableLabel(b.label))}</th>${b.values.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody>${a.values.map((va) => `<tr><td class="l"><b>${va}</b></td>${b.values.map((vb) => {
         const c = cell([va, vb]); const n = c?.netPct ?? 0, k = Math.min(1, Math.abs(n) / 100)
         const bg = n >= 0 ? `rgba(8,153,129,${0.12 + 0.55 * k})` : `rgba(242,54,69,${0.12 + 0.55 * k})`
         return `<td style="background:${bg}" class="${c?.isBase ? 'base' : ''}">${fmtPct(n)}</td>`
       }).join('')}</tr>`).join('')}</tbody></table>`
   } else if (q.tunables.length === 1) {
     const [a] = q.tunables
-    html += `<h4>${esc(tr('Nearby settings'))}</h4><table class="t"><thead><tr><th class="l">${esc(tx(a.label))}</th>${q.variants.map((x) => `<th>${x.values[0]}${x.isBase ? esc(tr(' (yours)')) : ''}</th>`).join('')}</tr></thead><tbody><tr><td class="l">${esc(tr('Net return'))}</td>${q.variants.map((x) => `<td class="${(x.netPct ?? 0) >= 0 ? 'up' : 'down'}">${fmtPct(x.netPct)}</td>`).join('')}</tr></tbody></table>`
+    html += `<h4>${esc(tr('Nearby settings'))}</h4><table class="t"><thead><tr><th class="l">${esc(tunableLabel(a.label))}</th>${q.variants.map((x) => `<th>${x.values[0]}${x.isBase ? esc(tr(' (yours)')) : ''}</th>`).join('')}</tr></thead><tbody><tr><td class="l">${esc(tr('Net return'))}</td>${q.variants.map((x) => `<td class="${(x.netPct ?? 0) >= 0 ? 'up' : 'down'}">${fmtPct(x.netPct)}</td>`).join('')}</tr></tbody></table>`
   }
   const mc = q.monteCarlo
   if (mc) html += `<h4>${esc(tr('Monte Carlo'))}</h4><p>${esc(tr('Reshuffling these %1 trades %2 times: the worst 5% of runs ended at %3, the middle at %4, the best 5% at %5. The usual worst drop was %6%, and 1 run in 20 fell %7% or more. %8% of runs ended down.',
-    q.base.trades, mc.runs.toLocaleString('en-US'), fmtPct(mc.p5), fmtPct(mc.p50), fmtPct(mc.p95), (mc.ddP50 ?? 0).toFixed(1), (mc.ddP95 ?? 0).toFixed(1), (mc.lossProb ?? 0).toFixed(0)))}</p>`
+    q.base.trades, localeNum(mc.runs), fmtPct(mc.p5), fmtPct(mc.p50), fmtPct(mc.p95), (mc.ddP50 ?? 0).toFixed(1), (mc.ddP95 ?? 0).toFixed(1), (mc.lossProb ?? 0).toFixed(0)))}</p>`
   if (!q.tunables.length) html += `<p class="hint-text">${esc(tr("Walk-forward, overfitting and nearby settings need a whole-number setting to vary, like an indicator's length, so they don't run on fixed rules or an imported signal."))}</p>`
-  html += `<p class="hint-text">${esc(tr('Probabilistic Sharpe %1; the best Sharpe %2 random versions would be expected to show is %3. These checks use past prices only: passing them doesn\'t mean a strategy will make money.', q.psr == null ? 'n/a' : q.psr.toFixed(3), q.trials, (q.sr0 ?? 0).toFixed(2)))}</p>`
+  html += `<p class="hint-text">${esc(tr('Probabilistic Sharpe %1; the best Sharpe %2 random versions would be expected to show is %3. These checks use past prices only: passing them doesn\'t mean a strategy will make money.', q.psr == null ? tr('n/a') : q.psr.toFixed(3), q.trials, (q.sr0 ?? 0).toFixed(2)))}</p>`
   return html
 }

@@ -26,6 +26,11 @@ pub fn register(r: &mut Registry) {
     r.on_start(data::api::launch);
     // BTCUSDT's futures statistics (open interest, ratio, funding, real liquidations) recorded while Deepwater runs
     r.on_start(data::futures::start_collector);
+    // at quit: the real liquidations received since the last 5 s flush, and the heatmap recordings' buffers, are written
+    r.on_quit(|| {
+        data::futures::flush_all();
+        data::depth::flush_all();
+    });
     // the heatmap recordings of every market pruned with its saved days kept (folders of markets no longer opened too)
     r.on_start(|| {
         tokio::spawn(async {

@@ -38,7 +38,7 @@ export class Bottom {
     this.heatmap = new Heatmap(app)
     this.seasonals = new Seasonals(app)
     this.financials = new Financials(app)
-    this.paper = new Paper(app, P)
+    this.paper = new Paper(app, P, () => this.paperVisible())
     this.editor = new Editor(app)
     $('.bottom-tabs', this.el).onclick = (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab
@@ -86,7 +86,7 @@ export class Bottom {
     if (this.tab === 'paper' && !this.collapsed) this.paper.render(this.body)
     if (this.tab === 'tester' && !this.collapsed) void this.tester.refreshBarsSource()
   }
-  onReplayBar(pane: ChartPane, bar: api.Bar) { this.paper.onReplayBar(pane, bar, this.tab === 'paper' && !this.collapsed ? this.body : null) }
+  onReplayBar(pane: ChartPane, bar: api.Bar) { this.paper.onReplayBar(pane, bar) }
   onCustomChanged() {
     void this.tester.refreshPine().then(() => { if (this.tab === 'tester' && !this.collapsed) this.tester.render(this.body) })
     if (this.tab === 'editor' && !this.collapsed) void this.editor.renderList()

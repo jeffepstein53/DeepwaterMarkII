@@ -103,7 +103,13 @@ export interface BacktestResult {
   trades: Trade[]; equity: { time: number; value: Num }[]; stats: Stats; csv: string
   candles?: { symbol: string; tf: string; provider: string; notes: string[]; bars: number }
   quantChecks?: QuantChecks
+  /** the run written to the trial registry (opts.record): the line under the result; null when nothing was written */
+  trial?: TrialLine | null
 }
+/** Charts › Tester: where a run comes from, for the trial registry (trials.sqlite, shared with the agents and ML). */
+export interface TrialRecord { symbol: string; tf: string; market?: string; replay?: boolean; dataNote?: string; pineFile?: string }
+/** Distinct setups tried on this market and timeframe (by the user, by the agents) and the best one's deflated Sharpe. */
+export interface TrialLine { family: string; config: string; tried: number; triedUser: number; triedAgents: number; bestDsr: number | null; bestIsThis: boolean }
 export interface Seasonals {
   years: { year: number; points: { doy: number; pct: Num }[]; total: Num; complete: boolean }[]
   monthly: { year: number; months: Num[]; total: Num }[]
@@ -182,10 +188,14 @@ export const csv = (bars: Bar[], columns: Record<string, Num[]> = {}) => call<st
 // ------------------------------------------------------------------------------------------------ tester
 /** A backtest (+ CSV of the trades; + the quant checks when quantChecks). strategyText: the JSON text as typed (its
  *  indicators' order picks the tunables). subBars: lower-timeframe bars for intrabar 'magnifier' (see magnifierTf). */
-export const backtest = (src: BarsSource, strategy: Strategy, opts: { quantChecks?: boolean; strategyText?: string; subBars?: Bar[]; mcRuns?: number } = {}) =>
+export const backtest = (src: BarsSource, strategy: Strategy, opts: { quantChecks?: boolean; strategyText?: string; subBars?: Bar[]; mcRuns?: number; record?: TrialRecord } = {}) =>
   call<BacktestResult>('charts.backtest', { ...src, strategy, ...opts })
-export const quantChecks = (src: BarsSource, strategy: Strategy, opts: { strategyText?: string; subBars?: Bar[]; mcRuns?: number } = {}) =>
-  call<QuantChecks>('charts.quantChecks', { ...src, strategy, ...opts })
+/** family / config: a recorded run's (its `trial`), so every other strategy tried on the same data counts. A newer
+ *  quant-checks run (rule or Pine) stops this one: it then answers { cancelled: true }. */
+export const quantChecks = (src: BarsSource, strategy: Strategy, opts: { strategyText?: string; subBars?: Bar[]; mcRuns?: number; family?: string; config?: string } = {}) =>
+  call<QuantChecks & { cancelled?: boolean }>('charts.quantChecks', { ...src, strategy, ...opts })
+/** Stops the quant checks still running. */
+export const quantChecksCancel = () => call<null>('charts.quantChecks.cancel')
 /** The /api/backtest route itself ({ symbol, tf, limit, strategy, quantChecks, equity }). */
 export const backtestApi = (body: Record<string, any>) => call<any>('charts.backtestApi', body)
 export const exampleStrategies = () => call<{ name: string; strategy: Strategy }[]>('charts.exampleStrategies')
@@ -238,8 +248,8 @@ export const pineCheck = (code: string) => call<string>('charts.pine.check', { c
 export const pineIsStrategy = (code: string) => call<boolean>('charts.pine.isStrategy', { code })
 export interface PineOpts { inputs?: Record<string, any>; props?: Record<string, any>; timeframe?: string; timezone?: string; chartSymbol?: string; timeoutMs?: number }
 export const pineRun = (source: string, src: BarsSource, opts: PineOpts = {}) => call<PineRun>('charts.pine.run', { source, ...src, ...opts })
-export const pineStrategy = (source: string, src: BarsSource, opts: PineOpts = {}) => call<PineStrategy>('charts.pine.strategy', { source, ...src, ...opts })
-export const pineQuantChecks = (source: string, src: BarsSource, opts: PineOpts & { mcRuns?: number } = {}) =>
+export const pineStrategy = (source: string, src: BarsSource, opts: PineOpts & { record?: TrialRecord } = {}) => call<PineStrategy & { trial?: TrialLine | null }>('charts.pine.strategy', { source, ...src, ...opts })
+export const pineQuantChecks = (source: string, src: BarsSource, opts: PineOpts & { mcRuns?: number; family?: string; config?: string } = {}) =>
   call<{ error: string; checks: QuantChecks | null; runs: number; seconds: number; cancelled: boolean }>('charts.pine.quantChecks', { source, ...src, ...opts })
 
 // ------------------------------------------------------------------------------------------------ imports, local API

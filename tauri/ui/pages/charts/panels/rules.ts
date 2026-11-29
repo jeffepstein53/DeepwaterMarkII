@@ -13,6 +13,8 @@ export const OP_LABEL: Record<string, string> = {
 export type Operand = { kind: 'price'; field: string } | { kind: 'value'; v: number } | { kind: 'ind'; id: string; params: Record<string, any>; output: string } | { kind: 'line'; line: any; label?: string }
 export interface UiRule { left: Operand; op: string; right: Operand }
 
+/** A price field as shown (Qt rules::fieldLabel): open, high, low, close and volume in the interface language. */
+export function fieldLabel(f: string): string { return ['open', 'high', 'low', 'close', 'volume'].includes(f) ? tr(f) : f }
 /** An output as the lists show it: its label in French (the Qt RuleBuilder's outputLabel), its key in English. */
 export function outputLabel(def: IndicatorDef, key: string): string {
   if (lang() !== 'fr') return key
@@ -29,7 +31,7 @@ export function operandHtml(o: Operand): string {
   const val = o.kind === 'line' ? 'l' : o.kind === 'value' ? 'v' : o.kind === 'price' ? `p:${o.field}` : `i:${o.id}`
   const opts = [
     o.kind === 'line' ? `<option value="l" selected>${esc(tr(o.label || 'Drawn line'))}</option>` : '',
-    `<optgroup label="${esc(tr('Price'))}">${PRICE.map((f) => `<option value="p:${f}" ${val === `p:${f}` ? 'selected' : ''}>${f === 'close' ? esc(tr('Price (close)')) : f}</option>`).join('')}</optgroup>`,
+    `<optgroup label="${esc(tr('Price'))}">${PRICE.map((f) => `<option value="p:${f}" ${val === `p:${f}` ? 'selected' : ''}>${f === 'close' ? esc(tr('Price (close)')) : esc(fieldLabel(f))}</option>`).join('')}</optgroup>`,
     `<option value="v" ${val === 'v' ? 'selected' : ''}>${esc(tr('Value'))}</option>`,
     `<optgroup label="${esc(tr('Indicators'))}">${ruleDefs().map((d) => `<option value="i:${esc(d.id)}" ${val === `i:${d.id}` ? 'selected' : ''}>${esc(tx(d.name))}</option>`).join('')}</optgroup>`,
   ].join('')

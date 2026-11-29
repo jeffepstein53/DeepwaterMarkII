@@ -63,7 +63,7 @@ pub fn sources() -> Vec<dw_core::Source> {
 }
 
 fn offline() -> bool {
-    std::env::var("QT_OFFLINE").map(|v| v == "1").unwrap_or(false)
+    super::providers::offline() || std::env::var("QT_OFFLINE").map(|v| v == "1").unwrap_or(false)
 }
 fn js_string(v: &Value) -> String {
     match v {

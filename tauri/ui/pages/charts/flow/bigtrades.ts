@@ -9,6 +9,7 @@ import type { ChartPane } from '../pane'
 import { v, withAlpha, MONO } from '../style'
 import { tr, ticker, fmtPrice, fmtNum, esc } from '../util'
 import { notify } from '../../../shell/notify'
+import { hook } from '../../../core/page'
 import { cellVolume } from './footprint'
 
 const bubbleDiameter = (volume: number, ref: number, minD: number, maxD: number) =>
@@ -60,6 +61,8 @@ export class BigTradesLayer implements ISeriesPrimitive<Time> {
     if (changed) this.res = null
     this.request()
   }
+  /** Hidden with the eye: no alert until it is shown again (setInputs). */
+  mute() { this.alertVisual = this.alertSound = this.alerting = false }
   onFlow() { this.request() }
   request() { if (!this.timer) this.timer = window.setTimeout(() => { this.timer = 0; void this.fetch() }, 100) }
   private async fetch() {
@@ -105,6 +108,7 @@ export class BigTradesLayer implements ISeriesPrimitive<Time> {
     if (this.heldBack) text += tr(' · +%1 more', this.heldBack)
     this.heldBack = 0
     const app = this.pane.app
+    if (hook('DW_CHARTS_STEPS')) console.info(`big alert: ${text}`)   // screenshots and checks
     if (this.alertVisual) { app.toast(tr('<b>Big trade</b><br>%1', esc(text)), 'alert', 8000); void notify(tr('Deepwater · Big trade'), text, 'charts/charts', { sound: this.alertSound }) }
     if (this.alertSound) app.beep()
   }

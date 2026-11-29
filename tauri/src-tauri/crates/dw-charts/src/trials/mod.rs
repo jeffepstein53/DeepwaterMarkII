@@ -13,6 +13,7 @@
 pub mod agent_eval;
 mod registry;
 mod stats;
+pub mod tester;
 
 pub use registry::*;
 pub use stats::*;

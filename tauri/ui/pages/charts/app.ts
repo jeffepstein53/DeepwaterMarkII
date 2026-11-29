@@ -6,9 +6,9 @@ import * as api from '../../api/charts'
 import { on, call } from '../../core/ipc'
 import { ChartPane, CHART_TYPES, type PaneCfg, type IndCfg } from './pane'
 import { TOOLS } from './drawings'
-import { INDICATORS, BY_ID, loadDefs } from './defs'
+import { INDICATORS, BY_ID, loadDefs, customIdOf } from './defs'
 import { initPanels, type Panels } from './panels'
-import { v, setLight, applyVars, isLight } from './style'
+import { v, setLight, applyVars, isLight, argbCss, toArgb, rgbHex, alphaOf } from './style'
 import { esc, ticker, exchange, tr, tx, parseTf, newUid, toCsv, download, h, $, $$, fmtPrice } from './util'
 import { ICON, svg, brand } from './icons'
 
@@ -42,6 +42,7 @@ export class App {
   panels!: Panels
   visible = true
   private saveTimer = 0
+  private savePending = false
   private healthTimer = 0
   private tickTimer = 0
   private offs: (() => void)[] = []
@@ -52,6 +53,8 @@ export class App {
   private drawOpen = false
   private grid!: HTMLElement
   private ready = false
+  /** custom files whose load failure was reported (once each) */
+  private customToasted = new Set<string>()
 
   constructor(root: HTMLElement) {
     this.root = root
@@ -75,6 +78,11 @@ export class App {
     setLight(this.settings.theme === 'light')
     applyVars(this.root)
     try { await loadDefs() } catch (e: any) { this.toast(tr('Custom indicator %1 failed to load: %2', '', esc(String(e?.message ?? e))), 'err') }
+    // the custom .js files that failed to load (Qt ChartsApp's constructor); the .pine ones are reported as the start-up
+    // load announces them (charts.customChanged)
+    api.customList().then((list) => {
+      for (const f of list) if (f.error && f.file.endsWith('.js') && !BY_ID[customIdOf(f.file)]) this.customFailed(f.file, f.error)
+    }).catch(() => {})
     this.buildShell()
     this.buildToolbar()
     this.buildDrawbar()
@@ -91,6 +99,7 @@ export class App {
   }
 
   destroy() {
+    if (this.savePending) this.flushPersist()   // a change made in the last 400 ms is written, not lost
     clearTimeout(this.saveTimer); clearInterval(this.healthTimer); clearInterval(this.tickTimer)
     this.offs.forEach((f) => f())
     for (const p of this.panes) p.destroy()
@@ -121,10 +130,12 @@ export class App {
     this.state.active = this.panes.indexOf(this.active!)
     this.state.settings = this.settings
     clearTimeout(this.saveTimer)
+    this.savePending = true
     this.saveTimer = window.setTimeout(() => this.flushPersist(), 400)
   }
   flushPersist() {
     clearTimeout(this.saveTimer)
+    this.savePending = false
     const snapshot = JSON.parse(JSON.stringify(this.state))
     this.lastPut = JSON.stringify(snapshot)
     api.statePut(snapshot).catch((e) => this.toast(tr("Couldn't save: %1", esc(String(e?.message ?? e))), 'err'))
@@ -461,7 +472,7 @@ export class App {
     const card = this.modal(title,
       `<input class="search-in" placeholder="${esc(tr('BTC, AAPL, EURUSD, ^FTSE, VOD.L…'))}" autocomplete="off" value="${esc(initial)}"><div class="list"></div><div class="hint-text" style="margin-top:8px">${esc(tr('Crypto: Binance (falls back to Coinbase and Kraken). US stocks and ETFs: Nasdaq. Forex: Kraken. Global indices, futures and non-US stocks use Yahoo symbols (YAHOO:^FTSE, YAHOO:GC=F) when Yahoo is reachable.'))}</div>`)
     const q = $<HTMLInputElement>('.search-in', card), list = $('.list', card)
-    let sel = 0, results: api.SearchHit[] = [], timer = 0
+    let sel = 0, results: api.SearchHit[] = [], query = '', timer = 0
     const pick = (sym: string) => { this.closeModal(); if (onPick) onPick(sym); else this.setSymbol(sym) }
     const draw = () => {
       list.innerHTML = results.map((r, i) => `<div class="item ${i === sel ? 'sel' : ''}" data-i="${i}"><span><b>${esc(ticker(r.symbol))}</b> <span class="muted">${esc(tx(r.name || ''))}</span></span><span class="meta">${esc(tx(r.type || ''))} · ${esc(r.exchange || '')}</span></div>`).join('') ||
@@ -469,15 +480,20 @@ export class App {
     }
     const run = async () => {
       const val = q.value.trim()
-      if (!val) { results = []; draw(); return }
-      try { results = await api.search(val) } catch { results = [] }
-      if (q.value.trim() === val) { sel = 0; draw() }
+      if (!val) { results = []; query = ''; draw(); return }
+      let hits: api.SearchHit[]
+      try { hits = await api.search(val) } catch { hits = [] }
+      // a late answer to an older query (typed "A", then "APL") must not replace the results of the current one
+      if (q.value.trim() !== val) return
+      results = hits; query = val; sel = 0
+      draw()
     }
     q.oninput = () => { clearTimeout(timer); timer = window.setTimeout(run, 180) }
     q.onkeydown = (e) => {
       if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, results.length - 1); draw(); e.preventDefault() }
       if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); draw(); e.preventDefault() }
-      if (e.key === 'Enter') pick(results[sel]?.symbol || q.value.trim())
+      // the results only count when they answer what the field holds now (else: the typed text as it is)
+      if (e.key === 'Enter') pick((query === q.value.trim() && results[sel]?.symbol) || q.value.trim())
     }
     list.onclick = (e) => {
       const it = (e.target as HTMLElement).closest<HTMLElement>('.item')
@@ -549,7 +565,15 @@ export class App {
       }
       return `<label class="field">${label}<input data-k="${i.key}" data-type="${i.type}" type="number" step="${i.type === 'int' ? 1 : 'any'}" value="${esc(val)}"></label>`
     }).join('')
-    const colors = def.outputs.map((o) => `<label class="field">${esc(tx(o.label || o.key))}<input data-c="${o.key}" type="color" value="${(ind.colors?.[o.key] || o.color || '#2962ff').slice(0, 7)}"></label>`).join('')
+    // outputs drawn in theme colours (Big Trades, SMC liquidity: buy / sell) show the theme's up / down until the user
+    // picks one; a colour left at the theme's is not saved, so a theme change follows (Qt openIndicatorSettings)
+    const themed = (o: api.IndOutput) => (o.themeColor ? rgbHex(o.themeColor === 'down' ? v().down : v().up) : null)
+    const pickerOf = (o: api.IndOutput) => {
+      const c = String(ind.colors?.[o.key] || o.color || '').slice(0, 7)
+      if (!c && themed(o)) return themed(o)!
+      return /^#[0-9a-f]{6}$/i.test(c) ? c : '#000000'   // <input type=color> with an invalid value
+    }
+    const colors = def.outputs.map((o) => `<label class="field">${esc(tx(o.label || o.key))}<input data-c="${o.key}" type="color" value="${pickerOf(o)}"></label>`).join('')
     const tfSel = `<label class="field">${esc(tr('Timeframe'))}<select data-tf>${['', '5m', '15m', '1h', '4h', '1D', '1W', '1M'].map((t) => `<option value="${t}" ${(ind.tf || '') === t ? 'selected' : ''}>${t || esc(tr('Same as chart (%1)', pane.cfg.tf))}</option>`).join('')}</select></label>`
     const drawnOnly = !!def.drawnOnly   // drawn from trades or the order book, not bars: no timeframe of its own
     const card = this.modal(tx(def.name),
@@ -561,7 +585,11 @@ export class App {
         ind.params![el.dataset.k!] = el.dataset.type === 'time' ? (el.value ? Math.floor(new Date(el.value).getTime() / 1000) : 0) : el.dataset.type ? Number(el.value) : el.value
       })
       ind.colors = {}
-      $$<HTMLInputElement>('[data-c]', card).forEach((el) => { ind.colors![el.dataset.c!] = el.value })
+      $$<HTMLInputElement>('[data-c]', card).forEach((el) => {
+        const out = def.outputs.find((o) => o.key === el.dataset.c)
+        if (out && themed(out) && el.value.toLowerCase() === themed(out)!.toLowerCase()) return
+        ind.colors![el.dataset.c!] = el.value
+      })
       const tfEl = card.querySelector<HTMLSelectElement>('[data-tf]')
       ind.tf = tfEl?.value || undefined
       if (!ind.tf) delete ind.tf
@@ -580,13 +608,18 @@ export class App {
     const cs = (s.chartStyle || {}) as Record<string, any>
     const stored = (k: string, def: string) => (typeof cs[k] === 'string' && cs[k] ? cs[k] : def)
     const flag = (k: string, def: boolean) => (typeof cs[k] === 'boolean' ? cs[k] : def)
-    const hex = (c: string) => { const ctx = document.createElement('canvas').getContext('2d')!; ctx.fillStyle = c; return ctx.fillStyle.startsWith('#') ? ctx.fillStyle : '#9598a1' }
+    // a colour normalised by the canvas (named colours, hsl…); the chart style keeps the Qt app's #AARRGGBB
+    const norm = (c: string) => { const ctx = document.createElement('canvas').getContext('2d')!; ctx.fillStyle = '#9598a1'; ctx.fillStyle = argbCss(c); return ctx.fillStyle }
     const upBody = stored('upBody', th.up), downBody = stored('downBody', th.down)
     const colDefs: Record<string, string> = {
       upBody: th.up, downBody: th.down, upBorder: upBody, downBorder: downBody, upWick: upBody, downWick: downBody,
       background: th.bg, gridV: th.grid, gridH: th.grid, crosshair: '#9598A1', scaleText: th.text,
     }
-    const col = (k: string) => `<input type="color" data-col="${k}" value="${hex(stored(k, colDefs[k]))}" title="${esc(k === 'upBody' ? tr('Up') : k === 'downBody' ? tr('Down') : tr('Click to choose a colour'))}">`
+    // a colour and its opacity (Qt's colour dialog shows the alpha channel: translucent fills, a grid, a volume-like body)
+    const col = (k: string) => {
+      const c = norm(stored(k, colDefs[k]))
+      return `<span class="col-alpha"><input type="color" data-col="${k}" value="${rgbHex(c)}" title="${esc(k === 'upBody' ? tr('Up') : k === 'downBody' ? tr('Down') : tr('Click to choose a colour'))}"><input type="number" data-alpha="${k}" min="0" max="100" step="1" value="${Math.round(alphaOf(c) * 100)}" title="${esc(tr('Opacity (%)'))}" style="width:52px"></span>`
+    }
     const box = (k: string, def: boolean) => `<input type="checkbox" data-flag="${k}" ${flag(k, def) ? 'checked' : ''}>`
     const row = (...x: string[]) => `<div class="row">${x.join('')}</div>`
     const fs = Math.max(9, Math.min(16, Number(cs.fontSize) || 11))
@@ -623,12 +656,16 @@ export class App {
       Object.assign(s, { bars, utc: val('sUtc') === '1', volume: val('sVol') === '1', stayInDrawMode: val('sStay') === '1', syncCrosshair: val('sSync') === '1', countdown: val('sCd') === '1' })
       const out: Record<string, any> = {}
       const chosen: Record<string, string> = {}
-      $$<HTMLInputElement>('[data-col]', card).forEach((el) => { chosen[el.dataset.col!] = el.value })
+      $$<HTMLInputElement>('[data-col]', card).forEach((el) => {
+        const a = Math.max(0, Math.min(100, Number($<HTMLInputElement>(`[data-alpha="${el.dataset.col}"]`, card)?.value ?? 100)))
+        chosen[el.dataset.col!] = toArgb(`rgba(${parseInt(el.value.slice(1, 3), 16)},${parseInt(el.value.slice(3, 5), 16)},${parseInt(el.value.slice(5, 7), 16)},${(Number.isFinite(a) ? a : 100) / 100})`)
+      })
+      // borders and wicks are compared with the body chosen now (their default), the rest with the theme
       for (const [k, c] of Object.entries(chosen)) {
         let def = colDefs[k]
         if (k === 'upBorder' || k === 'upWick') def = chosen.upBody
         if (k === 'downBorder' || k === 'downWick') def = chosen.downBody
-        if (c.toLowerCase() !== hex(def).toLowerCase()) out[k] = c
+        if (c !== toArgb(norm(def))) out[k] = c
       }
       const flagDefs: Record<string, boolean> = { borders: false, wicks: true, gridVVisible: true, gridHVisible: true }
       $$<HTMLInputElement>('[data-flag]', card).forEach((el) => { if (el.checked !== flagDefs[el.dataset.flag!]) out[el.dataset.flag!] = el.checked })
@@ -781,9 +818,14 @@ export class App {
       this.panels?.onAlertFired?.(e)
     }))
     this.offs.push(on('charts.alertsChanged', () => this.panels?.onAlertFired?.(null)))
+    // a chart's live socket opened: the data status is fine again (Qt LiveFeed::socketOpened)
+    this.offs.push(on<{ id: string }>('charts.liveOpen', (e) => { if (this.panes.some((p) => p.id === e?.id)) this.setStatus('ok') }))
     this.offs.push(on<{ id: string }>('charts.pineReady', () => { for (const p of this.panes) void p.renderIndicators() }))
-    this.offs.push(on<{ file: string }>('charts.customChanged', async () => {
+    this.offs.push(on<{ file: string; startup?: boolean; error?: string }>('charts.customChanged', async (e) => {
       try { await loadDefs() } catch { /* keep */ }
+      // a file loaded at start-up reports its failure here
+      if (e?.error && e.file && !BY_ID[customIdOf(e.file)]) this.customFailed(e.file, e.error)
+      else if (e?.file) this.customToasted.delete(e.file)
       for (const p of this.panes) void p.renderIndicators()
       this.panels?.onCustomChanged?.()
     }))
@@ -817,6 +859,11 @@ export class App {
     this.panels?.onActiveChange?.()
     this.panels?.rerender?.()
   }
+  private customFailed(file: string, error: string) {
+    if (this.customToasted.has(file)) return
+    this.customToasted.add(file)
+    this.toast(tr('Custom indicator %1 failed to load: %2', esc(file), esc(tx(error))), 'err')
+  }
   beep() {
     try {
       const ctx = new AudioContext()
@@ -847,13 +894,13 @@ export class App {
   }
 
   // ---------- phone and narrow windows (the Qt port's applyResponsive) ----------
-  // Below 700 px (ui::compact) one chart only (the active one); the topbar keeps the symbol, the timeframe as a list,
+  // Below 760 px (ui::compact, src/ui/Touch.h kCompactWidth) one chart only (the active one); the topbar keeps the symbol, the timeframe as a list,
   // the chart type, indicators and replay, the rest goes into ⋯; the drawbar opens from ⋯. Up to 900 px the side
   // panel is a sheet over the chart: 300 px on the right, the full width on a phone.
   private responsive() {
     const w = this.root.clientWidth
     if (!w) return
-    const ph = w < 700, nr = w <= 900
+    const ph = w < 760, nr = w <= 900
     const tb = $('.topbar', this.root)
     if (ph !== this.phone) {
       this.phone = ph
