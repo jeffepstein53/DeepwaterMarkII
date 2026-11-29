@@ -120,7 +120,11 @@ export function InstrumentSheet({ symbol, onClose }: { symbol: string; onClose: 
     // technical tiles
     technical.read(symbol).then((r) => {
       if (!live()) return
-      if (!r.ok) { setTech({ state: 'message', msg: r.error ? wt('Daily history unavailable (%1)', r.error) : wt('Not enough daily history'), data: [] }); return }
+      if (!r.ok) {
+        // Qt: a failed download says "Daily history unavailable (…)"; a failed read shows its own error ("not enough history")
+        const own = r.error === t('technical', 'not enough history')
+        setTech({ state: 'message', msg: !r.error ? wt('Not enough daily history') : own ? r.error : wt('Daily history unavailable (%1)', r.error), data: [] }); return
+      }
       const dp = find(symbol)?.decimals ?? 2
       const tiles = ['TREND', 'MOMENTUM', 'VOLATILITY', 'VOLUME', 'STRUCTURE', 'LIQUIDITY'].map((k) => tileOf(k, r, dp))
       setTech({ state: tiles.length ? 'ready' : 'message', msg: wt('Not enough daily history'), data: tiles })
