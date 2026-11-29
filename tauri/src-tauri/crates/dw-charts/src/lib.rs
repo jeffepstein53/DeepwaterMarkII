@@ -1,12 +1,27 @@
 //! Charts domain (port of the Qt app's src/charts, itself a C++ port of quant-terminal, MIT, Copyright (c) 2026
 //! Lewis Jackson — see docs/charts/NOTICE.md), and src/trials.
 //!
-//! - [`core`]: the pure computing layer (indicators, series transforms, backtest, quant checks, seasonals, custom JS
-//!   and Pine Script, order-flow models). Public Rust API for other crates: `dw_charts::core::ind::compute(id, &bars, &params)`.
-//! - `data`: providers, feeds, store, alerts, imports, local HTTP API.
-//! - `trials`: the trial registry (ML / AI wave).
+//! - [`core`]: the pure computing layer (92 indicators, series transforms, backtest, quant checks, seasonals, custom JS
+//!   in QuickJS-ng and Pine Script through PineTS). Public Rust API for other crates:
+//!   `dw_charts::core::ind::compute(id, &bars, &params)` (any indicator on bars), `dw_charts::core::ind::all()`.
+//! - [`data`]: providers with their fallback order, your own keys, live bars, market info, imports, the store
+//!   (<data>/charts, the Qt / quant-terminal files), alerts with webhooks, the local HTTP API on 127.0.0.1:3777.
+//! - [`trials`]: the append-only trial registry (<data>/trials/trials.sqlite) and its figures (ML / AI wave).
+//! - RPC methods `charts.*` (see rpc.rs and tauri/ui/api/charts.ts); events `charts.live`, `charts.liveOpen`,
+//!   `charts.alertFired`, `charts.alertsChanged`, `charts.pineReady`, `charts.customChanged`, `charts.stateChanged`.
 pub mod core;
+pub mod data;
+mod rpc;
+pub mod trials;
+
+pub use rpc::def_json;
 
 use dw_core::Registry;
 
-pub fn register(_r: &mut Registry) {}
+pub fn register(r: &mut Registry) {
+    for s in data::sources() {
+        r.source(s);
+    }
+    rpc::register(r);
+    r.on_start(data::api::launch);
+}

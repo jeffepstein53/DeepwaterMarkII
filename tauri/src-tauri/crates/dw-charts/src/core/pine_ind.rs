@@ -52,6 +52,21 @@ impl Drop for ChartScope {
         TL_CHART.with(|c| *c.borrow_mut() -= 1);
     }
 }
+/// Pine's syminfo.tickerid only (the tester, alerts: the script runs and waits).
+pub struct SymbolScope {
+    previous: String,
+}
+impl SymbolScope {
+    pub fn new(symbol: &str) -> SymbolScope {
+        SymbolScope { previous: TL_SYMBOL.with(|s| std::mem::replace(&mut *s.borrow_mut(), symbol.to_string())) }
+    }
+}
+impl Drop for SymbolScope {
+    fn drop(&mut self) {
+        let p = std::mem::take(&mut self.previous);
+        TL_SYMBOL.with(|s| *s.borrow_mut() = p);
+    }
+}
 pub fn current_symbol() -> String {
     TL_SYMBOL.with(|s| s.borrow().clone())
 }

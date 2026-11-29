@@ -21,3 +21,8 @@ sha2.workspace = true
 hex.workspace = true
 regex = "1"
 rquickjs-sys = "0.14"
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+flate2 = "1"
+sha1 = "0.10"
