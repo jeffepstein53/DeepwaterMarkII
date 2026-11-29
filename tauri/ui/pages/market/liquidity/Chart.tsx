@@ -4,6 +4,7 @@
 // price auto-scale over the visible candles and nearby levels, bottom-right grip resizes the chart height.
 import { useEffect, useRef, useState } from 'react'
 import { useCanvas } from '../../../core/canvas'
+import { useFingerMouse } from '../../../core/touch'
 import { locale } from '../../../core/i18n'
 import { num } from '../../../core/format'
 import type { Bar, Pool } from '../../../api/analytics'
@@ -87,6 +88,9 @@ export function LiqChart({ bars, pools, pdh, pdl, last, dec, resetKey, status, o
     g.strokeStyle = M('#7f7d66'); g.beginPath(); g.moveTo(w - 6.5, h - 15); g.lineTo(w - 6.5, h - 6.5); g.lineTo(w - 15, h - 6.5); g.stroke()
     if (bars.length && inR(pl, s.mouse.x, s.mouse.y) && !s.drag && !s.resize) crosshair(g, pl)
   }, [bars, pools, pdh, pdl, last, dec, status])
+  // fingers (Qt: the touch's mouse events): a sideways drag is the mouse's (pan, crosshair), a vertical swipe scrolls
+  // the page, two fingers pinch to zoom (wheel steps)
+  useFingerMouse(cv, { pan: 'y', pinch: true })
   function paintStatic(g: G, w: number, h: number, pl: ReturnType<typeof R>) {
     autoscale()
     const ticks = niceTicks(s.lo, s.hi, Math.max(3, Math.floor(pl.h / 55)))

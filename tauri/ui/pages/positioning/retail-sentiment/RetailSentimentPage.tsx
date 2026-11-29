@@ -5,6 +5,7 @@
 // Hooks: DW_MYFXBOOK_FIXTURE (Rust), DW_RETAIL_OPEN=EURUSD, DW_RETAIL_HOVER=x,y, DW_RETAIL_SCROLL=px, DW_RETAIL_LOGIN=1.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useCanvas } from '../../../core/canvas'
+import { useFingerMouse } from '../../../core/touch'
 import { usePageActive, useEvent, useInterval, hook } from '../../../core/page'
 import { useSetting } from '../../../core/settings'
 import { map, alpha, mix, isDark, isDefault, onAccent, useThemeRevision } from '../../../core/theme'
@@ -77,6 +78,7 @@ function Kpis({ k }: { k: Kpi }) {
     } else { g.fillStyle = map('#1e1b12'); roundRect(g, bx, by, bw, 6, 3); g.fill() }
     void H
   }, [k])
+  useFingerMouse(ref, { pan: 'y' })   // a sideways finger drag slides the crosshair, a vertical swipe scrolls the page
   const tips = ['Instruments whose retail long share is 65 % or more (Myfxbook community outlook)', 'Instruments whose retail short share is 65 % or more', 'Highest long share', 'Highest short share',
     'Open positions tracked by the Myfxbook community outlook, all listed instruments', 'Crowd lean: long positions / all positions, over every listed instrument (computed by Deepwater)']
   const [tip, setTip] = useState('')

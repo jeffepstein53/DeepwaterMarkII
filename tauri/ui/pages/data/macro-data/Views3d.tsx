@@ -7,6 +7,7 @@
 //     grey = middle, orange = highest), read by slices (a date, a country, an indicator); the rest stays a faint ghost.
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { usePageActive } from '../../../core/page'
+import { useFingerMouse } from '../../../core/touch'
 import { font, isDark, pal, alpha, useThemeRevision } from '../../../core/theme'
 import type { Chain } from '../../../api/macrodata'
 import { BoxRenderer, INSTANCE_FLOATS, OrbitCamera, rgbOf, type V3 } from './gl3d'
@@ -99,6 +100,9 @@ function usePointer(el: React.RefObject<HTMLDivElement | null>, h: {
 }) {
   const hr = useRef(h)
   hr.current = h
+  // a finger turns the view, a tap selects, a double-tap opens the 2D chart (Qt: the touch's mouse events); two fingers
+  // pinch to zoom (wheel steps)
+  useFingerMouse(el, { pan: 'none', pinch: true })
   useEffect(() => {
     const b = el.current!
     const st: Pointer = { down: false, right: false, shift: false, moved: false, px: 0, py: 0, lx: 0, ly: 0 }

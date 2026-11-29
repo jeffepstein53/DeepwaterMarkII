@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from 'react-dom'
 import { useCanvas, type CanvasRef } from '../../../core/canvas'
 import { TipBox } from '../../../kit/Tip'
+import { useFinger, type MouseOpts, type Scroller } from '../../../core/touch'
 
 export interface Mouse { x: number; y: number; cx: number; cy: number; button: number; e: React.MouseEvent | MouseEvent }
 export interface PaintedProps {
@@ -22,11 +23,16 @@ export interface PaintedProps {
   /** Tooltip text at a point (null / '' = none). */
   tip?: (x: number, y: number) => string | null | undefined
   canvasRef?: (r: CanvasRef) => void
+  /** a painted list scrolled by finger (the Qt QScroller TouchGesture); without it the finger is a mouse (core/touch) */
+  finger?: Scroller | null
+  /** the finger-as-mouse options (pan 'auto' by default: the finger scrolls a scrolled page, else it drags) */
+  touch?: MouseOpts
 }
 
 export function Painted(p: PaintedProps) {
   const ref = useCanvas(p.paint, p.deps ?? [])
   useEffect(() => { p.canvasRef?.(ref) })
+  useFinger(ref, p.finger, p.touch)
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null)
   const pending = useRef<{ text: string; t: number } | null>(null)
   const tipRef = useRef(p.tip); tipRef.current = p.tip

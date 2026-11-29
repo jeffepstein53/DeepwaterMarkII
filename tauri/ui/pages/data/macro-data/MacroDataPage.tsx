@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import '../data.css'
 import { hook, useEvent, usePageActive } from '../../../core/page'
+import { useFingerMouse } from '../../../core/touch'
 import { get, set } from '../../../core/settings'
 import { alpha, font, pal, useThemeRevision } from '../../../core/theme'
 import { Panel, TipBox } from '../../../kit'
@@ -403,6 +404,9 @@ function useChainCanvas(laneChains: Chain[], onSelect: (lane: number, block: num
     return () => { ro.disconnect(); el.removeEventListener('wheel', wheel) }
   }, [])
   void tick; void rev
+  // fingers (Qt: the touch's mouse events): a sideways drag pans the time, a vertical swipe scrolls the lanes, a tap
+  // selects a block, two fingers pinch to zoom (wheel steps)
+  useFingerMouse(scroller, { pan: 'y', pinch: true })
   const pos = (e: React.MouseEvent) => { const r = scroller.current!.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
   const node = (
     <div ref={scroller} className="md-lanes" onScroll={(e) => { st.scroll = (e.target as HTMLDivElement).scrollTop; repaint() }}

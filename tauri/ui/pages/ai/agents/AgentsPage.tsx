@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import '../ai.css'
 import { drawBrackets, useCanvas } from '../../../core/canvas'
 import { hook, useAnimationFrame, useEvent } from '../../../core/page'
+import { useFingerDragDrop } from '../../../core/touch'
 import { alpha, font, mix, pal } from '../../../core/theme'
 import { Panel } from '../../../kit'
 import * as ai from '../../../api/ai'
@@ -253,6 +254,10 @@ function CubeCard({ s, skills, memTotal, phone, evalBadge, onChat, onEval }: {
 export default function AgentsPage() {
   const [root, W, H] = useSize<HTMLDivElement>()
   const phone = compactWidth(W, DESKTOP)
+  // a finger held on a model (or a lit cube) picks it up and drops it on a cube (Qt: the QDrag the touch's mouse events
+  // start; a webview starts no HTML drag from a finger)
+  const page = useRef<HTMLDivElement>(null)
+  useFingerDragDrop(page)
   const scroll = phone || (H > 0 && H < 420)
   const [view, setView] = useState<ai.SlotsView | null>(null)
   const [skills, setSkills] = useState<ai.Skill[]>([])
@@ -306,7 +311,7 @@ export default function AgentsPage() {
     style={{ color: over ? 'var(--warn)' : 'var(--text-dim)', whiteSpace: phone ? 'pre-wrap' : 'pre' }}>{mem}</span>
   const cardH = 270
   return (
-    <div className="ai-page">
+    <div className="ai-page" ref={page}>
       <div ref={root} className="ai-root" style={scroll ? { overflowY: 'auto' } : undefined}>
         <div className="ai-head">
           <span className="ai-title">{tr('AGENTS')}</span>

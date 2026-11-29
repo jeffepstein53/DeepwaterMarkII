@@ -10,6 +10,7 @@ import { hook, useEvent, useInterval } from '../../../core/page'
 import { useQuotes, instruments, type Instrument } from '../../../core/quotes'
 import { alpha, mix, isDark, onAccent, useThemeRevision } from '../../../core/theme'
 import { useCanvas } from '../../../core/canvas'
+import { useFingerScroll } from '../../../core/touch'
 import * as api from '../../../api/account'
 import { PaintPanel } from '../PaintPanel'
 import { acctVars, useSize } from '../ui'
@@ -82,6 +83,11 @@ function Picker({ items, symbol, open, setOpen, onPick, box, compactMode }: {
     }
     void k
   }, [display, open, box.w, box.h, comboH])
+  // a finger drags the list (QScroller: kinetic, a tap still picks the row); the mouse keeps the wheel
+  const scrollNow = useRef(0)
+  scrollNow.current = scroll
+  const maxNow = useRef(0)
+  maxNow.current = maxScroll
   const listRef = useCanvas((g, w, h) => {
     g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip()
     const first = Math.max(0, Math.floor(scroll / pitch))
@@ -97,6 +103,7 @@ function Picker({ items, symbol, open, setOpen, onPick, box, compactMode }: {
     }
     g.restore()
   }, [list, scroll, hover, symbol, pitch])
+  useFingerScroll(listRef, { get: () => scrollNow.current, max: () => maxNow.current, set: (v) => { scrollNow.current = v; setScroll(v) } }, [open])
   return (
     <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h }}>
       <canvas ref={combo} style={{ position: 'absolute', left: 0, top: 0, width: box.w, height: box.h, cursor: 'pointer' }}

@@ -8,6 +8,7 @@
 import { Suspense, useEffect, useMemo, useState, Component, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { PageContext } from '../core/page'
+import { installTouch, touchPageShown } from '../core/touch'
 import { t } from '../core/i18n'
 import { call, withBackground } from '../core/ipc'
 import { pageComponent, hasPage, preloadPage } from './registry'
@@ -69,6 +70,10 @@ async function keepPaperOrdersWatched() {
 
 export function PageHost({ current }: { current: string }) {
   const [visited, setVisited] = useState<string[]>([])
+  // finger input (core/touch): DW_TOUCH_SIM, the webview's mouse events after a handled touch, the touch focus rule
+  // (MainWindow::open: nothing takes the focus as a page shows, so no keyboard opens over it until the user taps a field)
+  useEffect(() => { installTouch() }, [])
+  useEffect(() => { touchPageShown() }, [current])
   useEffect(() => {
     mountHidden = (id) => setVisited((v) => (v.includes(id) ? v : [...v, id]))
     const h = setTimeout(keepPaperOrdersWatched, 3000)

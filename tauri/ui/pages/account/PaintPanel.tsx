@@ -3,6 +3,7 @@
 // Test hook DW_HOVER=x,y (page coordinates): a fixed pointer for hover states in screenshots.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useCanvas } from '../../core/canvas'
+import { useFingerMouse } from '../../core/touch'
 import { hook } from '../../core/page'
 import { TipBox } from '../../kit'
 import { createPortal } from 'react-dom'
@@ -66,6 +67,7 @@ export function PaintPanel(p: PaintPanelProps) {
     if (f && ref.current) { const o = pageOffset(ref.current); const lx = f.x - o.x + 0.5, ly = f.y - o.y + 0.5; m = inR(r, lx, ly) ? { x: lx, y: ly } : null }
     p.paint(g, r, p.hoverable ? m : null, anim.current)
   }, [...(p.deps ?? []), p.title, p.highlight, p.box.w, p.box.h, p.ticking])
+  useFingerMouse(ref)   // the finger is a mouse (Qt: the touch's mouse events): drags, taps (core/touch)
   // entry animation
   useEffect(() => {
     if (!p.play) return

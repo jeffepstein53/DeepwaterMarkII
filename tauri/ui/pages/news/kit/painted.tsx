@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom'
 import { useThemeRevision } from '../../../core/theme'
 import { usePageActive } from '../../../core/page'
 import { TipBox } from '../../../kit/Tip'
+import { useFinger, type MouseOpts, type Scroller } from '../../../core/touch'
 
 /** The bundled faces the canvases use, loaded before the first paint that needs them (a canvas does not wait for a font
  *  the way the DOM does: text measured or drawn before the face arrived fell back to another font). */
@@ -45,6 +46,13 @@ export abstract class Painted {
   leave() {}
   /** true when handled (the page then does not scroll) */
   wheel(_dy: number, _x: number, _y: number, _e: WheelEvent): boolean { return false }
+  /** finger input (core/touch): a list scrolled by finger (Qt: every scroll area has a QScroller on a touch screen),
+   *  by default the widget's `scroll` (a Smooth) when it has one; without a list the finger is a mouse (`touch`) */
+  fingerScroller(): Scroller | null {
+    const s = (this as { scroll?: unknown }).scroll
+    return s instanceof Smooth ? { get: () => s.pos, set: (v) => s.set(v), max: () => s.max } : null
+  }
+  touch: MouseOpts = {}
 }
 
 /** Keeps one widget instance for the component's life. */
@@ -59,6 +67,7 @@ export function Canvas({ widget, style, className, onSize }: { widget: Painted; 
   const [tip, setTip] = useState<Tip | null>(null)
   const rev = useThemeRevision()
   const active = usePageActive()
+  useFinger(ref, widget.fingerScroller(), widget.touch)
   const draw = () => {
     const c = ref.current
     if (!c) return

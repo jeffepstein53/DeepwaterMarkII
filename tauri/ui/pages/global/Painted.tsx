@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type MutableRefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useCanvas } from '../../core/canvas'
+import { useFinger, type MouseOpts, type Scroller } from '../../core/touch'
 import { TipBox } from '../../kit'
 import { fontSubs, fontsRevision, type R } from './look'
 
@@ -22,6 +23,10 @@ export interface PaintedProps {
   cursor?: (x: number, y: number) => string
   style?: CSSProperties
   className?: string
+  /** a painted list scrolled by finger (the Qt QScroller TouchGesture); without it the finger is a mouse (core/touch) */
+  finger?: Scroller | null
+  /** the finger-as-mouse options (pan 'auto' by default: the finger scrolls a scrolled page, else it drags) */
+  touch?: MouseOpts
 }
 
 
@@ -31,6 +36,7 @@ export function Painted(p: PaintedProps) {
   const ref = useCanvas(p.paint, [...(p.deps ?? []), p.box.w, p.box.h, fr])
   if (p.handle) p.handle.current = () => ref.repaint()
   useEffect(() => () => { if (p.handle) p.handle.current = null }, [])
+  useFinger(ref, p.finger, p.touch)
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
   const timer = useRef<number | null>(null)
   const props = useRef(p)

@@ -3,6 +3,7 @@
 // Test hooks: DW_RISK_HOVER=x,y (page coordinates: components row or history), DW_RISK_SCROLL=px.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCanvas } from '../../../core/canvas'
+import { useFingerMouse } from '../../../core/touch'
 import { useInterval, usePageActive, useEvent, hook } from '../../../core/page'
 import { map, alpha, mix, isDark, useThemeRevision } from '../../../core/theme'
 import { num, pct as fpct, whole, signedNum } from '../../../core/format'
@@ -218,6 +219,7 @@ function History({ d, hover }: { d: RiskData | undefined; hover: { x: number; y:
     g.fillStyle = zoneColor(v); g.beginPath(); g.arc(bx + 18, by + 39, 5, 0, 7); g.fill()
     text(g, whole(v), bx + 80, by + 39, F.mono(12, 700), map('#ffffff'), 'right')
   }, [d, hv?.x, hv?.y])
+  useFingerMouse(ref, { pan: 'y' })   // a sideways finger drag slides the crosshair, a vertical swipe scrolls the page
   return <canvas ref={ref} className="pk-canvas" onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setM({ x: e.clientX - r.left, y: e.clientY - r.top }) }} onMouseLeave={() => setM(null)} />
 }
 

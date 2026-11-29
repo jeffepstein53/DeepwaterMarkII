@@ -4,6 +4,7 @@
 // the scroll offset; the header stays pinned at the top of the visible band.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCanvas } from '../../../core/canvas'
+import { useFinger } from '../../../core/touch'
 import { useAnimationFrame } from '../../../core/page'
 import { useThemeRevision, isDefault } from '../../../core/theme'
 import type { TechRead } from '../../../api/analytics'
@@ -104,6 +105,10 @@ export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onR
   const clamp = (H: number) => { s.scroll = Math.max(0, Math.min(s.scroll, Math.max(0, contentH() - (H - bodyTop)))) }
   useEffect(() => { s.scroll = 0; s.fade = performance.now(); s.fading = true }, [fadeKey])
   const cv = useCanvas((g, w, h) => paint(g, w, h), [lay, rows, selected, sortCol, desc, loading, full?.scroll, full?.height])
+  // a finger drags the table (Qt: a scroll area, given a QScroller on a touch screen: kinetic, a tap still opens the row);
+  // full (the page scrolls it): the finger is the page's
+  useFinger(cv, full ? null : { get: () => s.scroll, max: () => Math.max(0, contentH() - ((cv.current?.clientHeight ?? 0) - bodyTop)),
+    set: (v) => { s.scroll = v; cv.repaint() } })
   useAnimationFrame(() => {
     const vis = Math.floor((full?.height ?? cv.current?.clientHeight ?? 800) / pitch) + 2
     if (performance.now() - s.fade > vis * 12 + 130) s.fading = false
