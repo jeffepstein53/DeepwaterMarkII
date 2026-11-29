@@ -6,7 +6,7 @@ import * as api from '../../../api/charts'
 import type { App } from '../app'
 import type { ChartPane } from '../pane'
 import type { Panels } from './index'
-import { trc, esc, tr, ticker, fmtPrice, fmtPct, fmtNum, $ } from '../util'
+import { trc, esc, tr, ticker, fmtPrice, fmtPct, fmtNum, $, localeDateTime } from '../util'
 
 const freshAccount = () => ({ initial: 100000, cash: 100000, feePct: 0.05, positions: {} as Record<string, { qty: number; avg: number }>, orders: [] as any[], history: [] as any[] })
 
@@ -93,7 +93,7 @@ export class Paper {
     </div><div class="right"><div class="stats" data-eq></div>
       <h4>${esc(tr('Positions'))}</h4><table class="t"><thead><tr><th>${esc(tr('Symbol'))}</th><th>${esc(tr('Side'))}</th><th>${esc(tr('Qty'))}</th><th>${esc(tr('Avg price'))}</th><th>${esc(tr('Last'))}</th><th>${esc(tr('P&L'))}</th><th></th></tr></thead><tbody data-pos></tbody></table>
       <h4>${esc(tr('Working orders'))}</h4><table class="t"><thead><tr><th>${esc(tr('Symbol'))}</th><th>${esc(tr('Side'))}</th><th>${esc(tr('Type'))}</th><th>${esc(tr('Price'))}</th><th>${esc(tr('Qty'))}</th><th></th></tr></thead><tbody>${p.orders.map((o: any) => `<tr><td><b>${esc(ticker(o.symbol))}</b></td><td>${esc(tr(o.side))}</td><td>${esc(tr(o.type))}${o.oco ? esc(tr(' (bracket)')) : ''}</td><td>${fmtPrice(o.price)}</td><td>${fmtNum(o.qty, 4)}</td><td><button class="btn small" data-cancel="${esc(o.id)}">${esc(tr('Cancel'))}</button></td></tr>`).join('') || `<tr><td colspan="6" class="l muted">${esc(tr('None.'))}</td></tr>`}</tbody></table>
-      <h4>${esc(tr('History'))}</h4><table class="t"><thead><tr><th>${esc(tr('Time'))}</th><th>${esc(tr('Symbol'))}</th><th>${esc(tr('Side'))}</th><th>${esc(tr('Qty'))}</th><th>${esc(tr('Price'))}</th><th>${esc(tr('Realised'))}</th></tr></thead><tbody>${p.history.slice(0, 100).map((x: any) => `<tr><td>${new Date(x.time).toLocaleString('en-US')}</td><td>${esc(ticker(x.symbol))}</td><td>${esc(tr(x.side))}</td><td>${fmtNum(x.qty, 4)}</td><td>${fmtPrice(x.price)}</td><td class="${x.realized >= 0 ? 'up' : 'down'}">${x.realized ? fmtPrice(x.realized) : ''}</td></tr>`).join('')}</tbody></table>
+      <h4>${esc(tr('History'))}</h4><table class="t"><thead><tr><th>${esc(tr('Time'))}</th><th>${esc(tr('Symbol'))}</th><th>${esc(tr('Side'))}</th><th>${esc(tr('Qty'))}</th><th>${esc(tr('Price'))}</th><th>${esc(tr('Realised'))}</th></tr></thead><tbody>${p.history.slice(0, 100).map((x: any) => `<tr><td>${localeDateTime(Number(x.time))}</td><td>${esc(ticker(x.symbol))}</td><td>${esc(tr(x.side))}</td><td>${fmtNum(x.qty, 4)}</td><td>${fmtPrice(x.price)}</td><td class="${x.realized >= 0 ? 'up' : 'down'}">${x.realized ? fmtPrice(x.realized) : ''}</td></tr>`).join('')}</tbody></table>
     </div></div>`
     this.drawNumbers()
     const val = (k: string) => $<HTMLInputElement>(`[data-${k}]`, el).value

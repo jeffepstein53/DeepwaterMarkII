@@ -35,6 +35,7 @@ async function step(app: App, k: string, arg: string) {
     case 'ind': p?.addIndicator(arg); break
     case 'toast': app.toast(arg); break
     case 'close': app.closeModal(); break
+    case 'nav': if (p && arg === 'log') { const line = p.nav.log(); console.info('nav log: ' + line); app.toast('nav log: ' + line) } break
     case 'click': {   // click:<text> clicks the visible button showing that text (e.g. click:Run on chart)
       const b = [...app.root.ownerDocument.querySelectorAll<HTMLElement>('button, [role=button], .tabs button')]
         .find((x) => x.offsetParent !== null && (x.textContent || '').trim() === arg)

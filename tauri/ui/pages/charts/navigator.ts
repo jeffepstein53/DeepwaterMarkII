@@ -103,6 +103,11 @@ export class Navigator {
     this.canvas.addEventListener('pointerleave', () => { if (!this.drag) this.setHover('none') })
   }
   destroy() { this.ro.disconnect(); cancelAnimationFrame(this.raf); try { this.chart.timeScale().unsubscribeVisibleLogicalRangeChange(this.onRange) } catch { /* gone */ } }
+  /** The Qt step nav:log's line: visible range, domain, window (px). */
+  log(): string {
+    const r = this.chart.timeScale().getVisibleLogicalRange(), d = this.domain(), w = this.win(0), m = this.zoomMap()
+    return r && w ? `visible ${r.from.toFixed(2)} .. ${r.to.toFixed(2)} (${(r.to - r.from + 1).toFixed(1)} bars), domain ${d.a} .. ${d.b.toFixed(1)}, window ${w.xa.toFixed(1)} .. ${w.xb.toFixed(1)} px (${(w.xb - w.xa).toFixed(1)} px of ${m.px})` : 'no view'
+  }
   schedule() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.paint() }) }
 
   private domain(): Span { const n = this.closes().length; return n ? { a: -0.5, b: n - 0.5 + this.rightPad } : { a: 0, b: 0 } }

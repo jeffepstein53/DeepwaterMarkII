@@ -8,7 +8,7 @@ import { locale } from '../../../core/i18n'
 import type { App } from '../app'
 import type { ChartPane } from '../pane'
 import { BY_ID } from '../defs'
-import { trc, esc, tr, tx, ticker, exchange, fmtPrice, fmtPct, fmtNum, $, $$ } from '../util'
+import { trc, esc, tr, tx, ticker, exchange, fmtPrice, fmtPct, fmtNum, $, $$, localeDate, localeDateTime } from '../util'
 import { ICON, svg } from '../icons'
 import { PRICE, OP_LABEL, outputsOf, ruleHtml, bindRules, readRules, compileRules } from './rules'
 import { Bottom } from './bottom'
@@ -142,7 +142,7 @@ export function initPanels(app: App): Panels {
     const trig: Record<string, string> = { once: tr('only once'), oncePerBar: tr('once per bar'), oncePerBarClose: tr('once per bar close') }
     $('.al-list', side).innerHTML = list.map((a) => `<div class="card" data-id="${esc(a.id)}"><div class="top"><div><b>${a.watchlist ? esc(tr('Watchlist: %1', a.watchlist)) : esc(ticker(a.symbol))}</b> <span class="muted">${esc(a.tf)}</span><div>${esc(describeAlert(a))}</div><div class="sub">${a.active ? esc(tr('Active')) : esc(tr('Stopped'))} · ${esc(trig[a.trigger] || a.trigger)}${a.webhook ? esc(tr('&nbsp;· webhook').replace('&nbsp;', ' ')) : ''}${a.fired ? esc(tr('&nbsp;· fired %1x', a.fired).replace('&nbsp;', ' ')) : ''}</div>${a.loadError ? `<div class="sub down">${esc(tx(a.loadError))}</div>` : ''}</div><div class="row-flex" style="flex-wrap:nowrap"><button class="btn small" data-act="toggle">${a.active ? esc(trc('Stop', 'alert: stop checking it')) : esc(tr('Restart'))}</button><button class="btn small danger" data-act="del">${esc(tr('Delete'))}</button></div></div></div>`).join('') ||
       `<div class="pad hint-text">${esc(tr('No alerts yet. They run inside the app, so they keep firing with this tab closed as long as the app is running.'))}</div>`
-    $('.al-log', side).innerHTML = log.slice(0, 30).map((e) => `<div class="card"><div>${esc(tx(e.text))}</div><div class="sub">${esc(new Date(e.at).toLocaleString('en-US'))}${e.webhook ? esc(tr('&nbsp;· webhook %1', tx(e.webhook)).replace('&nbsp;', ' ')) : ''}</div></div>`).join('') ||
+    $('.al-log', side).innerHTML = log.slice(0, 30).map((e) => `<div class="card"><div>${esc(tx(e.text))}</div><div class="sub">${esc(localeDateTime(new Date(e.at).getTime()))}${e.webhook ? esc(tr('&nbsp;· webhook %1', tx(e.webhook)).replace('&nbsp;', ' ')) : ''}</div></div>`).join('') ||
       `<div class="pad hint-text">${esc(tr('Nothing has fired yet.'))}</div>`
     $('.al-list', side).onclick = async (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')
@@ -274,7 +274,7 @@ export function initPanels(app: App): Panels {
   const ago = (t: number | null) => {
     if (!t) return ''
     const m = Math.round((Date.now() - t) / 60000)
-    return m < 60 ? tr('%1m ago', m) : m < 1440 ? tr('%1h ago', Math.round(m / 60)) : new Date(t).toLocaleDateString('en-US')
+    return m < 60 ? tr('%1m ago', m) : m < 1440 ? tr('%1h ago', Math.round(m / 60)) : localeDate(t)
   }
   async function renderNews() {
     const my = ++seq

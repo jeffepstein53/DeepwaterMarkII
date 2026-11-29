@@ -8,8 +8,9 @@ import { createChart, AreaSeries, LineSeries, type IChartApi, type Time } from '
 import * as api from '../../../api/charts'
 import type { App } from '../app'
 import { v, MONO } from '../style'
-import { trc, esc, tr, tx, ticker, fmtPrice, fmtPct, parseTf, download, localeDate, localeNum, $, $$ } from '../util'
+import { trc, esc, tr, tx, ticker, fmtPrice, fmtPct, parseTf, download, localeDate, localeNum, $, $$, localeDateTime } from '../util'
 import { call } from '../../../core/ipc'
+import { lang } from '../../../core/i18n'
 import { ruleHtml, bindRules, readRules, compileRules, toOperand, defaultRule, type UiRule } from './rules'
 
 const GROUPS = ['entryLong', 'exitLong', 'entryShort', 'exitShort'] as const
@@ -309,7 +310,7 @@ export class Tester {
       <div class="equity" data-eq></div>
       <div data-quant></div>
       <table class="t"><thead><tr><th>${esc(tr('Side'))}</th><th>${esc(tr('Entry'))}</th><th>${esc(trc('Exit', 'trade exit time'))}</th><th>${esc(tr('Entry price'))}</th><th>${esc(tr('Exit price'))}</th><th>${esc(tr('P&L %'))}</th><th>${esc(tr('Bars'))}</th><th class="l">${esc(tr('Exit reason'))}</th></tr></thead><tbody>${(r.trades as api.Trade[]).slice().reverse().slice(0, 300)
-        .map((t) => `<tr><td>${esc(tr(t.side))}</td><td>${new Date(t.entryTime * 1000).toLocaleString('en-US')}</td><td>${new Date(t.exitTime * 1000).toLocaleString('en-US')}</td><td>${fmtPrice(t.entryPrice)}</td><td>${fmtPrice(t.exitPrice)}</td><td class="${t.pnl >= 0 ? 'up' : 'down'}">${t.pnlPct.toFixed(2)}%</td><td>${t.bars}</td><td class="l">${esc(tx(t.exitReason))}</td></tr>`).join('')}</tbody></table>`
+        .map((t) => `<tr><td>${esc(tr(t.side))}</td><td>${localeDateTime(t.entryTime * 1000)}</td><td>${localeDateTime(t.exitTime * 1000)}</td><td>${fmtPrice(t.entryPrice)}</td><td>${fmtPrice(t.exitPrice)}</td><td class="${t.pnl >= 0 ? 'up' : 'down'}">${t.pnlPct.toFixed(2)}%</td><td>${t.bars}</td><td class="l">${esc(tx(t.exitReason))}</td></tr>`).join('')}</tbody></table>`
     $('[data-csv]', out).onclick = async () => {
       const csv = r.csv ?? (await api.backtest({ bars: r.bars }, r.strat).then((x) => x.csv).catch(() => ''))
       void download(`${ticker(r.symbol)}-${r.tf}-trades.csv`, csv)
@@ -369,7 +370,8 @@ function renderChecks(q: api.QuantChecks): string {
   html += `<table class="t"><tbody>${q.gates.map((g) => `<tr><td class="l"><b>${esc(tx(g.label))}</b></td><td class="l muted">${esc(tx(g.value))}</td><td class="${g.pass ? 'up' : 'down'}">${esc(g.pass ? tr('Pass') : tr('Fail'))}</td></tr>`).join('')}</tbody></table>`
   if (q.walkForward) {
     const wf = q.walkForward
-    const day = (t: number) => (t ? new Date(t * 1000).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '')
+    // "Nov 2026", in French "nov. 2026" (the Qt port's QuantChecks)
+    const day = (t: number) => (t ? new Date(t * 1000).toLocaleDateString(lang() === 'fr' ? 'fr-FR' : 'en-US', { month: 'short', year: 'numeric' }) : '')
     html += `<h4>${esc(tr('Walk-forward'))}</h4><p class="hint-text">${esc(tr('For each stretch, the settings that had done best up to then, then how they did on the stretch itself. %1 of %2 stretches made money.', wf.positiveFolds, wf.folds.length))}</p>
       <table class="t"><thead><tr><th class="l">${esc(tr('Stretch'))}</th><th>${esc(tr('Settings picked'))}</th><th>${esc(tr('Return'))}</th><th>${esc(tr('Sharpe'))}</th></tr></thead><tbody>${wf.folds.map((f) => `<tr><td class="l">${esc(tr('%1 to %2', day(f.from), day(f.to)))}</td><td>${f.chosen.join(' / ') || esc(tr('as set'))}</td><td class="${(f.testReturnPct ?? 0) >= 0 ? 'up' : 'down'}">${fmtPct(f.testReturnPct)}</td><td>${(f.testSharpe ?? 0).toFixed(2)}</td></tr>`).join('')}</tbody></table>`
   }

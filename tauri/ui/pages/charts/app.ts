@@ -164,7 +164,7 @@ export class App {
     const typeOpts = CHART_TYPES.map(([val, l]) => `<option value="${val}">${esc(tr(l))}</option>`).join('')
     const layoutOpts = LAYOUT_LABELS.map(([val, l]) => `<option value="${val}">${esc(tr(l))}</option>`).join('')
     tb.innerHTML = `
-      <div class="brand" title="Deepwater">${brand()}</div>
+      <div class="brand d" title="Deepwater">${brand()}</div>
       <button class="tb symbol-btn" data-k="symbol" title="${esc(tr('Change symbol (or just start typing)'))}"><span class="sym-label">BTCUSDT</span></button>
       <button class="tb icon phone-only hidden" data-k="side" title="${esc(tr('Side panel'))}">${svg(ICON.side)}</button>
       <select class="tb phone-only hidden" data-k="tfPhone" title="${esc(tr('Any timeframe: 1s, 7m, 2h, 3D, 2W, 3M'))}">${TF_QUICK.map((t) => `<option>${t}</option>`).join('')}</select>

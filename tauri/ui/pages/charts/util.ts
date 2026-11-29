@@ -231,3 +231,11 @@ export function localeDate(ms: number): string {
 }
 /** A whole number as QLocale().toString: 3,000 in English, 3 000 in French. */
 export function localeNum(n: number): string { return Math.round(n).toLocaleString(lang() === 'fr' ? 'fr-FR' : 'en-US') }
+/** A time as the Qt port's localeDateTime: "M/D/YYYY, h:mm:ss AM" in English, "DD/MM/YYYY HH:mm:ss" in French (local time). */
+export function localeDateTime(ms: number): string {
+  const d = new Date(ms)
+  const two = (k: number) => String(k).padStart(2, '0')
+  if (lang() === 'fr') return `${localeDate(ms)} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`
+  const h = d.getHours(), h12 = h % 12 === 0 ? 12 : h % 12
+  return `${localeDate(ms)}, ${h12}:${two(d.getMinutes())}:${two(d.getSeconds())} ${h < 12 ? 'AM' : 'PM'}`
+}

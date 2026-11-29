@@ -6,6 +6,7 @@ import * as api from '../../../api/charts'
 import type { App } from '../app'
 import { v, MONO, SANS, withAlpha } from '../style'
 import { mix } from '../../../core/theme'
+import { lang } from '../../../core/i18n'
 import { trc, esc, tr, tx, ticker, exchange, fmtPrice, fmtPct, fmtNum, $, $$ } from '../util'
 import { ruleHtml, bindRules, readRules, compileRules, type UiRule } from './rules'
 
@@ -248,7 +249,8 @@ export class Seasonals {
     this.chart?.remove()
     const box = $('[data-chart]', el)
     const T0 = Date.UTC(2000, 0, 1) / 1000
-    const md = (t: number) => new Date(t * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+    // "Mar 14", in French "14 mars" (the Qt port's md())
+    const md = (t: number) => new Date(t * 1000).toLocaleDateString(lang() === 'fr' ? 'fr-FR' : 'en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
     const V = v()
     this.chart = createChart(box, {
       autoSize: true,
