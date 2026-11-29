@@ -2,8 +2,7 @@
 //! blocking thread; custom JS indicators go to their own JS thread (core::js), Pine runs on big-stack threads.
 use crate::core::{backtest as bt, custom_js, ind, pine, pine_ind, pine_strategy, quant, seasonals, series};
 use crate::core::{jnum, Bar, Bars, Params};
-use crate::data::{alerts, api, custom_files, fetch::DataError, imports, live_feed, market_info, providers, scan, store};
-use crate::trials;
+use crate::data::{alerts, api, custom_files, fetch::DataError, flow, imports, live_feed, market_info, providers, scan, store};
 use dw_core::Registry;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -220,6 +219,40 @@ pub fn register(r: &mut Registry) {
         Ok(())
     });
 
+    // ------------------------------------------------------------------ order flow (Binance trades)
+    // chart `id` holds the trade stream of `symbol` (BINANCE:X or BINANCE:X.P) until flow.close(id); 'charts.flow'
+    // events tell when to ask again
+    r.method("charts.flow.open", |a: Value| async move {
+        let id = a["id"].as_str().unwrap_or("").to_string();
+        let symbol = a["symbol"].as_str().unwrap_or("").to_string();
+        let budget = a["budget"].as_u64().map(|b| b as usize).unwrap_or(flow::DEFAULT_BUDGET);
+        flow::open(&id, &symbol, budget).map_err(|e| anyhow::anyhow!(e))?;
+        Ok(flow::status(&symbol))
+    });
+    r.method("charts.flow.close", |a: Value| async move {
+        flow::close(a["id"].as_str().unwrap_or(""));
+        Ok(())
+    });
+    r.method("charts.flow.status", |a: Value| async move { Ok(flow::status(a["symbol"].as_str().unwrap_or(""))) });
+    r.method("charts.flow.footprint", |a: Value| async move {
+        blocking(move || {
+            let p = flow::footprint_params(&a["settings"], a["groupTicks"].as_i64());
+            flow::footprint(a["symbol"].as_str().unwrap_or(""), a["tf"].as_str().unwrap_or("1m"), a["from"].as_i64().unwrap_or(0), a["to"].as_i64().unwrap_or(0), p)
+                .map_err(|e| anyhow::anyhow!(e))
+        })
+        .await
+    });
+    r.method("charts.flow.bigTrades", |a: Value| async move {
+        blocking(move || {
+            let cfg = flow::big_config(&a["inputs"]);
+            flow::big_trades(a["symbol"].as_str().unwrap_or(""), cfg, a["fromMs"].as_i64().unwrap_or(0), a["toMs"].as_i64().unwrap_or(0)).map_err(|e| anyhow::anyhow!(e))
+        })
+        .await
+    });
+    r.method("charts.flow.trades", |a: Value| async move {
+        Ok(flow::trades_after(a["symbol"].as_str().unwrap_or(""), a["after"].as_i64().unwrap_or(-1), a["max"].as_u64().unwrap_or(1000) as usize))
+    });
+
     // ------------------------------------------------------------------ series transforms
     r.method("charts.transform", |a: TransformArgs| async move {
         blocking(move || {
@@ -263,9 +296,7 @@ pub fn register(r: &mut Registry) {
                     indicator_order: a.strategy_text.as_deref().map(|t| quant::indicator_order(t.as_bytes())).unwrap_or_default(),
                 };
                 let ch = quant::quant_checks(&bars, &a.strategy, &o, None)?;
-                let reg = trials::with_registry(&bars, &a.strategy, &ch);
                 out["quantChecks"] = ch.to_json();
-                out["trials"] = reg;
             }
             Ok(out)
         })

@@ -17,13 +17,8 @@ mod stats;
 pub use registry::*;
 pub use stats::*;
 
-use crate::core::{backtest as bt, quant, Bar, Params};
-use serde_json::{json, Value};
-
-/// The RPC side of a tester run with quant checks: the registry's view of the tries on this data (no family: none).
-pub fn with_registry(_bars: &[Bar], _strategy: &Params, _checks: &quant::Checks) -> Value {
-    Value::Null
-}
+use crate::core::{backtest as bt, Params};
+use serde_json::json;
 
 /// What a backtest writes to the registry (the agents' bt_run, the tester): its row, built from a run.
 #[allow(clippy::too_many_arguments)]
