@@ -1,0 +1,74 @@
+/* News pages (Calendar, News Feed, Bank Research, Squawk): most of the look is painted on canvases with the Qt app's
+   measured colours (theme map()); these rules hold the DOM parts (inputs, scroll areas, DOM lists). */
+.nw-page { position: absolute; inset: 0; overflow: hidden; outline: none; }
+.nw-scroll { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.nw-scroll::-webkit-scrollbar { display: none; }
+input.nw-search, input.nw-search:focus { position: absolute; background: transparent; border: none; outline: none; padding: 0; margin: 0; border-radius: 0;
+  font: 13px var(--sans); box-shadow: none; }
+.nw-search::placeholder { color: var(--ph); opacity: 1; }
+.nw-search::selection { background: var(--sel); }
+
+/* News Feed reader */
+.nw-article { position: relative; -webkit-user-select: text; user-select: text; cursor: auto; }
+.nw-body { font: 500 16px var(--condensed); line-height: 26px; color: var(--body); }
+.nw-body p, .nw-body h3, .nw-body li { margin: 0 0 26px 0; }
+.nw-body h3 { font: 500 16px var(--condensed); line-height: 26px; color: var(--head); }
+.nw-body ul, .nw-body ol { margin: 0; padding-left: 40px; }
+.nw-body li::marker { font-size: 20px; line-height: 0; }
+.nw-body a { color: var(--link); text-decoration: underline; cursor: pointer; }
+.nw-body mark { background: var(--mark-bg); color: var(--mark-fg); }
+.nw-langchip { position: absolute; top: 15px; width: 59px; height: 33px; border: 1px solid; padding: 0; font: 700 13px var(--mono); text-align: left; cursor: pointer; border-radius: 0; }
+.nw-readon { width: 260px; height: 36px; border: 1px solid; font: 700 11px var(--mono); letter-spacing: 1.2px; cursor: pointer; flex: none; border-radius: 0; }
+.nw-readon:hover { background: var(--hov) !important; }
+input.nw-find, input.nw-find:focus { position: absolute; border: 1px solid; border-radius: 0; padding: 0 8px; margin: 0; outline: none; box-shadow: none; font: 500 14px var(--condensed); }
+input.nw-find:focus { border-color: var(--focus) !important; }
+input.nw-find::placeholder { color: var(--ph); opacity: 1; }
+input.nw-search.cond { font: 500 15px var(--condensed); }
+
+/* Squawk compact calendar */
+input.nw-calsearch, input.nw-calsearch:focus { position: absolute; border: 1px solid; border-radius: 2px; padding: 0 8px 0 30px; margin: 0; outline: none; box-shadow: none;
+  font: 500 13px var(--condensed); background-clip: padding-box; }
+input.nw-calsearch:focus { border-color: var(--focus) !important; }
+input.nw-calsearch::placeholder { color: var(--ph); opacity: 1; }
+.nw-clear { position: absolute; width: 16px; height: 16px; border: 0; background: none; padding: 0; font: 15px/16px var(--sans); cursor: pointer; }
+
+/* Bank Research PDF viewer */
+.nw-pdf { position: absolute; inset: 0; border: 1px solid; box-shadow: 0 2px 12px rgba(0,0,0,0.42); display: flex; flex-direction: column; padding: 63px 7px 1px 7px; box-sizing: border-box; }
+.nw-pdf-headbtns { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; }
+.nw-pdf-headbtns button { height: 22px; padding: 0 7px; border: 1px solid var(--bb); border-radius: 2px; background: transparent; color: var(--bt);
+  font: 10px var(--mono); letter-spacing: 1px; cursor: pointer; }
+.nw-pdf-headbtns button:hover { color: var(--hv); border-color: var(--hb); }
+.nw-pdf-headbtns button.x { width: 22px; padding: 0; border: none; font: 17px/22px var(--sans); letter-spacing: 0; margin-left: 4px; }
+.nw-pdf-headbtns button.x:hover { color: var(--x); }
+.nw-pdf-toolbar { flex: none; height: 62px; display: flex; align-items: center; padding: 0 14px 0 10px; font: 15px var(--sans); }
+.nw-pdf-toolbar .l, .nw-pdf-toolbar .r { flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
+.nw-pdf-toolbar .l { gap: 10px; }
+.nw-pdf-toolbar .r { justify-content: flex-end; gap: 6px; }
+.nw-pdf-toolbar .m { flex: none; display: flex; align-items: center; gap: 4px; }
+.nw-pdf-toolbar .title { font: 600 16px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 40px; }
+.nw-pdf-toolbar .sep { display: inline-block; width: 1px; height: 22px; }
+.nw-pdf-toolbar .zoom { width: 52px; height: 26px; display: inline-flex; align-items: center; justify-content: center; }
+input.nw-pdf-page, input.nw-pdf-page:focus { width: 26px; height: 26px; border: none; border-radius: 0; padding: 0; margin: 0; outline: none; box-shadow: none; text-align: center; font: 15px var(--sans); }
+.nw-tool { width: 36px; height: 36px; border: none; border-radius: 18px; background: transparent; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; flex: none; }
+.nw-tool:hover, .nw-tool.on { background: var(--th); }
+.nw-pdf-body { flex: 1; min-height: 0; display: flex; }
+.nw-pdf-thumbs { width: 196px; flex: none; }
+.nw-thumb { position: absolute; left: 38px; width: 120px; cursor: pointer; }
+.nw-pdf-view { flex: 1; min-width: 0; overflow: auto; position: relative; outline: none; scrollbar-width: none; }
+.nw-pdf-view::-webkit-scrollbar { display: none; }
+.nw-pdf-page-box { position: absolute; background: #ffffff; }
+.nw-pdf-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; font: 11px var(--mono); letter-spacing: 3px; white-space: pre-wrap; }
+#nw-print { display: none; }
+@media print {
+  html.nw-printing body > *:not(#nw-print) { display: none !important; }
+  html.nw-printing #nw-print { display: block; }
+  html.nw-printing #nw-print img { display: block; width: 100%; page-break-after: always; break-after: page; }
+  @page { margin: 0; }
+}
+
+/* Bank Research left column texts (DATA, FILINGS) */
+.nw-brtext { position: absolute; overflow-y: auto; padding: 8px 12px 12px 10px; box-sizing: border-box; font: 11px var(--mono); line-height: 1.35; -webkit-user-select: text; user-select: text; }
+.nw-brtext table { width: 100%; border-collapse: collapse; }
+.nw-brtext td { padding: 3px 4px 6px 0; vertical-align: top; }
+.nw-brtext a { text-decoration: none; cursor: pointer; }
+.nw-brtext .h { font-weight: 700; letter-spacing: 2px; }
