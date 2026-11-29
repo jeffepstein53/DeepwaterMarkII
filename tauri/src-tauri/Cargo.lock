@@ -1365,6 +1365,7 @@ name = "dw-economy"
 version = "2.5.0"
 dependencies = [
  "anyhow",
+ "cc",
  "chrono",
  "dw-core",
  "dw-market",
