@@ -74,6 +74,12 @@ fn down_text(host: &str) -> String {
         format!("{host} isn't reachable from here (trying again in a minute)")
     }
 }
+/// The preflight's answer for a request queued behind the one that found its host down.
+const SKIPPED_DOWN: &str = "charts: host marked down";
+/// Forgets the hosts marked down (tests, and providers::reset).
+pub fn clear_hosts_down() {
+    host_down().lock().clear();
+}
 pub fn is_host_down(host: &str) -> bool {
     host_down().lock().get(host).map(|x| x.0 > now_ms()).unwrap_or(false)
 }
@@ -136,7 +142,13 @@ pub async fn get_json(url: &str, headers: &[(&str, &str)], o: GetOpts) -> DResul
     if is_host_down(&host) {
         return Err(DataError::upstream(down_text(&host), 0));
     }
-    let mut r = dw_core::net::Request::get(url).ttl(o.ttl_sec).stale_on_error(o.stale_on_error).timeout_ms(timeout_ms());
+    // requests queued to the host behind one that found it down fail at once (audit W12), not one timeout each
+    let h2 = host.clone();
+    let mut r = dw_core::net::Request::get(url)
+        .ttl(o.ttl_sec)
+        .stale_on_error(o.stale_on_error)
+        .timeout_ms(timeout_ms())
+        .preflight(move || is_host_down(&h2).then(|| SKIPPED_DOWN.to_string()));
     let mut hs: Vec<(String, String)> = vec![("Accept".into(), "application/json, text/plain, */*".into()), ("Accept-Language".into(), "en-US,en;q=0.9".into())];
     for (k, v) in headers {
         if let Some(x) = hs.iter_mut().find(|x| x.0.eq_ignore_ascii_case(k)) {
@@ -147,6 +159,9 @@ pub async fn get_json(url: &str, headers: &[(&str, &str)], o: GetOpts) -> DResul
     }
     r.headers = hs;
     let rep = send(r.clone()).await;
+    if rep.error == SKIPPED_DOWN {
+        return Err(DataError::upstream(down_text(&host), 0));
+    }
     note_host_result(&host, &rep);
     if rep.status == 0 && !rep.error.is_empty() {
         if rep.error.starts_with("source ") || rep.error.contains("is not used") {

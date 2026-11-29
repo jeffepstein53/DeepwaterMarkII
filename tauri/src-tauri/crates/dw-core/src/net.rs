@@ -28,6 +28,7 @@ pub const BACKOFF_MAX_SEC: i64 = 900;
 pub const REFUSED_HOLD_SEC: i64 = 3600;
 
 pub type RefusedIf = Arc<dyn Fn(&[u8]) -> Option<String> + Send + Sync>;
+pub type Preflight = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Request {
@@ -47,6 +48,10 @@ pub struct Request {
     /// Reads a 2xx body; Some(text) makes it a refusal (a server saying no with a 200, e.g. a daily quota): not cached,
     /// counted as failing, stale copy served, host held REFUSED_HOLD_SEC.
     pub refused_if: Option<RefusedIf>,
+    /// Asked once the request's turn has come (after the host's queue and pacing), right before it is sent;
+    /// Some(text) fails it with that text, nothing sent (the Qt Request::preflight: requests queued behind one that
+    /// found the host down fail at once instead of each waiting for its own timeout).
+    pub preflight: Option<Preflight>,
 }
 
 impl Request {
@@ -62,6 +67,7 @@ impl Request {
             cache_key: String::new(),
             no_store: false,
             refused_if: None,
+            preflight: None,
         }
     }
     pub fn post(url: impl Into<String>, body: impl Into<Vec<u8>>) -> Self {
@@ -96,6 +102,10 @@ impl Request {
     }
     pub fn refused_if(mut self, f: impl Fn(&[u8]) -> Option<String> + Send + Sync + 'static) -> Self {
         self.refused_if = Some(Arc::new(f));
+        self
+    }
+    pub fn preflight(mut self, f: impl Fn() -> Option<String> + Send + Sync + 'static) -> Self {
+        self.preflight = Some(Arc::new(f));
         self
     }
     fn key(&self) -> String {
@@ -272,8 +282,9 @@ pub fn retry_after_seconds(value: &str, now: DateTime<Utc>) -> Option<i64> {
     if v.is_empty() {
         return None;
     }
-    if let Ok(n) = v.parse::<i64>() {
-        return Some(n.clamp(0, RETRY_AFTER_CAP_SEC));
+    // delay-seconds is 1*DIGIT: a sign is refused, a number too large for i64 is capped like any long wait
+    if v.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(v.parse::<i64>().unwrap_or(i64::MAX).min(RETRY_AFTER_CAP_SEC));
     }
     DateTime::parse_from_rfc2822(v).ok().map(|d| (d.with_timezone(&Utc) - now).num_seconds().clamp(0, RETRY_AFTER_CAP_SEC))
 }
@@ -314,6 +325,10 @@ pub async fn fetch(r: Request) -> Reply {
     }
     if sources::is_host_disabled(&host) {
         return Reply::fail(0, "source switched off in Sources");
+    }
+    #[cfg(any(test, feature = "test-net"))]
+    if let Some(rep) = testing::intercept(&r, &host).await {
+        return rep;
     }
     if r.ttl_sec > 0 {
         if let Some(c) = cached(&r) {
@@ -392,9 +407,16 @@ async fn network(r: &Request, host: &str) -> Reply {
     {
         let pace = Duration::from_millis(sources::pace_for_host(host).unwrap_or(1000));
         let mut next = hs.next.lock().await;
+        // its turn has come: a preflight failing here sends nothing and leaves the pace to the next request
+        if let Some(why) = r.preflight.as_ref().and_then(|f| f()) {
+            return Reply::fail(0, why);
+        }
         let now = Instant::now();
         if *next > now {
             tokio::time::sleep(*next - now).await;
+            if let Some(why) = r.preflight.as_ref().and_then(|f| f()) {
+                return Reply::fail(0, why);
+            }
         }
         *next = Instant::now() + pace;
     }
@@ -466,9 +488,352 @@ async fn network(r: &Request, host: &str) -> Reply {
     rep
 }
 
+// --------------------------------------------------------------------------------------------- tests only
+#[cfg(all(feature = "test-net", not(debug_assertions)))]
+compile_error!("dw-core's test-net feature (the fake network of the tests) cannot be built into a release build");
+
+/// The fake network of the tests (port of tests/charts/data/FakeNet.h and Qt's charts::data::testing::setTransport):
+/// while a handler is installed every [`fetch`] is answered by it — nothing leaves the machine, no pacing, no disk
+/// cache (read or written), no shared in-flight request. The source switches still apply. Compiled only for
+/// dw-core's own tests and with the `test-net` feature, which other crates enable in their `[dev-dependencies]`
+/// (never in a release build: see the compile_error above).
+///
+/// ```ignore
+/// let _net = dw_core::net::testing::install(|r| FakeReply::json(json!({"ok": 1})));  // serialises the tests
+/// … the code under test …
+/// assert_eq!(dw_core::net::testing::calls()[0].host, "api.binance.com");
+/// ```
+#[cfg(any(test, feature = "test-net"))]
+pub mod testing {
+    use super::*;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+    pub enum Kind {
+        #[default]
+        Normal,
+        /// A dropped connection: nothing until the request's own timeout, then "timeout".
+        Drop,
+        /// A host that cannot be resolved (what reqwest reports for a DNS failure: "cannot connect to <host>").
+        Dns,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct FakeReply {
+        pub status: u16,
+        pub body: Vec<u8>,
+        pub headers: Vec<(String, String)>,
+        pub kind: Kind,
+        /// The answer comes after this long (a slow server).
+        pub delay_ms: u64,
+    }
+    impl FakeReply {
+        pub fn json(v: serde_json::Value) -> Self {
+            Self::json_status(v, 200)
+        }
+        pub fn json_status(v: serde_json::Value, status: u16) -> Self {
+            FakeReply { status, body: serde_json::to_vec(&v).unwrap_or_default(), headers: vec![("content-type".into(), "application/json".into())], ..Default::default() }
+        }
+        pub fn text(body: impl Into<Vec<u8>>, status: u16) -> Self {
+            FakeReply { status, body: body.into(), ..Default::default() }
+        }
+        pub fn drop() -> Self {
+            FakeReply { kind: Kind::Drop, ..Default::default() }
+        }
+        pub fn dns() -> Self {
+            FakeReply { kind: Kind::Dns, ..Default::default() }
+        }
+        pub fn header(mut self, k: &str, v: &str) -> Self {
+            self.headers.push((k.into(), v.into()));
+            self
+        }
+        pub fn delay(mut self, ms: u64) -> Self {
+            self.delay_ms = ms;
+            self
+        }
+    }
+
+    /// One request the fake answered.
+    #[derive(Clone, Debug)]
+    pub struct Call {
+        pub host: String,
+        pub url: String,
+        pub method: String,
+        pub headers: Vec<(String, String)>,
+        pub body: Vec<u8>,
+    }
+    impl Call {
+        pub fn header(&self, name: &str) -> Option<String> {
+            self.headers.iter().find(|h| h.0.eq_ignore_ascii_case(name)).map(|h| h.1.clone())
+        }
+        /// A query parameter of the URL, decoded.
+        pub fn param(&self, k: &str) -> Option<String> {
+            url::Url::parse(&self.url).ok()?.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.into_owned())
+        }
+    }
+
+    pub type Handler = Arc<dyn Fn(&Request) -> FakeReply + Send + Sync>;
+
+    fn handler() -> &'static Mutex<Option<Handler>> {
+        static H: OnceLock<Mutex<Option<Handler>>> = OnceLock::new();
+        H.get_or_init(Default::default)
+    }
+    fn log() -> &'static Mutex<Vec<Call>> {
+        static C: OnceLock<Mutex<Vec<Call>>> = OnceLock::new();
+        C.get_or_init(Default::default)
+    }
+    fn serial() -> &'static Mutex<()> {
+        static S: OnceLock<Mutex<()>> = OnceLock::new();
+        S.get_or_init(Default::default)
+    }
+
+    /// While alive: the fake answers, and no other test of the binary installs its own (they wait for this one).
+    pub struct Guard {
+        _serial: parking_lot::MutexGuard<'static, ()>,
+    }
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            *handler().lock() = None;
+            log().lock().clear();
+        }
+    }
+
+    /// Installs `h` as the network until the guard is dropped; the calls recorded so far are forgotten.
+    pub fn install(h: impl Fn(&Request) -> FakeReply + Send + Sync + 'static) -> Guard {
+        let g = Guard { _serial: serial().lock() };
+        log().lock().clear();
+        *handler().lock() = Some(Arc::new(h));
+        g
+    }
+    /// Replaces the handler of the installed fake (the test keeps its guard).
+    pub fn set_handler(h: impl Fn(&Request) -> FakeReply + Send + Sync + 'static) {
+        *handler().lock() = Some(Arc::new(h));
+    }
+    /// The requests answered since install (or since the last clear_calls).
+    pub fn calls() -> Vec<Call> {
+        log().lock().clone()
+    }
+    pub fn clear_calls() {
+        log().lock().clear();
+    }
+    pub fn installed() -> bool {
+        handler().lock().is_some()
+    }
+
+    /// Serialises a test that uses the REAL network (a local server) with the fake's tests: nothing is installed.
+    pub fn exclusive() -> Guard {
+        let g = Guard { _serial: serial().lock() };
+        *handler().lock() = None;
+        g
+    }
+
+    pub(super) async fn intercept(r: &Request, host: &str) -> Option<Reply> {
+        let h = handler().lock().clone()?;
+        if let Some(why) = r.preflight.as_ref().and_then(|f| f()) {
+            return Some(Reply::fail(0, why));
+        }
+        log().lock().push(Call { host: host.to_string(), url: r.url.clone(), method: r.method.clone(), headers: r.headers.clone(), body: r.body.clone() });
+        let f = h(r);
+        if f.delay_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(f.delay_ms)).await;
+        }
+        match f.kind {
+            Kind::Drop => {
+                tokio::time::sleep(Duration::from_millis(r.timeout_ms)).await;
+                sources::record_result(host, false, "timeout");
+                return Some(Reply::fail(0, "timeout"));
+            }
+            Kind::Dns => {
+                let msg = format!("cannot connect to {host}");
+                sources::record_result(host, false, &msg);
+                return Some(Reply::fail(0, msg));
+            }
+            Kind::Normal => {}
+        }
+        let head = |k: &str| f.headers.iter().find(|h| h.0.eq_ignore_ascii_case(k)).map(|h| h.1.clone());
+        let content_type = head("content-type").unwrap_or_default();
+        let mut retry_after = head("retry-after").and_then(|v| retry_after_seconds(&v, Utc::now()));
+        let ok = (200..300).contains(&f.status);
+        if f.status == 429 || f.status == 503 {
+            retry_after = Some(retry_after.unwrap_or(BACKOFF_FIRST_SEC));
+        }
+        let refused = if ok { r.refused_if.as_ref().and_then(|g| g(&f.body)) } else { None };
+        sources::record_result(host, ok && refused.is_none(), &refused.clone().unwrap_or_else(|| if ok { String::new() } else { format!("HTTP {}", f.status) }));
+        Some(Reply {
+            status: f.status,
+            body: Arc::new(if ok && refused.is_none() { f.body } else { vec![] }),
+            error: refused.unwrap_or_else(|| if ok { String::new() } else { format!("HTTP {}", f.status) }),
+            fetched: Some(Utc::now()),
+            retry_after_sec: retry_after,
+            content_type,
+            final_url: r.url.clone(),
+            ..Default::default()
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn fake_network_answers_and_records_without_cache() {
+        let _net = testing::install(|r| {
+            if r.url.contains("/down") {
+                testing::FakeReply::dns()
+            } else if r.url.contains("/slow") {
+                testing::FakeReply::text("wait", 429).header("Retry-After", "7")
+            } else {
+                testing::FakeReply::json(serde_json::json!({"ok": 1}))
+            }
+        });
+        let a = fetch(Request::get("https://fake.example/a?x=1%202").ttl(3600)).await;
+        assert!(a.ok());
+        assert!(!a.from_cache);
+        assert_eq!(a.json::<serde_json::Value>().unwrap()["ok"], 1);
+        assert!(cached(&Request::get("https://fake.example/a?x=1%202")).is_none(), "nothing written to the disk cache");
+        let b = fetch(Request::get("https://fake.example/slow")).await;
+        assert_eq!((b.status, b.error.as_str(), b.retry_after_sec), (429, "HTTP 429", Some(7)));
+        let c = fetch(Request::get("https://fake.example/down")).await;
+        assert_eq!((c.status, c.error.as_str()), (0, "cannot connect to fake.example"));
+        let calls = testing::calls();
+        assert_eq!(calls.len(), 3);
+        assert_eq!(calls[0].host, "fake.example");
+        assert_eq!(calls[0].param("x").as_deref(), Some("1 2"));
+    }
+
+    // ---- ports of tests/charts/data/netfix_tests.cpp: the real client against a local server (127.0.0.1 only) ----
+
+    /// "cut": 200 with a Content-Length longer than the body, then closes; "hang": never answers; "429:<ra>": 429 with
+    /// that Retry-After. Counts the requests that reached it.
+    struct LocalServer {
+        port: u16,
+        hits: Arc<std::sync::atomic::AtomicUsize>,
+    }
+    impl LocalServer {
+        async fn start(mode: &str, on: &str) -> LocalServer {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let l = tokio::net::TcpListener::bind((on, 0)).await.unwrap();
+            let port = l.local_addr().unwrap().port();
+            let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let (mode, h) = (mode.to_string(), hits.clone());
+            tokio::spawn(async move {
+                let mut held = vec![];
+                loop {
+                    let Ok((mut s, _)) = l.accept().await else { return };
+                    let mut buf = [0u8; 4096];
+                    let _ = s.read(&mut buf).await;
+                    h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if mode == "hang" {
+                        held.push(s);
+                        continue;
+                    }
+                    let answer = if mode == "cut" {
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{\"cut\":".to_string()
+                    } else {
+                        format!("HTTP/1.1 429 Too Many Requests\r\nRetry-After: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", mode.trim_start_matches("429:"))
+                    };
+                    let _ = s.write_all(answer.as_bytes()).await;
+                    let _ = s.flush().await;
+                    drop(s);
+                }
+            });
+            LocalServer { port, hits }
+        }
+        fn url(&self, host: &str, path: &str) -> String {
+            format!("http://{host}:{}{path}", self.port)
+        }
+        fn hits(&self) -> usize {
+            self.hits.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+    fn once(url: &str) -> Request {
+        Request::get(url).timeout_ms(3000).stale_on_error(false)
+    }
+
+    #[test]
+    fn retry_after_seconds_and_http_date_are_read_capped_garbage_ignored() {
+        let now = DateTime::parse_from_rfc3339("2026-11-19T07:28:00Z").unwrap().with_timezone(&Utc);
+        assert_eq!(retry_after_seconds("120", now), Some(120));
+        assert_eq!(retry_after_seconds(" 5 ", now), Some(5));
+        assert_eq!(retry_after_seconds("0", now), Some(0));
+        assert_eq!(retry_after_seconds("999999", now), Some(RETRY_AFTER_CAP_SEC));
+        assert_eq!(retry_after_seconds("99999999999999999999", now), Some(RETRY_AFTER_CAP_SEC));
+        assert_eq!(retry_after_seconds("Thu, 19 Nov 2026 07:29:30 GMT", now), Some(90));
+        assert_eq!(retry_after_seconds("Thu, 19 Nov 2026 07:00:00 GMT", now), Some(0)); // already past
+        assert_eq!(retry_after_seconds("", now), None);
+        assert_eq!(retry_after_seconds("-3", now), None);
+        assert_eq!(retry_after_seconds("soon", now), None);
+    }
+
+    #[tokio::test]
+    async fn retry_after_a_short_wait_holds_the_hosts_next_request_until_it_has_passed() {
+        let _x = testing::exclusive();
+        let srv = LocalServer::start("429:1", "127.0.0.1").await;
+        let a = fetch(once(&srv.url("127.0.0.1", "/a"))).await;
+        assert_eq!((a.status, a.retry_after_sec), (429, Some(1)));
+        let t = Instant::now();
+        let _b = fetch(once(&srv.url("127.0.0.1", "/b"))).await;
+        assert_eq!(srv.hits(), 2); // it was sent, once the wait was over
+        assert!(t.elapsed() >= Duration::from_millis(800)); // not before
+    }
+
+    #[tokio::test]
+    async fn retry_after_a_long_wait_answers_the_hosts_next_requests_429_at_once_without_sending_them() {
+        let _x = testing::exclusive();
+        // "localhost", not 127.0.0.1: the hold is per host name and would otherwise last into the other tests
+        let srv = LocalServer::start("429:30", "127.0.0.1").await;
+        let a = fetch(once(&srv.url("localhost", "/a"))).await;
+        assert_eq!(a.retry_after_sec, Some(30), "{}", a.error);
+        let t = Instant::now();
+        let b = fetch(once(&srv.url("localhost", "/b"))).await;
+        assert_eq!(b.status, 429);
+        assert!(matches!(b.retry_after_sec, Some(29..=30)));
+        assert!(!b.ok());
+        assert_eq!(srv.hits(), 1);
+        assert!(t.elapsed() < Duration::from_millis(500));
+    }
+
+    // audit W3: a 200 whose body is cut off is a failure and isn't cached
+    #[tokio::test]
+    async fn a_200_whose_body_is_cut_off_is_a_failure_and_isnt_cached() {
+        let _x = testing::exclusive();
+        let srv = LocalServer::start("cut", "127.0.0.1").await;
+        let r = Request::get(srv.url("127.0.0.1", "/cut")).ttl(3600).timeout_ms(3000);
+        let got = fetch(r.clone()).await;
+        assert!(!got.ok());
+        assert!(cached(&r).is_none());
+    }
+
+    // audit W12: requests queued to a host that never answers fail after one timeout, not one each (the preflight of
+    // the requests behind the first one sees the host marked down)
+    #[tokio::test]
+    async fn requests_queued_to_a_host_that_never_answers_fail_after_one_timeout_with_a_preflight() {
+        let _x = testing::exclusive();
+        let srv = LocalServer::start("hang", "127.0.0.1").await;
+        let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let t = Instant::now();
+        let reqs = (0..3).map(|i| {
+            let d = down.clone();
+            let r = Request::get(srv.url("127.0.0.1", &format!("/q{i}"))).timeout_ms(1000).stale_on_error(false).preflight({
+                let d = d.clone();
+                move || d.load(std::sync::atomic::Ordering::SeqCst).then(|| "host marked down".to_string())
+            });
+            async move {
+                let rep = fetch(r).await;
+                if rep.status == 0 && !rep.error.is_empty() {
+                    d.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                (rep, t.elapsed())
+            }
+        });
+        let done = futures::future::join_all(reqs).await;
+        assert!(done.iter().all(|(r, _)| !r.ok()));
+        // (the first may wait for the pace of an earlier test's request to 127.0.0.1: measured from its answer)
+        let (first, last) = (done.iter().map(|d| d.1).min().unwrap(), done.iter().map(|d| d.1).max().unwrap());
+        assert!(last - first < Duration::from_millis(500), "{:?}", done.iter().map(|d| d.1).collect::<Vec<_>>());
+        assert!(first < Duration::from_millis(2300));
+        assert_eq!(done.iter().filter(|(r, _)| r.error == "host marked down").count(), 2);
+    }
 
     // A leading request dropped before its answer must not leave its key behind (later identical requests would wait
     // forever).

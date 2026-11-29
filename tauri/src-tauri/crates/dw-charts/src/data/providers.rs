@@ -1837,6 +1837,7 @@ pub async fn probe_all() -> Value {
 /// Clears every module state (caches, hosts down, Yahoo backoff, health…) — tests.
 pub fn reset() {
     clear_cache();
+    super::fetch::clear_hosts_down();
     health_map().lock().clear();
     *binance().lock() = BinanceState::default();
     *last_binance_symbols().lock() = None;

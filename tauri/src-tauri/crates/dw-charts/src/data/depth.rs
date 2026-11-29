@@ -37,7 +37,7 @@ use tokio_tungstenite::tungstenite::Message;
 const SAMPLE_MS: i64 = 100;
 const LIVE_COLUMNS: usize = 10 * 60 * 10;
 const HISTORY_COLUMNS: usize = 6 * 3600;
-const HEADER: usize = 64;
+pub const HEADER: usize = 64;
 /// the bands kept: 24 hours at one a second
 pub const BANDS_KEPT: usize = 24 * 3600;
 const RETENTION_FILE: &str = "retention-days";
@@ -193,10 +193,10 @@ pub fn prune_all_recordings(now: i64, default_days: i64) -> usize {
 fn existing(m: &FlowMarket) -> Option<Arc<Stream>> { registry().lock().get(&m.key()).and_then(|w| w.upgrade()) }
 
 // ------------------------------------------------------------------------------------------------ files
-fn file_name(time_ms: i64) -> String {
+pub fn file_name(time_ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(time_ms).map(|d| d.format("%Y-%m-%dT%H.dwhm").to_string()).unwrap_or_default()
 }
-fn header(m: &FlowMarket, tick: &Decimal, interval_ms: u32) -> [u8; HEADER] {
+pub fn header(m: &FlowMarket, tick: &Decimal, interval_ms: u32) -> [u8; HEADER] {
     let mut h = [0u8; HEADER];
     h[0..8].copy_from_slice(b"DWHEATM1");
     h[8..10].copy_from_slice(&1u16.to_le_bytes());
@@ -211,7 +211,7 @@ fn header(m: &FlowMarket, tick: &Decimal, interval_ms: u32) -> [u8; HEADER] {
     h
 }
 /// Hourly files of fixed-size records; a file of the hour with another header is moved aside, never appended to.
-struct Writer {
+pub struct Writer {
     dir: PathBuf,
     head: [u8; HEADER],
     hour: i64,
@@ -219,7 +219,7 @@ struct Writer {
     last_flush: i64,
 }
 impl Writer {
-    fn new(dir: PathBuf, head: [u8; HEADER]) -> Self { Writer { dir, head, hour: i64::MIN, file: None, last_flush: 0 } }
+    pub fn new(dir: PathBuf, head: [u8; HEADER]) -> Self { Writer { dir, head, hour: i64::MIN, file: None, last_flush: 0 } }
     fn open_for(&mut self, hour_ms: i64) -> bool {
         self.flush();
         self.file = None;
@@ -258,7 +258,7 @@ impl Writer {
         self.hour = hour_ms;
         true
     }
-    fn append(&mut self, r: &Record) {
+    pub fn append(&mut self, r: &Record) {
         let hour = r.time_ms - r.time_ms.rem_euclid(3_600_000);
         if (hour != self.hour || self.file.is_none()) && !self.open_for(hour) {
             return;
@@ -273,7 +273,7 @@ impl Writer {
             self.last_flush = r.time_ms;
         }
     }
-    fn flush(&mut self) {
+    pub fn flush(&mut self) {
         if let Some(f) = self.file.as_mut() {
             if f.flush().is_err() {
                 self.file = None;
