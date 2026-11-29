@@ -41,7 +41,7 @@ fn problem_matches(fields: &str, text: &str) {
 
 #[test]
 fn custom_bundled_example_equals_native_emas() {
-    let l = custom::load_file(&root().join("quant-terminal/custom/ema-ribbon-squeeze.js"));
+    let l = custom::load_file(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/custom/ema-ribbon-squeeze.js"));
     assert!(l.ok(), "{}", l.error);
     assert_eq!(l.id, "custom:ema-ribbon-squeeze");
     let d = ind::by_id("custom:ema-ribbon-squeeze").unwrap();

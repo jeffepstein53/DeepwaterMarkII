@@ -561,7 +561,7 @@ impl Journal {
             self.set_current(&id);
             return id;
         }
-        static DEMO: &str = include_str!("../../../../../resources/account/demo-trades.json");
+        static DEMO: &str = include_str!("../assets/demo-trades.json");
         let o: Value = serde_json::from_str(DEMO).unwrap_or(Value::Null);
         let mut a = Account {
             name: DEMO_NAME.into(),

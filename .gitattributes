@@ -1,6 +1,4 @@
 # test fixtures are compared byte for byte (JSON stringify, CSV, archives): no line-ending conversion on Windows
-tests/**/fixtures/** -text
-quant-terminal/test/fixtures/** -text
-src/positioning/testdata/** -text
-docs/charts/pine/** -text
 tauri/src-tauri/crates/*/tests/** -text
+quant-terminal/test/fixtures/** -text
+docs/charts/pine/** -text

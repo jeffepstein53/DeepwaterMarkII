@@ -1,10 +1,10 @@
-// Builds deepwater-llm with CMake from helpers/llm/main.cpp and third_party/llama.cpp (see src/lib.rs).
+// Builds deepwater-llm with CMake from tauri/helpers/llm/main.cpp and tauri/third_party/llama.cpp (see src/lib.rs).
 use std::path::{Path, PathBuf};
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    // crates/dw-llm-helper → src-tauri → tauri → the repository
-    let root = real(manifest.join("../../../.."));
+    // crates/dw-llm-helper → src-tauri → tauri (helpers/ and third_party/ are there)
+    let root = real(manifest.join("../../.."));
     let src_tauri = real(manifest.join("../.."));
     for p in ["helpers/llm/main.cpp", "third_party/llama.cpp/CMakeLists.txt"] {
         println!("cargo:rerun-if-changed={}", root.join(p).display());

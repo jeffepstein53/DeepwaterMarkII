@@ -24,7 +24,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 fn fixture(name: &str) -> Vec<u8> {
-    std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/technicaldata/fixtures").join(name)).unwrap_or_default()
+    std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)).unwrap_or_default()
 }
 fn utc(y: i32, m: u32, d: u32, h: u32) -> i64 {
     chrono::Utc.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap().timestamp()
@@ -346,7 +346,7 @@ async fn indicators_bars_written_without_a_pause_still_get_computed() {
 }
 
 fn minute_fixture() -> Vec<Kline> {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/charts/core/fixtures/binance-btcusdt-1m.csv");
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dw-charts/tests/fixtures/core/binance-btcusdt-1m.csv");
     let text = std::fs::read_to_string(p).unwrap_or_default();
     let mut out = vec![];
     for line in text.lines() {

@@ -215,13 +215,13 @@ mod tests {
         chrono::Utc.with_ymd_and_hms(y, m, d, h, mi, 0).unwrap().timestamp()
     }
     fn fixture(rel: &str) -> Vec<u8> {
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/technicaldata/fixtures/dukascopy").join(rel);
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/dukascopy").join(rel);
         std::fs::read(p).unwrap()
     }
 
     #[test]
     fn files_are_read_and_the_week_is_cut_at_17_new_york() {
-        // the fixtures of the Qt tests (tests/technicaldata/fixtures/make_dukascopy.py)
+        // the fixtures of the Qt tests (dw-data/tests/fixtures/make_dukascopy.py)
         let raw = fixture("EURUSD/2024/01/BID_candles_hour_1.bi5");
         let start = utc(2024, 2, 1, 0, 0);
         let bars = parse(&raw, start, 1e-5).unwrap();

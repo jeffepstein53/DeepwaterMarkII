@@ -1,5 +1,5 @@
 //! Pine Script® in Deepwater (port of src/charts/core/Pine.{h,cpp}): runs a Pine Script v5/v6 source on Deepwater's
-//! bars with PineTS (third_party/pinets, AGPL-3.0, see its SOURCES.md) inside QuickJS-ng, as TradingView runs it: bar
+//! bars with PineTS (tauri/third_party/pinets, AGPL-3.0, see its SOURCES.md) inside QuickJS-ng, as TradingView runs it: bar
 //! by bar, with the series history ([1]), na, var/varip, input.*, plot*, hline, bgcolor, the ta.* / math.* / str.* /
 //! array.* / matrix.* / map.* libraries and the drawings (label, line, box, table, polyline).
 //!
@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 
 const MAX_LOG: usize = 1000;
 
-/// The embedded PineTS build (third_party/pinets/pinets.js, as the Qt resource :/pinets/pinets.js).
-static BUNDLE: &str = include_str!("../../../../../../third_party/pinets/pinets.js");
+/// The embedded PineTS build (tauri/third_party/pinets/pinets.js, as the Qt resource :/pinets/pinets.js).
+static BUNDLE: &str = include_str!("../../../../../third_party/pinets/pinets.js");
 
 /// The app's quit stops every run (the interrupt handler reads it).
 pub static QUITTING: AtomicBool = AtomicBool::new(false);

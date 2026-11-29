@@ -6,7 +6,7 @@
 #
 # A version tag: the version gate, every platform built and tested, the packed desktop apps started (self-test), then
 # release vX.Y.Z published with Deepwater-X.Y.Z-macos.dmg, -win64-setup.exe (NSIS), -linux.AppImage, -ios.ipa,
-# -android.apk (+ the .app.tar.gz, .msi and .deb Tauri also makes) and one SHA256SUMS.txt over them all; then a message
+# -android.apk (+ the .app.tar.gz and .deb Tauri also makes, and the portable -win64.zip) and one SHA256SUMS.txt over them all; then a message
 # on the ntfy topic the running apps hold a stream on, so they look at once (the message itself is not trusted: it only
 # makes them ask GitHub; crates/dw-app/src/updater.rs). Pushes to the tauri branch and manual runs build and test
 # without publishing.

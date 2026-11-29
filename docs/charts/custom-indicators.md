@@ -5,11 +5,16 @@ Charts tab of Deepwater. The format is the same: a file written for Quant Termin
 
 A custom indicator is one JavaScript file in the `charts/custom` folder of Deepwater's data folder (macOS:
 `~/Library/Application Support/deepwater-terminal/Deepwater/charts/custom/`; Windows:
-`%APPDATA%\deepwater-terminal\Deepwater\charts\custom\`). Every file follows the same shape, so anyone (or any AI
-agent) can read, write and share one. Start from [`indicator-template.js`](indicator-template.js).
+`%APPDATA%\deepwater-terminal\Deepwater\charts\custom\`; Linux:
+`~/.local/share/deepwater-terminal/Deepwater/charts/custom/`). Every file follows the same shape, so anyone (or any AI
+agent) can read, write and share one. Start from [`indicator-template.js`](indicator-template.js) (the Indicator
+editor offers it too).
 
-Deepwater runs the code in its own JavaScript engine (QuickJS-ng), with no file, network or system access, and stops a
-file that runs for more than 5 seconds. A few error messages are worded differently from a browser's.
+Deepwater runs the code in its own JavaScript engine (QuickJS-ng), as an ES module. It has no network or system access
+and cannot read files, except other `.js` files of the same folder that it imports by path (`./x.js`); packages
+cannot be imported. A file whose top-level code or one `calc` call runs for more than 5 seconds is stopped, and each
+file may use up to 256 MB. `console.*` goes to Deepwater's log. A few error messages are worded differently from a
+browser's.
 
 ## The file
 
@@ -70,7 +75,7 @@ Each output is one plot. `calc` must return an array for it under the same key.
 
 - `bars` is the chart's bars, oldest first: `{ time, open, high, low, close, volume }`, with `time` in seconds (UTC).
 - `p` holds your inputs, `p.length` and so on.
-- `ta` holds the building blocks: `sma, ema, rma, wma, vwma, hma, dema, tema, alma, linreg, stdev, dev, highest, lowest, change, sum, rsi, atr, tr, crossover, crossunder, macd, supertrend, psar, dmi, source`, and `compute(id, bars, params)` for any of the 88 built-in indicators. They follow the Pine Script `ta.*` formulas.
+- `ta` holds the building blocks: `sma, ema, rma, wma, vwma, hma, dema, tema, alma, linreg, stdev, dev, highest, lowest, change, sum, rsi, atr, tr, crossover, crossunder, macd, supertrend, psar, dmi, source`, and `compute(id, bars, params)` for any built-in indicator (`GET /api/indicators` lists them). They follow the Pine Script `ta.*` formulas.
 
 Return an object with one plain array per output, each exactly as long as `bars`. Use `NaN` (or `null`) where there's no value yet, like the first 13 bars of a 14-bar average. Optional extras:
 

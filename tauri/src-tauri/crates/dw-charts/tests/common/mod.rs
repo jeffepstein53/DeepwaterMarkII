@@ -1,4 +1,4 @@
-//! Shared helpers of the dw-charts tests (fixtures of the Qt tests in tests/charts and quant-terminal/test/fixtures).
+//! Shared helpers of the dw-charts tests (tests/fixtures: the former Qt tests' fixtures; quant-terminal/test/fixtures).
 #![allow(dead_code)]
 use dw_charts::core::{Bar, Bars};
 use serde_json::Value;
@@ -8,10 +8,10 @@ pub fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../..").canonicalize().unwrap()
 }
 pub fn core_fixture(name: &str) -> PathBuf {
-    root().join("tests/charts/core/fixtures").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/core").join(name)
 }
 pub fn data_fixture(name: &str) -> PathBuf {
-    root().join("tests/charts/data/fixtures").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/data").join(name)
 }
 pub fn qt_fixture(name: &str) -> PathBuf {
     root().join("quant-terminal/test/fixtures").join(name)

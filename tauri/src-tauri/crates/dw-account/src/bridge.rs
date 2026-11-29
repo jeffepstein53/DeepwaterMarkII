@@ -1,5 +1,5 @@
 //! Live, read-only sync with MT4 / MT5 / cTrader (the Qt app's src/account/BridgeSync). A small EA / cBot (sources in
-//! resources/account/bridge) runs in the user's terminal and rewrites "Deepwater_<platform>_<login>.csv" in a folder
+//! dw-account/assets/bridge) runs in the user's terminal and rewrites "Deepwater_<platform>_<login>.csv" in a folder
 //! the app watches (MetaTrader: the terminals' Common/Files folder; cTrader: Documents/Deepwater). No password, no broker
 //! API: the file only lists closed trades. Each file feeds one journal account (created on first sight).
 //!
@@ -294,10 +294,10 @@ pub fn candidate_folders() -> Vec<String> {
 }
 
 const SOURCES: [(&str, &str); 4] = [
-    ("DeepwaterBridge.mq4", include_str!("../../../../../resources/account/bridge/DeepwaterBridge.mq4")),
-    ("DeepwaterBridge.mq5", include_str!("../../../../../resources/account/bridge/DeepwaterBridge.mq5")),
-    ("DeepwaterBridge.cs", include_str!("../../../../../resources/account/bridge/DeepwaterBridge.cs")),
-    ("README.txt", include_str!("../../../../../resources/account/bridge/README.txt")),
+    ("DeepwaterBridge.mq4", include_str!("../assets/bridge/DeepwaterBridge.mq4")),
+    ("DeepwaterBridge.mq5", include_str!("../assets/bridge/DeepwaterBridge.mq5")),
+    ("DeepwaterBridge.cs", include_str!("../assets/bridge/DeepwaterBridge.cs")),
+    ("README.txt", include_str!("../assets/bridge/README.txt")),
 ];
 
 /// Writes the EA / cBot sources into dir; returns the files written.

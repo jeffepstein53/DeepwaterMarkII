@@ -4,7 +4,7 @@
 //!   MT5  — History › Report › HTML (ReportHistory-<login>.html, UTF-16 or UTF-8)
 //!   cTrader — History tab › export to CSV
 //!   Generic CSV — any file with a header row (symbol, side/type, open/close time, prices, size, profit…)
-//!   Deepwater bridge — the file written by the EA / cBot (resources/account/bridge, live sync)
+//!   Deepwater bridge — the file written by the EA / cBot (dw-account/assets/bridge, live sync)
 //! Statement times are in the broker's server time unless the file says otherwise; the offset moves them to UTC.
 use crate::contracts::spec;
 use crate::journal::{Side, Trade};

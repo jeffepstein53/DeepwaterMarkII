@@ -10,9 +10,9 @@ Terminal's working examples in Python and Rust (`quant-terminal/examples/python/
 - **Address:** `http://127.0.0.1:3777`, or the next free port up to 3797 when 3777 is taken (another copy of Deepwater,
   or Quant Terminal itself). Setting the environment variable `PORT=4000` before starting Deepwater picks the first
   port to try (a value that isn't a port number, 1 to 65535, is logged and 3777 used). The examples take another
-  address from `QT_URL`. A second copy of Deepwater on the same data folder serves the API but leaves the alert
-  checking to the first one, so an alert never fires twice. Both work on the same `alerts.json`: a change made
-  through either one (or by hand in the file) is seen by the other, and neither writes over the other's changes.
+  address from `QT_URL`. Alerts are checked by one process per data folder (a lock decides), so an alert never fires
+  twice. `alerts.json` and `alert-log.json` are watched on disk: a change made by hand in the file shows within a
+  second, and the app does not write over it.
 - **On or off:** the setting `charts.api` (default on, like Quant Terminal, which always serves). Off: no port is opened;
   alerts still run. `DW_CHARTS_API=0` in the environment turns the API and the alert checker off for one run.
 - **This computer only.** The server listens on 127.0.0.1 and answers requests addressed to `localhost`, `127.0.0.1` or
@@ -32,8 +32,10 @@ Terminal's working examples in Python and Rust (`quant-terminal/examples/python/
   `FX:EURUSD`, `CME:NQ1!`), and plain tickers (`btc`, `aapl`) are resolved for you.
 - **Timeframes:** `1m`, `5m`, `15m`, `1h`, `4h`, `1D`, `1W`, `1M`, and custom ones like `7m`, `2h`, `3D`.
 - **Your files** are in Deepwater's data folder, `charts/` (macOS: `~/Library/Application Support/deepwater-terminal/
-  Deepwater/charts/`; Windows: `%APPDATA%\deepwater-terminal\Deepwater\charts\`): `state.json`, `alerts.json`,
-  `alert-log.json`, `feeds.json`, `imports/`, `custom/` — the same files and shapes as Quant Terminal's `data/` folder.
+  Deepwater/charts/`; Windows: `%APPDATA%\deepwater-terminal\Deepwater\charts\`; Linux:
+  `~/.local/share/deepwater-terminal/Deepwater/charts/`; the Charts settings window shows the folder): `state.json`,
+  `alerts.json`, `alert-log.json`, `feeds.json`, `imports/`, `custom/` — the same files and shapes as Quant Terminal's
+  `data/` folder.
 
 The API reads data and runs research. Placing real orders isn't part of it. Quant Terminal's PTQ routes (`/api/ptq/*`)
 are not in Deepwater.
@@ -42,7 +44,7 @@ are not in Deepwater.
 
 | Request | Returns |
 |---|---|
-| `GET /api/health` | `{ ok, app: "quant-terminal", server: "Deepwater", version, deepwater, providers, feeds, yahoo, alerts, dataDir, root, platform, qt }`: is it running, which sources answer, which of your own keys are set. `version` is the Quant Terminal release the API follows (1.0.0), `deepwater` the app's version |
+| `GET /api/health` | `{ ok, app: "quant-terminal", server: "Deepwater", version, deepwater, providers, feeds, yahoo, alerts, dataDir, root, platform, qt }`: is it running, which sources answer, which of your own keys are set. `version` is the Quant Terminal release the API follows (1.0.0), `deepwater` the app's version, `root` the folder of the app's executable, `platform` `darwin`, `win32`, `ios` or `linux` (also on Android), `qt` always `"tauri"` (a field kept from the Qt version) |
 | `GET /api/probe` | Asks every source now: `{ name: { ok, ms, error } }` |
 | `GET /api/resolve?symbol=btc` | `{ id, exchange, ticker }`: what a typed symbol means |
 | `GET /api/search?q=apple` | Up to 30 `{ symbol, name, type, exchange }` matches |
@@ -60,8 +62,8 @@ are not in Deepwater.
 
 ## Backtests
 
-`POST /api/backtest` runs the strategy tester inside Deepwater (on a worker thread; on the app's main thread when the
-strategy uses one of your custom indicators). The strategy is the same JSON the tester's "Edit as JSON" shows:
+`POST /api/backtest` runs the strategy tester inside Deepwater, on a worker thread (the code of your custom
+indicators runs on Deepwater's own JavaScript thread). The strategy is the same JSON the tester's "Edit as JSON" shows:
 
 ```json
 {

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// quant-terminal's bundled example, copied into an empty custom folder on first run (as the Qt resource).
-pub const EXAMPLE: &str = include_str!("../../../../../../quant-terminal/custom/ema-ribbon-squeeze.js");
+pub const EXAMPLE: &str = include_str!("../../assets/custom/ema-ribbon-squeeze.js");
 
 fn custom_errors() -> &'static Mutex<HashMap<String, String>> {
     static E: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();

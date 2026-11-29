@@ -1,5 +1,5 @@
-//! Interface language (settings key `ui.language`: "en" | "fr"). The French translations are the Qt Linguist files
-//! (`translations/*_fr.ts`) converted to `tauri/i18n/fr.json` by `tauri/scripts/i18n.mjs`; the interface and Rust share it.
+//! Interface language (settings key `ui.language`: "en" | "fr"). The French texts are in `tauri/i18n/fr.json` (the source;
+//! new ones go in `tauri/i18n/fr-tauri.json`, merged by `tauri/scripts/i18n.mjs`); the interface and Rust share it.
 //! `tr("news", "Calendar")` → "Calendrier" in French, the English text otherwise. `%1`, `%2` … are filled by `trf`.
 use serde_json::Value;
 use std::collections::HashMap;

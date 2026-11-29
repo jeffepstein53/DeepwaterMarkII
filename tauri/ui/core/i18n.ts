@@ -1,5 +1,5 @@
-// Interface language (settings key `ui.language`: "en" | "fr"). French texts are the Qt Linguist translations converted
-// to i18n/fr.json (scripts/i18n.mjs), keyed by context (the Qt context: "nav", "news", "global", "charts"…) then English.
+// Interface language (settings key `ui.language`: "en" | "fr"). French texts are in i18n/fr.json (the source; new ones go in
+// i18n/fr-tauri.json, merged by scripts/i18n.mjs), keyed by context ("nav", "news", "global", "charts"…) then English.
 //   t('news', 'Calendar')                 → "Calendrier" in French
 //   t('global', '%1 of 28 pairs unavailable', n)
 // Numbers keep the English format (1,234.56) in both languages; dates and day/month names follow locale().

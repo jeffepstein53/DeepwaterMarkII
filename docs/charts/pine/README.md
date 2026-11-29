@@ -1,13 +1,13 @@
 # Pine definitions of Charts' indicators
 
-The user's rule (2026-11-18): **Pine is the definition of an indicator, Charts' C++ engine executes it.**
+The user's rule (2026-11-18): **Pine is the definition of an indicator, Charts' engine (Rust, dw-charts) executes it.**
 
-Each `<id>.pine` here defines the Charts indicator `<id>` (src/charts/core/IndicatorsDefs.cpp) in Pine Script v5, as
+Each `<id>.pine` here defines the Charts indicator `<id>` (tauri/src-tauri/crates/dw-charts/src/core/ind/defs.rs) in Pine Script v5, as
 TradingView would compute it. Its inputs are titled with the indicator's Charts keys (`length`, `source`, `mult`…) and
 its plots with the indicator's output keys (`value`, `upper`, `basis`…), so the two can be compared one to one.
 
-`tests/charts/core/pine_reference_tests.cpp` runs, on every build of the Charts tests, each definition in PineTS
-(src/charts/core/Pine) and the C++ engine on real BTCUSDT bars from Binance (fixtures `binance-btcusdt-*.csv`: the
+`tauri/src-tauri/crates/dw-charts/tests/pine.rs` runs, with the Charts tests, each definition in PineTS
+(tauri/third_party/pinets, inside QuickJS) and the Rust engine on real BTCUSDT bars from Binance (fixtures `dw-charts/tests/fixtures/core/binance-btcusdt-*.csv`: the
 daily history since 2017-08-17, and 5000 bars each of 1h, 5m and 1m), with the defaults and other settings. The
 same bars must have no value, and every value must agree within 1e-9 relative. A definition file without a test case
 fails the test.
@@ -19,5 +19,5 @@ What changed in the engine for it: `stdev` is now Pine's two-pass formula (mean,
 quant-terminal's one-pass E[x²] − E[x]² lost digits (Bollinger %B off by up to 4e-7 on quiet 1-minute bars, a stdev
 of 4.9e-4 instead of 0 over one bar).
 
-To add an indicator: write `<id>.pine` the same way, add its cases to `cases()` in the test, run
-`./build-tests/charts_core_tests "pine reference"`.
+To add an indicator: write `<id>.pine` the same way, add its cases to the test, run
+`cd tauri/src-tauri && cargo test -p dw-charts --test pine`.

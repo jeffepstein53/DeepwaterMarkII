@@ -1,7 +1,8 @@
-// Converts the Qt Linguist files (../translations/*_fr.ts) into i18n/fr.json: { context: { english: french } }, with
-// i18n/fr-tauri.json (the French of the texts only the Tauri app has) merged in. The interface (ui/core/i18n.ts) and Rust
-// (dw-core::i18n) read fr.json. Run: node scripts/i18n.mjs; node scripts/i18n-check.mjs lists the texts without French.
-// Once Qt is gone, i18n/fr.json is the source and translations/ can be removed.
+// Writes i18n/fr.json: { context: { english: french } }, read by the interface (ui/core/i18n.ts) and Rust (dw-core::i18n).
+// Since the Qt app was removed (2026-11-29), i18n/fr.json itself is the source (its contexts are the Qt app's, so the
+// French of identical texts still applies): add new French to i18n/fr-tauri.json (same shape; it wins) and run
+// node scripts/i18n.mjs, which merges it in and keeps one message per line; node scripts/i18n-check.mjs lists the texts
+// without French. While a ../translations folder of Qt Linguist files (*_fr.ts) exists, they are read first, as before.
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,6 +42,10 @@ if (existsSync(dir)) {
       }
     }
   }
+} else {
+  // the Qt app is gone (2026-11-29): i18n/fr.json is the source; its French stays, fr-tauri.json is merged again below
+  const cur = join(here, '..', 'i18n', 'fr.json')
+  if (existsSync(cur)) for (const [c, m] of Object.entries(JSON.parse(readFileSync(cur, 'utf8')))) out[c] = { ...m }
 }
 // a plain message whose source also has a disambiguated twin is also kept under "source\u0004" (charts' tr/trc)
 for (const [name, map] of Object.entries(out))

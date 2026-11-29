@@ -627,7 +627,7 @@ mod tests {
     #[test]
     fn parse_fixture_and_groups() {
         crate::test_env();
-        let body = include_bytes!("../../../../../src/positioning/testdata/myfxbook-outlook-fixture.json");
+        let body = include_bytes!("../tests/fixtures/myfxbook-outlook-fixture.json");
         let (s, err, se) = parse(body);
         assert!(err.is_empty() && !se);
         assert!(s.symbols.len() > 10);
