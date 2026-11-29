@@ -77,7 +77,7 @@ export function CheckPanel({ phone }: { phone: boolean }) {
           <div style={{ height: lh, borderTop: `1px solid ${c.border}`, display: 'flex', flexDirection: phone ? 'column' : 'row', alignItems: phone ? 'stretch' : 'center', padding: phone ? '2px 12px 0' : '0 12px', gap: phone ? 0 : 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', minWidth: 0, height: phone ? lh / 2 - 2 : lh }}>
               <span style={{ width: 20, flex: 'none', font: '700 13px var(--mono)', color: toneCol(l.tone) }}>{l.mark}</span>
-              <span style={{ font: '600 12px var(--sans)', color: c.text, width: phone ? undefined : Math.max(250, Math.min(380, 0.26 * 1500)), ...ell }}>{l.left}</span>
+              <span style={{ font: '600 12px var(--sans)', color: c.text, width: phone ? undefined : 'clamp(250px, 26%, 380px)', flex: phone ? undefined : 'none', ...ell }}>{l.left}</span>
             </div>
             <span style={{ font: '12px var(--sans)', color: c.textDim, flex: 1, minWidth: 0, paddingLeft: phone ? 20 : 0, ...ell }}>{l.mid}</span>
             {phone ? null : <span style={{ width: 120, textAlign: 'right', font: '12px var(--sans)', color: c.textMute, ...ell }}>{l.right}</span>}
@@ -90,12 +90,23 @@ export function CheckPanel({ phone }: { phone: boolean }) {
           <div key={i} style={{ height: lh, borderTop: `1px solid ${alpha(c.border, 140)}`, padding: '0 12px', display: 'flex', alignItems: 'center', font: '700 12px var(--mono)', letterSpacing: 1, color: c.accentText }}>{l.left}</div>
         ) : (
           <Tip key={i} text={l.tip}>
-            <div style={{ height: lh, borderTop: `1px solid ${alpha(c.border, 140)}`, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 0 }}>
-              <span style={{ width: 118, flex: 'none', font: '700 9px var(--mono)', letterSpacing: 0.8, color: toneCol(l.tone), ...ell }}>{l.mark}</span>
-              <span style={{ width: 220, flex: 'none', font: '12px var(--sans)', color: c.textDim, ...ell }}>{l.left}</span>
-              <span style={{ flex: 46, minWidth: 0, font: '12px var(--sans)', color: c.text, ...ell }}>{l.mid}</span>
-              <span style={{ flex: 54, minWidth: 0, paddingLeft: 12, font: '12px var(--sans)', color: c.textDim, ...ell }}>{l.right}</span>
-            </div>
+            {phone ? (
+              // phone: verdict and figure on the first line, the value (and its source) under them
+              <div style={{ height: lh, borderTop: `1px solid ${alpha(c.border, 140)}`, padding: '0 12px', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ height: lh / 2, display: 'flex', alignItems: 'center' }}>
+                  <span style={{ width: 118, flex: 'none', font: '700 9px var(--mono)', letterSpacing: 0.8, color: toneCol(l.tone), ...ell }}>{l.mark}</span>
+                  <span style={{ flex: 1, minWidth: 0, font: '12px var(--sans)', color: c.textDim, ...ell }}>{l.left}</span>
+                </div>
+                <span style={{ height: lh / 2, lineHeight: `${lh / 2}px`, font: '12px var(--sans)', color: c.text, ...ell }}>{l.mid}</span>
+              </div>
+            ) : (
+              <div style={{ height: lh, borderTop: `1px solid ${alpha(c.border, 140)}`, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 0 }}>
+                <span style={{ width: 118, flex: 'none', font: '700 9px var(--mono)', letterSpacing: 0.8, color: toneCol(l.tone), ...ell }}>{l.mark}</span>
+                <span style={{ width: 220, flex: 'none', font: '12px var(--sans)', color: c.textDim, ...ell }}>{l.left}</span>
+                <span style={{ flex: 46, minWidth: 0, font: '12px var(--sans)', color: c.text, ...ell }}>{l.mid}</span>
+                <span style={{ flex: 54, minWidth: 0, paddingLeft: 12, font: '12px var(--sans)', color: c.textDim, ...ell }}>{l.right}</span>
+              </div>
+            )}
           </Tip>
         ))}
         <div style={{ height: PAD }} />

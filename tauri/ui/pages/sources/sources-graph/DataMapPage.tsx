@@ -64,6 +64,7 @@ export default function DataMapPage() {
   const phone = pw > 0 && pw < 760
   const { data, reload } = useRpc<{ sources: SourceRow[] }>('sources.page', null, [])
   useEvent('sources', reload)
+  useEvent('retail', reload)   // Myfxbook's dot is its account's state
   const forced = hook('DW_DATAMAP_HOVER')
   const [hover, setHover] = useState(forced ?? '')
   const [query, setQuery] = useState(hook('DW_DATAMAP_SEARCH') ?? '')
@@ -89,7 +90,14 @@ export default function DataMapPage() {
       byNode.set(node, src.length)
       src.push({ id: node, name: shown(r.publisher), publisher: shown(r.publisher), data: shown(r.data), terms: shown(r.terms), access: r.access, pages: [...r.pages], group: '', local: false, feeds: [r.id], y: 0 })
     }
-    for (const x of src) { const m = byId.get(x.id); if (m) { x.publisher = x.name = shown(m.publisher); x.data = shown(m.data); x.terms = shown(m.terms); x.access = m.access } }
+    for (const x of src) {
+      const m = byId.get(x.id)
+      if (!m) continue
+      x.publisher = x.name = shown(m.publisher); x.data = shown(m.data); x.terms = shown(m.terms); x.access = m.access
+      // the institution's main declaration (its data feed) also gives the node its home page, whatever order the
+      // feeds were registered in (the Qt app: Bank of Canada, BoE, ECB and the Fed under ECONOMY, not NEWS)
+      x.pages = [...m.pages, ...x.pages.filter((p) => !m.pages.includes(p))]
+    }
     for (const l of LOCALS) src.push({ id: l.id, name: t('sources', l.name), publisher: t('sources', l.name), data: t('sources', l.data), terms: '', access: 'bundled', pages: l.pages, group: '', local: true, feeds: [], y: 0 })
     const unknown: string[] = []
     for (const s of src) {
@@ -285,16 +293,16 @@ export default function DataMapPage() {
         <span style={{ font: '700 13px var(--mono)', letterSpacing: 1.7, color: c.accentText, whiteSpace: 'nowrap' }}>{t('sources', 'SOURCES GRAPH')}</span>
         <span title={t('sources', 'where Deepwater\'s data comes from, and which tabs use it')} style={{ font: '11px var(--mono)', color: c.textDim, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {t('sources', 'where Deepwater\'s data comes from, and which tabs use it')}</span>
-        {phone ? null : <><span style={{ font: '10px var(--mono)', color: q && !matches.length ? c.warn : c.textDim }}>{found}</span>{search}<span style={{ font: '10px var(--mono)', color: c.textDim, whiteSpace: 'nowrap' }}>{counts}</span></>}
+        {phone ? null : <><span style={{ font: '10px var(--mono)', color: q && !matches.length ? c.warn : c.textDim }}>{found}</span>{search}<span style={{ font: '10px var(--mono)', color: c.textDim, whiteSpace: 'pre' }}>{counts}</span></>}
       </div>
-      {phone ? <>{search}<div style={{ display: 'flex', gap: 12 }}><span style={{ font: '10px var(--mono)', color: q && !matches.length ? c.warn : c.textDim }}>{found}</span><span style={{ flex: 1 }} /><span style={{ font: '10px var(--mono)', color: c.textDim }}>{counts}</span></div></> : null}
+      {phone ? <>{search}<div style={{ display: 'flex', gap: 12 }}><span style={{ font: '10px var(--mono)', color: q && !matches.length ? c.warn : c.textDim }}>{found}</span><span style={{ flex: 1 }} /><span style={{ font: '10px var(--mono)', color: c.textDim, whiteSpace: 'pre' }}>{counts}</span></div></> : null}
       <div style={{ display: 'flex', gap: phone ? 8 : 16, alignItems: 'center' }}>
         {dot(c.up, statusText('active'))}{dot(c.down, statusText('failing'))}{dot(c.textDim, statusText('waiting'), true)}{dot(c.textMute, statusText('disabled'))}{dot(c.accentText, statusText('local'))}
         <span style={{ flex: 1 }} />
         {phone ? null : <span title={t('sources', 'The number on a source is how many sub-tabs it feeds; on a sub-tab, how many sources it reads.')}
           style={{ font: '11px var(--sans)', color: c.textMute, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('sources', 'Hover a source or a tab to follow its links')}</span>}
       </div>
-      <div ref={scroller} className="map-scroll">
+      <div ref={scroller} className={`map-scroll${phone ? ' phone' : ''}`}>
         <canvas ref={ref} style={{ display: 'block', width: '100%', height: Math.max(height, L.bottom) }}
           onMouseMove={(e) => {
             if (forced || phone) return

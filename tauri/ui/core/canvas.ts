@@ -33,7 +33,11 @@ export function useCanvas(paint: Paint, deps: unknown[] = []): CanvasRef {
     if (!c) return
     const ro = new ResizeObserver(() => draw())
     ro.observe(c)
-    return () => ro.disconnect()
+    // a canvas painted before a web font arrived keeps the fallback face: paint again when fonts finish loading
+    const fonts = (document as Document & { fonts?: FontFaceSet }).fonts
+    const loaded = () => draw()
+    fonts?.addEventListener?.('loadingdone', loaded)
+    return () => { ro.disconnect(); fonts?.removeEventListener?.('loadingdone', loaded) }
   }, [])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(draw, [rev, ...deps])

@@ -98,11 +98,11 @@ export default function CotPage() {
     pad={phone ? 12 : 7} itemH={phone ? 28 : 19} inactive="#79776f" />
   const marketButtons = (
     <div style={{ flex: 1, display: 'flex', flexWrap: phone ? 'wrap' : 'nowrap', gap: 6, rowGap: 6, alignItems: 'center', padding: phone ? '6px 10px' : '0 10px', minHeight: 38 }}>
-      {markets.map((m, i) => {
+      {markets.map((m, i) => {   // Qt widths: text + 33 with a flag (text at 27 px), text + 16 without; phone + 8
         const on = m.id === marketId, hov = i === hoverMk
         return (
           <button key={m.id} onClick={() => setMarketId(m.id)} onMouseEnter={() => setHoverMk(i)} onMouseLeave={() => setHoverMk(-1)}
-            style={{ height: phone ? 32 : 25, display: 'inline-flex', alignItems: 'center', gap: 4, padding: `0 ${phone ? 11 : 7}px`, borderRadius: 2, cursor: 'pointer',
+            style={{ height: phone ? 32 : 25, display: 'inline-flex', alignItems: 'center', gap: 4, padding: m.flagCode ? `0 ${phone ? 13 : 5}px 0 6px` : `0 ${phone ? 16 : 8}px 0 6px`, boxSizing: 'border-box', borderRadius: 2, cursor: 'pointer',
               border: `1px solid ${on ? map('#43381e') : hov ? map('#3d3a26') : map('#2b2a1a')}`, background: on ? map('#302404') : 'transparent',
               font: '11px var(--mono)', color: on ? map('#d5c788') : map('#a09d94'), whiteSpace: 'nowrap' }}>
             {m.flagCode ? <Flag code={m.flagCode} w={16} h={11} /> : null}{tp(m.label)}

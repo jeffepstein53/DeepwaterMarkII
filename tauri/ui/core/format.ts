@@ -14,7 +14,10 @@ function f(d: number, group: boolean) {
 /** 52,215.20 */
 export function num(v: number | null | undefined, decimals: number, group = true): string {
   if (!ok(v)) return dash()
-  const s = f(decimals, group).format(v)
+  // rounded as Qt rounds (the double's exact binary value: 2.55 → "2.5"); Intl alone rounds its shortest decimal form
+  // ("2.55" → "2.6"), so the same value showed differently in the two apps
+  const r = Math.abs(v) < 1e21 && decimals >= 0 && decimals <= 100 ? Number(v.toFixed(decimals)) : v
+  const s = f(decimals, group).format(r)
   return s === '-0' || /^-0\.0*$/.test(s) ? s.slice(1) : s
 }
 /** +0.41 / -0.47 */

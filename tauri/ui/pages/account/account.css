@@ -20,7 +20,7 @@
 .acct-chip:hover { border-color: var(--a-chip-hb); }
 .acct-chip svg { color: var(--a-text); flex: none; }
 
-.acct-dlg-back { position: fixed; inset: 0; z-index: 5500; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; }
+.acct-dlg-back { position: fixed; inset: 0; z-index: 5500; background: transparent;  /* the Qt dialogs are windows of their own: the page stays as it is behind them */ display: flex; align-items: center; justify-content: center; }
 .acct-dlg { background: var(--a-bg); border: 1px solid var(--a-menu-b); max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); display: flex; flex-direction: column;
   box-shadow: 0 10px 40px rgba(0,0,0,.5); }
 .acct-dlg .body { overflow-y: auto; padding: 20px 24px 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -39,7 +39,7 @@
 .acct-dlg input:focus, .acct-dlg select:focus { border-color: var(--a-focus); }
 .acct-dlg input[readonly] { color: var(--a-grey); }
 .acct-dlg input::selection { background: var(--a-sel); }
-.acct-dlg input[type=datetime-local] { color-scheme: dark; }
+.acct-dlg input[type=datetime-local] { color-scheme: inherit; }  /* the theme's scheme (light themes: a light picker) */
 .acct-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; row-gap: 10px; }
 .acct-dlg.phone .acct-grid { grid-template-columns: 1fr; }
 .acct-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
@@ -56,13 +56,13 @@
 .acct-dlg.phone .acct-btn { min-height: 38px; }
 
 .acct-page input.acct-search { position: absolute; background: var(--a-input); border: 1px solid var(--a-input-b); border-radius: 2px; color: var(--a-text);
-  font: 11px var(--mono); letter-spacing: 1px; padding: 2px 6px 2px 28px; outline: none; }
+  font: 11px var(--mono); letter-spacing: 1px; padding: 2px 6px 2px 28px; outline: none; text-overflow: ellipsis; }
 .acct-page input.acct-search:focus { border-color: var(--a-btn-hb); }
 .acct-page input.acct-search::placeholder { color: var(--a-faint); }
 .acct-mag { position: absolute; pointer-events: none; }
 
 .acct-page input.rc-input { position: absolute; background: var(--a-input); border: 1px solid var(--a-rc-b); border-radius: 3px; color: var(--a-value);
-  font: 16px var(--mono); padding: 0 6px; outline: none; }
+  font: 16px var(--mono); padding: 0 8px;  /* Qt: 6 px padding + the line edit's 2 px text margin */ outline: none; }
 .acct-page input.rc-input:focus { border-color: var(--a-rc-f); }
 .acct-page input.rc-input::placeholder { color: var(--a-faint); }
 .acct-page input.rc-search { position: absolute; background: var(--a-rc-s); border: 1px solid var(--a-input-b); border-radius: 0; color: var(--a-text);

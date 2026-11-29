@@ -6,7 +6,7 @@ import { useCanvas } from '../../../core/canvas'
 import { call } from '../../../core/ipc'
 import { useQuotes, instruments, type Instrument } from '../../../core/quotes'
 import { useInterval } from '../../../core/page'
-import { map, alpha, isDark } from '../../../core/theme'
+import { map, alpha, isDefault } from '../../../core/theme'
 import { num, signedNum, pct, compact, whole } from '../../../core/format'
 import { t } from '../../../core/i18n'
 import { Tip } from '../../../kit/Tip'
@@ -212,7 +212,7 @@ export function RetailModal({ symbol, st, onClose, hookAt }: { symbol: string; s
       rows.forEach(([l, v, c, computed], i) => {
         if (i === 9) y += 14
         g.fillStyle = map('#21211e'); g.fillRect(r.x + 11, y + 25.7, r.w - 22, 1)
-        text(g, l, r.x + 11, y + 13.35, F.cond(12, 500), computed && !isDark() ? map('#575957') : computed ? map('#3b3b3a') : map('#575957'))
+        text(g, l, r.x + 11, y + 13.35, F.cond(12, 500), computed && isDefault() ? map('#3b3b3a') : map('#575957'))
         text(g, v, r.x + r.w - 11, y + 13.35, F.mono(12, 600), c, 'right')
         y += 26.7
       })
