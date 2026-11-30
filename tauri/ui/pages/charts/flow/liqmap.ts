@@ -45,7 +45,7 @@ export class LiqMapLayer implements ISeriesPrimitive<Time> {
   setInputs(inputs: Record<string, any>) { this.inputs = inputs; this.request(0) }
   request(ms = 150) { if (!this.timer) this.timer = window.setTimeout(() => { this.timer = 0; void this.fetch() }, ms) }
   private async fetch() {
-    if (!this.series) return
+    if (!this.series || !this.pane.onScreen) return   // hidden page: asked again when shown (FlowLayers.pause)
     if (this.busy) { this.again = true; return }
     const p = this.pane, shown = p.shown, n = shown.length
     const H = Math.floor(p.chart.panes()[0]?.getHeight() || 0)

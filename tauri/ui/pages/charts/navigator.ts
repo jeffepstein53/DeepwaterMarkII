@@ -113,10 +113,12 @@ export class Navigator {
   }
   schedule() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.paint() }) }
 
-  private domain(): Span { const n = this.closes().length; return n ? { a: -0.5, b: n - 0.5 + this.rightPad } : { a: 0, b: 0 } }
+  /** the closes while a paint runs (one call of closes() per paint: each makes the whole array) */
+  private memo: number[] | null = null
+  private cl() { return this.memo ?? this.closes() }
+  private domain(): Span { const n = this.cl().length; return n ? { a: -0.5, b: n - 0.5 + this.rightPad } : { a: 0, b: 0 } }
   private zoomMap(): ZoomMap { return { px: this.canvas.clientWidth, full: width(this.domain()), minBars: MIN_BARS, minPx: MIN_PX, linearPx: LINEAR_PX } }
-  private view(): Span | null { const r = this.chart.timeScale().getVisibleLogicalRange(); return r && this.closes().length ? { a: r.from - 0.5, b: r.to + 0.5 } : null }
-  private toPx(u: number, W: number) { const d = this.domain(); return width(d) > 0 ? ((u - d.a) / width(d)) * W : 0 }
+  private view(): Span | null { const r = this.chart.timeScale().getVisibleLogicalRange(); return r && this.cl().length ? { a: r.from - 0.5, b: r.to + 0.5 } : null }
   private win(_W: number) {
     const v0 = this.view()
     if (!v0) return null
@@ -163,6 +165,10 @@ export class Navigator {
   paint() {
     const c = this.canvas, W = c.clientWidth, H = c.clientHeight
     if (!W || !H) return
+    this.memo = this.closes()
+    try { this.paintAll(c, W, H) } finally { this.memo = null }
+  }
+  private paintAll(c: HTMLCanvasElement, W: number, H: number) {
     const dpr = window.devicePixelRatio || 1
     if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr) }
     const g = c.getContext('2d')!
@@ -200,7 +206,7 @@ export class Navigator {
   }
   /** Closes reduced to one first / low / high / last per device-pixel column, accent stroke and a light fill. */
   private paintCurve(g: CanvasRenderingContext2D, W: number, H: number, dpr: number) {
-    const cs = this.closes(), n = cs.length
+    const cs = this.cl(), n = cs.length
     const key = `${n}|${cs[n - 1]}|${cs[0]}|${W}|${H}|${dpr}|${revision()}|${this.rightPad}`
     if (key !== this.curveKey || !this.curve) {
       this.curveKey = key
@@ -217,10 +223,13 @@ export class Navigator {
         const top = 5 * dpr, bottom = PH - 3 * dpr
         const yOf = (c: number) => bottom - ((c - lo) / (hi - lo)) * (bottom - top)
         const cols: ({ first: number; low: number; high: number; last: number } | null)[] = new Array(PW).fill(null)
+        // x of close k, the domain taken once (asked again for each close it was n² work at every live tick)
+        const d = this.domain(), dw = width(d)
+        const toPx = (u: number) => (dw > 0 ? ((u - d.a) / dw) * PW : 0)
         for (let k = 0; k < n; k++) {
           const c = cs[k]
           if (!Number.isFinite(c)) continue
-          const x = Math.max(0, Math.min(PW - 1, Math.floor(this.toPx(k, PW))))
+          const x = Math.max(0, Math.min(PW - 1, Math.floor(toPx(k))))
           const col = cols[x]
           if (!col) cols[x] = { first: c, low: c, high: c, last: c }
           else { col.low = Math.min(col.low, c); col.high = Math.max(col.high, c); col.last = c }

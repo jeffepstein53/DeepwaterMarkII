@@ -66,7 +66,7 @@ export class BigTradesLayer implements ISeriesPrimitive<Time> {
   onFlow() { this.request() }
   request() { if (!this.timer) this.timer = window.setTimeout(() => { this.timer = 0; void this.fetch() }, 100) }
   private async fetch() {
-    if (!this.opened) return
+    if (!this.opened || !this.pane.onScreen) return   // hidden page: alerts come from dw-charts; drawn again when shown
     if (this.busy) { this.again = true; return }
     const shown = this.pane.shown, n = shown.length
     const r = this.pane.chart.timeScale().getVisibleLogicalRange()
