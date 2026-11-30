@@ -1,4 +1,4 @@
-deepwater.svg — Deepwater logo, supplied by the project owner (2026-11-14), recoloured in the app amber palette.
+deepwater.svg — Deepwater logo, supplied by the project owner (2026-11-14), recoloured in the app amber palette, then turned to green (hue 140°, same lightness and saturation) on 2026-11-30.
 ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png — the iOS home screen icon, rendered from deepwater.svg by tools/app_icons (2026-11-21): the tile's square to the corners, no alpha.
 macos/Deepwater.icns — the macOS app icon (Dock, Finder), every size rendered from deepwater.svg by tools/app_icons then joined by iconutil (2026-11-21).
 windows/Deepwater.ico — the Windows app icon (exe, shortcuts, title bars, taskbar, installer): the tile alone, transparent corners, 16 to 256 px, rendered from deepwater.svg by tools/app_icons win (2026-11-23).

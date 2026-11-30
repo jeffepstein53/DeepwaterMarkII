@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- made by tools/app-icons.mjs: the tile's gradient of src-tauri/icons/deepwater.svg (#2a2205 at the top, #0a0702 below) -->
+<!-- made by tools/app-icons.mjs: the tile's gradient of src-tauri/icons/deepwater.svg (#052a11 at the top, #020a05 below) -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient android:angle="270" android:startColor="#2a2205" android:endColor="#0a0702"/>
+    <gradient android:angle="270" android:startColor="#052a11" android:endColor="#020a05"/>
 </shape>

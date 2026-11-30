@@ -20,6 +20,10 @@ import { tmpdir } from 'node:os'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const icons = join(root, 'src-tauri', 'icons')
 const svg = readFileSync(join(icons, 'deepwater.svg'), 'utf8')
+// the tile's gradient (<linearGradient id="tile">: top, bottom), read from the logo so a recolour reaches the Android
+// background and the opaque iOS / Android fills too
+const tileStops = [...(/<linearGradient id="tile"[\s\S]*?<\/linearGradient>/.exec(svg)?.[0] ?? '').matchAll(/stop-color="(#[0-9a-fA-F]{6})"/g)].map((m) => m[1])
+const [tileTop, tileBottom] = tileStops.length >= 2 ? tileStops : ['#2a2205', '#0a0702']
 const want = new Set(process.argv.slice(2).length ? process.argv.slice(2) : ['mac', 'win', 'full', 'android'])
 
 const crop = (s) => s.replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"')
@@ -41,7 +45,7 @@ const page = await browser.newPage({ deviceScaleFactor: 1 })
 async function render(src, px, { opaque = false, round = false } = {}) {
   await page.setViewportSize({ width: px, height: px })
   const sized = src.replace(/width="1024" height="1024"/, `width="${px}" height="${px}"`)
-  await page.setContent(`<html><body style="margin:0;background:${opaque ? '#0a0702' : 'transparent'}">
+  await page.setContent(`<html><body style="margin:0;background:${opaque ? tileBottom : 'transparent'}">
     <div style="width:${px}px;height:${px}px;overflow:hidden;${round ? 'border-radius:50%;' : ''}">${sized}</div></body></html>`)
   return page.screenshot({ omitBackground: !opaque, clip: { x: 0, y: 0, width: px, height: px } })
 }
@@ -118,9 +122,9 @@ if (want.has('android')) {
     write(join(res, 'mipmap-anydpi-v26', 'ic_launcher.xml'), adaptive)
     write(join(res, 'mipmap-anydpi-v26', 'ic_launcher_round.xml'), adaptive)
     write(join(res, 'drawable', 'ic_launcher_tile.xml'), `<?xml version="1.0" encoding="utf-8"?>
-<!-- made by tools/app-icons.mjs: the tile's gradient of src-tauri/icons/deepwater.svg (#2a2205 at the top, #0a0702 below) -->
+<!-- made by tools/app-icons.mjs: the tile's gradient of src-tauri/icons/deepwater.svg (${tileTop} at the top, ${tileBottom} below) -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient android:angle="270" android:startColor="#2a2205" android:endColor="#0a0702"/>
+    <gradient android:angle="270" android:startColor="${tileTop}" android:endColor="${tileBottom}"/>
 </shape>
 `)
   }
