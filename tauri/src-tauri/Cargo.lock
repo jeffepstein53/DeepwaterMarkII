@@ -1021,7 +1021,7 @@ dependencies = [
 
 [[package]]
 name = "deepwater"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "dw-ai",
@@ -1243,7 +1243,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "dw-account"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1265,7 +1265,7 @@ dependencies = [
 
 [[package]]
 name = "dw-ai"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "dw-app"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1319,7 +1319,7 @@ dependencies = [
 
 [[package]]
 name = "dw-charts"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "axum",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "dw-core"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1371,7 +1371,7 @@ dependencies = [
 
 [[package]]
 name = "dw-data"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1401,7 +1401,7 @@ dependencies = [
 
 [[package]]
 name = "dw-dev"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "axum",
  "dw-core",
@@ -1417,7 +1417,7 @@ dependencies = [
 
 [[package]]
 name = "dw-economy"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "cc",
@@ -1445,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "dw-global"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1463,18 +1463,18 @@ dependencies = [
 
 [[package]]
 name = "dw-ios-platform"
-version = "2.6.2"
+version = "2.6.3"
 
 [[package]]
 name = "dw-llm-helper"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "cmake",
 ]
 
 [[package]]
 name = "dw-market"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1490,7 +1490,7 @@ dependencies = [
 
 [[package]]
 name = "dw-market-tab"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1507,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "dw-ml"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1530,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "dw-news"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1551,7 +1551,7 @@ dependencies = [
 
 [[package]]
 name = "dw-positioning"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "base64 0.21.7",
@@ -1575,7 +1575,7 @@ dependencies = [
 
 [[package]]
 name = "dw-registry"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "dw-account",
  "dw-ai",
@@ -1595,7 +1595,7 @@ dependencies = [
 
 [[package]]
 name = "dw-sources"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1609,7 +1609,7 @@ dependencies = [
 
 [[package]]
 name = "dw-translate-helper"
-version = "2.6.2"
+version = "2.6.3"
 
 [[package]]
 name = "dyn-clone"
