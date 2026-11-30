@@ -201,6 +201,6 @@ without them, a debug key made for the run (uninstall an older copy first). Andr
    `-linux.AppImage`, `-ios.ipa`, `-android.apk`, any `.app.tar.gz` or `.deb` the build made, and one
    `SHA256SUMS.txt` over them all. Then it posts the tag to the ntfy topic the running apps listen to.
 
-Pushes to the `tauri` branch and manual runs build and test without publishing. In 2.5.0 the updater is off: no
+Pushes and pull requests to `main` and manual runs build and test without publishing. In 2.5.0 the updater is off: no
 repository is set in `crates/dw-app/src/updater.rs` and `NTFY_TOPIC` is empty in `tauri.yml`, so nothing is announced
 and no app checks for updates. Set both to turn it on.
