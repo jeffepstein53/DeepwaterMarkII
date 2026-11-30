@@ -13,7 +13,7 @@ import { shellHooks } from './shell/hooks'
 const RENAMED: Record<string, string> = { 'facts/chains': 'data/macro-data', 'facts/markets': 'data/technical-data',
   'data/charts-data': 'data/technical-data', 'sources/data': 'sources/sources-graph' }
 
-function initialPage(): string {
+export function initialPage(): string {
   const q = new URLSearchParams(location.search).get('page')
   if (q && findPage(q)) return q
   const first = pageId(TABS[0].id, TABS[0].subs[0].id)

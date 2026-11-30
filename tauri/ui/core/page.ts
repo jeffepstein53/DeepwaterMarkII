@@ -1,6 +1,7 @@
 // Hooks every page uses. A page is mounted on its first visit and kept (hidden) afterwards: timers, polls and
-// animations must stop while it is hidden. These hooks do it from the page's visibility (PageContext, set by the shell).
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+// animations must stop while it is hidden. These hooks do it from the page's visibility (PageContext, set by the shell),
+// and while the window itself is out of sight (minimised, hidden, or the app in the background on a phone: useAppVisible).
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { call, on } from './ipc'
 
 export interface PageInfo { id: string; active: boolean }
@@ -10,22 +11,56 @@ export const PageContext = createContext<PageInfo>({ id: '', active: true })
 export function usePage(): PageInfo { return useContext(PageContext) }
 export function usePageActive(): boolean { return useContext(PageContext).active }
 
-/** setInterval that runs only while the page is visible (and once at once when it comes back if `immediate`). */
+// The window on screen: false while it is minimised or hidden, or while the app is in the background (iOS, Android),
+// from the webview's own visibility. Rust hears it too (`app.visibility` {visible}: dw_core::lifecycle).
+const docHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+let appShown = !docHidden()
+const shownSubs = new Set<() => void>()
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    const v = !docHidden()
+    if (v === appShown) return
+    appShown = v
+    shownSubs.forEach((f) => f())
+    call('app.visibility', { visible: v }).catch(() => {})
+  })
+}
+/** Whether the window is on screen now. */
+export function appVisible(): boolean { return appShown }
+/** Calls `f` each time the window comes on screen or goes out of sight; returns the unsubscribe function. */
+export function onAppVisible(f: () => void): () => void { shownSubs.add(f); return () => { shownSubs.delete(f) } }
+/** Whether the window is on screen, as React state. */
+export function useAppVisible(): boolean { return useSyncExternalStore(onAppVisible, appVisible, () => true) }
+
+/** setInterval that runs only while the page is visible (and once at once when it comes back if `immediate`). While the
+ *  window is out of sight it waits; a tick it missed meanwhile runs as the window comes back, then the beat goes on. */
 export function useInterval(cb: () => void, ms: number | null, immediate = false) {
   const active = usePageActive()
+  const shown = useAppVisible()
   const ref = useRef(cb)
   ref.current = cb
+  // on: the timer runs for this page visit (with this ms); last: its last tick (or its start)
+  const st = useRef({ on: false, ms: 0 as number | null, immediate: false, last: 0 })
   useEffect(() => {
-    if (!active || ms == null) return
-    if (immediate) ref.current()
-    const h = setInterval(() => ref.current(), ms)
-    return () => clearInterval(h)
-  }, [active, ms, immediate])
+    const s = st.current
+    if (!active || ms == null) { s.on = false; return }
+    const now = performance.now()
+    if (!s.on || s.ms !== ms || s.immediate !== immediate) Object.assign(s, { on: true, ms, immediate, last: immediate ? -Infinity : now })
+    if (!shown) return
+    const tick = () => { s.last = performance.now(); ref.current() }
+    let first = s.last + ms - now
+    if (first <= 0) { tick(); first = ms }
+    let iv = 0
+    const h = setTimeout(() => { tick(); iv = window.setInterval(tick, ms) }, first)
+    return () => { clearTimeout(h); clearInterval(iv) }
+  }, [active, shown, ms, immediate])
 }
 
-/** requestAnimationFrame loop while the page is visible, capped at `fps` (≤ 30 by the Qt app's CPU rule). */
+/** requestAnimationFrame loop while the page and the window are visible, capped at `fps` (≤ 30 by the Qt app's CPU rule). */
 export function useAnimationFrame(cb: (t: number) => void, fps = 30, enabled = true) {
-  const active = usePageActive()
+  const page = usePageActive()
+  const shown = useAppVisible()
+  const active = page && shown
   const ref = useRef(cb)
   ref.current = cb
   useEffect(() => {

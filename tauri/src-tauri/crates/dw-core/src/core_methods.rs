@@ -21,6 +21,17 @@ struct Tag {
     tag: String,
 }
 #[derive(Deserialize)]
+struct Startup {
+    #[serde(default)]
+    page: String,
+    #[serde(default)]
+    marks: serde_json::Map<String, Value>,
+}
+#[derive(Deserialize)]
+struct Visible {
+    visible: bool,
+}
+#[derive(Deserialize)]
 struct Switch {
     id: String,
     disabled: bool,
@@ -102,6 +113,13 @@ pub fn register(r: &mut Registry) {
             .map(|(k, v)| (k, Value::String(v)))
             .collect();
         Ok(m)
+    });
+    // the interface's launch timings, once the first page is painted (crate::startup: one line in the log)
+    r.method("app.startup", |a: Startup| async move { Ok(crate::startup::report(&a.page, &a.marks)) });
+    // the window on screen or out of sight (ui/core/page.ts, from the webview's visibility): crate::lifecycle
+    r.method("app.visibility", |a: Visible| async move {
+        crate::lifecycle::set_visible(a.visible);
+        Ok(())
     });
     r.method("rpc.methods", |_: Value| async { Ok(crate::rpc::method_names()) });
     // a page opened: what was being preloaded for it goes ahead of the other pages' preloads (the Qt app's net::promote)

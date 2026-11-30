@@ -3,7 +3,7 @@
 //   const q = useQuotes(tape, { urgent: true })      // first quotes ahead of the queue (a few symbols at the top)
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { call, on } from './ipc'
-import { usePage } from './page'
+import { usePage, useAppVisible } from './page'
 
 export interface Quote {
   symbol: string; price: number | null; prevClose: number | null; change: number | null; changePct: number | null
@@ -32,7 +32,9 @@ let instrumentsP: Promise<Instrument[]> | null = null
 export function instruments(): Promise<Instrument[]> { return (instrumentsP ??= call<Instrument[]>('market.instruments')) }
 
 export function useQuotes(symbols: string[], opts: { urgent?: boolean } = {}): Map<string, Quote> {
-  const { id: page, active } = usePage()
+  const { id: page, active: onPage } = usePage()
+  const shown = useAppVisible()
+  const active = onPage && shown   // the window out of sight polls nothing (the hub refreshes the stale quotes as it comes back)
   const uid = useId()
   const owner = `${page}#${uid}`
   const key = symbols.join(',')

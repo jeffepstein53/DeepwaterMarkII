@@ -4,7 +4,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../core/i18n'
 import { map, pal } from '../core/theme'
-import { TABS } from './nav'
+import { TABS, pageId } from './nav'
+import { preloadPage } from './registry'
 import './help.css'
 
 export function NavDrawer({ open, main, sub, onPick, onClose }: { open: boolean; main: number; sub: number; onPick: (m: number, s: number) => void; onClose: () => void }) {
@@ -41,7 +42,7 @@ export function NavDrawer({ open, main, sub, onPick, onClose }: { open: boolean;
           <div key={tb.id} style={{ marginBottom: 6 }}>
             <div className="drawer-main" style={{ color: i === main ? c.accent : c.text }}>{t('nav', tb.label).toUpperCase()}</div>
             {tb.subs.map((s, j) => (
-              <div key={s.id} className={`drawer-sub${i === main && j === sub ? ' on' : ''}`} onClick={() => { onPick(i, j); onClose() }}>{t('nav', s.label).toUpperCase()}</div>
+              <div key={s.id} className={`drawer-sub${i === main && j === sub ? ' on' : ''}`} onPointerDown={() => preloadPage(pageId(tb.id, s.id))} onClick={() => { onPick(i, j); onClose() }}>{t('nav', s.label).toUpperCase()}</div>
             ))}
           </div>
         ))}

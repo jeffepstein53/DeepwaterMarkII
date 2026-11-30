@@ -10,12 +10,14 @@
 //! - [`i18n`]: interface language and the French translations shared with the interface.
 pub mod events;
 pub mod i18n;
+pub mod lifecycle;
 pub mod net;
 pub mod paths;
 pub mod procs;
 pub mod rpc;
 pub mod settings;
 pub mod sources;
+pub mod startup;
 pub mod tools;
 mod core_methods;
 mod qt_prefs;
