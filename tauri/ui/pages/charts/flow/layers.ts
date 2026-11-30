@@ -191,6 +191,12 @@ export class FlowLayers {
       return
     }
     if (this.paused) { this.paused = false; if (this.pane.bars.length) void this.pane.render(false) }
+    else {   // shown again within PAUSE_MS: the layers skipped their fetches while hidden
+      this.fp?.request()
+      for (const l of this.bt.values()) l.request()
+      for (const l of this.heat.values()) l.request()
+      for (const l of this.liq.values()) l.request(0)
+    }
   }
   destroy() {
     clearTimeout(this.pauseTimer)

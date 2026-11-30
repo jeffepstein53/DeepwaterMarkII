@@ -32,6 +32,7 @@ export class HeatmapLayer implements ISeriesPrimitive<Time> {
   private timer = 0
   private poll = 0
   private busy = false
+  private held = ''
   private onRange = () => this.request()
   /** The book a heatmap reads: the chart's market, or the spot / USD-M perpetual one of the same coin. */
   static bookSymbol(chart: string, book: string): string | null {
@@ -53,15 +54,19 @@ export class HeatmapLayer implements ISeriesPrimitive<Time> {
     const changed = JSON.stringify(inputs) !== JSON.stringify(this.inputs)
     this.inputs = inputs
     this.recording = inputs.record === 'On'
-    call('charts.heatmap.open', { id: this.holdId, symbol: this.symbol, record: this.recording, keepDays: Number(inputs.keepDays) || 7 })
-      .then(() => this.request(), (e) => { this.error = String(e?.message ?? e); this.pane.updateLegend() })
+    // the stream is held until close: asked again only when what it holds changes (each render of the chart came here)
+    const hold = JSON.stringify([this.symbol, this.recording, Number(inputs.keepDays) || 7])
+    if (hold !== this.held) {
+      this.held = hold
+      call('charts.heatmap.open', { id: this.holdId, symbol: this.symbol, record: this.recording, keepDays: Number(inputs.keepDays) || 7 })
+        .then(() => this.request(), (e) => { this.held = ''; this.error = String(e?.message ?? e); this.pane.updateLegend() })
+    } else this.request()
     if (changed) this.viewKey = ''
-    clearInterval(this.poll)
-    this.poll = window.setInterval(() => this.request(), 1000)
+    if (!this.poll) this.poll = window.setInterval(() => this.request(), 1000)
   }
   request() { if (!this.timer) this.timer = window.setTimeout(() => { this.timer = 0; void this.fetch() }, 100) }
   private async fetch() {
-    if (this.busy || !this.series) return
+    if (this.busy || !this.series || !this.pane.onScreen) return   // hidden page: drawn again when shown (FlowLayers.pause)
     const p = this.pane, ts = p.chart.timeScale(), bars = p.shown, n = bars.length
     const W = Math.floor(ts.width()), H = Math.floor(p.chart.panes()[0]?.getHeight() || 0)
     if (!n || W < 2 || H < 2) return

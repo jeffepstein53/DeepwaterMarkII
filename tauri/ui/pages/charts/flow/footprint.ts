@@ -92,7 +92,7 @@ export class FootprintLayer implements ISeriesPrimitive<Time> {
     return pickGroup(pxPerTick, 4, 3, 10, this.gColour)
   }
   private async fetch() {
-    if (!this.opened) return
+    if (!this.opened || !this.pane.onScreen) return   // hidden page: asked again when shown (FlowLayers.pause)
     if (this.busy) { this.again = true; return }
     const shown = this.pane.shown, n = shown.length
     const r = this.pane.chart.timeScale().getVisibleLogicalRange()

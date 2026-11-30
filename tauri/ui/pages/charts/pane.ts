@@ -75,6 +75,22 @@ function histData(vals: (number | null)[], colors: (string | null)[] | undefined
   }
   return out
 }
+const samePt = (a: Pt2, b: Pt2) => a.time === b.time && a.value === b.value && a.color === b.color
+/** New points onto a series that holds `old`: nothing when they are the same, the changed tail through update() when
+ *  only the last point changed or points were appended (a live bar), else setData. The series ends up the same. */
+function putData(s: ISeriesApi<SeriesType>, old: Pt2[] | undefined, pts: Pt2[]) {
+  const m = old?.length ?? 0
+  if (old && m && pts.length >= m) {
+    let k = 0
+    while (k < m && samePt(old[k], pts[k])) k++
+    if (k === m && pts.length === m) return
+    if (k === m || (k === m - 1 && old[k].time === pts[k].time)) {
+      try { for (let i = k; i < pts.length; i++) s.update(pts[i] as any); return } catch { /* below */ }
+    }
+  }
+  s.setData(pts as any)
+}
+
 /** Higher-timeframe values onto chart bars: a chart bar sees a higher-timeframe bar only once it has finished, except
  *  inside the newest one, where it shows the still-forming value (as TradingView does in real time). */
 function mapToChart(res: IndResult, hb: Bar[], htf: string, cb: Bar[], ctf: string): IndResult {
@@ -163,6 +179,12 @@ export class ChartPane {
   private legendEl: HTMLElement
   private msgEl: HTMLElement
   private indSeries = new Map<string, ISeriesApi<SeriesType>[]>()
+  /** what the indicator series are (panes, kinds, options, levels) and the points each holds: the same layout on the next
+   *  render (a live bar) keeps the series and only sends what changed; '' = rebuild them (the main series was remade) */
+  private indSig = ''
+  private indData = new Map<string, Pt2[][]>()
+  private markersKey = ''
+  private legendHtml = ''
   /** the indicator that opens each pane ('' = the price pane): the heights the user dragged survive a rebuild */
   private paneOwners: string[] = ['']
   private vpPrims: VolumeProfile[] = []
@@ -190,6 +212,8 @@ export class ChartPane {
   private replayStartedAt = 0
   private sizeObs: ResizeObserver | null = null
   private visible = true
+  /** the page is shown (the order-flow layers draw nothing while it is hidden) */
+  get onScreen() { return this.visible }
   private loadFailed = false
   private loadFailures = 0   // failed loads in a row (retry backoff)
   private retryTimer = 0
@@ -310,6 +334,8 @@ export class ChartPane {
     this.main.attachPrimitive(this.drawings)
     this.main.attachPrimitive(this.countdown)
     this.markers = createSeriesMarkers(this.main, [])
+    this.markersKey = ''
+    this.indSig = ''   // the indicator series are drawn over the main one: added again after it
     this.mainType = t
     this.flow?.attachMain()
     if (this.wantVolume()) {
@@ -541,6 +567,7 @@ export class ChartPane {
   }
 
   private renderCompare() {
+    if (this.compareSeries.size || this.cfg.compare.length) this.indSig = ''   // the indicators stay drawn over the compared lines
     for (const s of this.compareSeries.values()) this.chart.removeSeries(s)
     this.compareSeries.clear()
     const palette = ['#ff9800', '#e91e63', '#00bcd4', '#8bc34a', '#9c27b0']
@@ -635,16 +662,9 @@ export class ChartPane {
     const bars = this.shown, n = bars.length
     const results = await this.computeAll(bars)
     if (seq !== this.indSeq || this.destroyed || bars !== this.shown) return
-    for (const list of this.indSeries.values()) for (const s of list) { try { this.chart.removeSeries(s) } catch { /* gone */ } }
-    this.indSeries.clear()
     for (const vp of this.vpPrims) { try { this.main.detachPrimitive(vp) } catch { /* gone */ } }
     this.vpPrims = []
-    // the heights the user gave the panes (a dragged separator) survive the rebuild below, by the indicator that opens
-    // each pane; without this every live refresh (1.5 s) snapped them back to the defaults
-    const stretchOf = new Map<string, number>()
-    this.chart.panes().forEach((pn, i) => { if (i < this.paneOwners.length) stretchOf.set(this.paneOwners[i], pn.getStretchFactor()) })
-    this.paneOwners = ['']
-    while (this.chart.panes().length > 1) this.chart.removePane(this.chart.panes().length - 1)
+    const owners = ['']
     this.indResults = results
     const timeAt = (i: number) => (i < n ? this.times[i] : this.times[n - 1] + (i - n + 1) * this.step)
     const byUid = new Map(this.cfg.indicators.map((x) => [x.uid, x]))
@@ -660,6 +680,7 @@ export class ChartPane {
     const paneOf: Record<string, number> = {}
     const markers: any[] = []
     const barColorAt = new Map<number, string>()
+    const specs: { uid: string; pane: number; noAuto: boolean; levels: number[]; outs: { hist: boolean; opts: any; pts: Pt2[] }[] }[] = []
     this.flow.beginIndicators()
     for (const ind of ordered) {
       const def = BY_ID[ind.id]
@@ -683,43 +704,73 @@ export class ChartPane {
       const src = String(ind.params?.source || '')
       const parentPane = src.startsWith('ind:') ? paneOf[src.split(':')[1]] : undefined
       const pane = parentPane !== undefined ? parentPane : def.overlay ? 0 : ++paneIdx
-      if (pane === paneIdx && pane > 0 && parentPane === undefined) this.paneOwners[pane] = ind.uid
+      if (pane === paneIdx && pane > 0 && parentPane === undefined) owners[pane] = ind.uid
       paneOf[ind.uid] = pane
-      const list: ISeriesApi<SeriesType>[] = []
+      const spec = { uid: ind.uid, pane, noAuto: !!def.noAutoscale, levels: parentPane === undefined ? def.levels || [] : [], outs: [] as { hist: boolean; opts: any; pts: Pt2[] }[] }
       for (const out of outs) {
         const color = ind.colors?.[out.key] || out.color || ACCENT
+        const hist = out.kind === 'histogram'
         const opts: any = {
-          ...(def.noAutoscale ? { autoscaleInfoProvider: () => null } : {}),
           // the axis ticks never step below the format's minMove (default 0.01): an indicator whose values span less
           // than that (ATR or a ratio on a cheap coin) got no ticks. The labels use fmtPrice either way.
           priceFormat: def.volumeFormat ? { type: 'volume' } : { type: 'price', precision: 8, minMove: 1e-8 },
           color, priceLineVisible: false, lastValueVisible: pane > 0, crosshairMarkerVisible: false, title: '',
+          ...(hist ? {} : { lineWidth: out.lineWidth || 1, ...(out.dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.5 } : {}) }),
         }
-        const s = out.kind === 'histogram'
-          ? this.chart.addSeries(HistogramSeries, opts, pane)
-          : this.chart.addSeries(LineSeries, { ...opts, lineWidth: out.lineWidth || 1, ...(out.dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.5 } : {}) }, pane)
         const vals = res[out.key]
-        s.setData((out.kind === 'histogram' ? histData(vals, res.colors, timeAt, n) : lineData(vals, res.breaks, timeAt, n, res.seriesColors?.[out.key])) as any)
-        list.push(s)
+        spec.outs.push({ hist, opts, pts: hist ? histData(vals, res.colors, timeAt, n) : lineData(vals, res.breaks, timeAt, n, res.seriesColors?.[out.key]) })
       }
-      if (parentPane === undefined)
-        for (const lv of def.levels || []) list[0].createPriceLine({ price: lv, color: v().muted, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
-      this.indSeries.set(ind.uid, list)
+      specs.push(spec)
     }
     this.flow.endIndicators()
+    // the same series as last time (a live bar, a legend refresh): they stay and take the points that changed; else they
+    // are made again (no flicker: the old ones stay until the new values are there)
+    const levelColor = v().muted
+    const sig = JSON.stringify([levelColor, specs.map((s) => [s.uid, s.pane, s.noAuto, s.levels, s.outs.map((o) => [o.hist, o.opts])])])
+    if (sig === this.indSig && specs.every((s) => this.indSeries.get(s.uid)?.length === s.outs.length)) {
+      for (const s of specs) {
+        const list = this.indSeries.get(s.uid)!, old = this.indData.get(s.uid)
+        s.outs.forEach((o, k) => putData(list[k], old?.[k], o.pts))
+        this.indData.set(s.uid, s.outs.map((o) => o.pts))
+      }
+    } else {
+      for (const list of this.indSeries.values()) for (const s of list) { try { this.chart.removeSeries(s) } catch { /* gone */ } }
+      this.indSeries.clear()
+      this.indData.clear()
+      // the heights the user gave the panes (a dragged separator) survive the rebuild, by the indicator that opens each
+      // pane; without this every rebuild snapped them back to the defaults
+      const stretchOf = new Map<string, number>()
+      this.chart.panes().forEach((pn, i) => { if (i < this.paneOwners.length) stretchOf.set(this.paneOwners[i], pn.getStretchFactor()) })
+      while (this.chart.panes().length > 1) this.chart.removePane(this.chart.panes().length - 1)
+      this.paneOwners = owners
+      for (const s of specs) {
+        const list: ISeriesApi<SeriesType>[] = []
+        for (const o of s.outs) {
+          const opts = s.noAuto ? { autoscaleInfoProvider: () => null, ...o.opts } : o.opts
+          const ser = o.hist ? this.chart.addSeries(HistogramSeries, opts, s.pane) : this.chart.addSeries(LineSeries, opts, s.pane)
+          ser.setData(o.pts as any)
+          list.push(ser)
+        }
+        for (const lv of s.levels) list[0].createPriceLine({ price: lv, color: levelColor, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
+        this.indSeries.set(s.uid, list)
+        this.indData.set(s.uid, s.outs.map((o) => o.pts))
+      }
+      this.chart.panes().forEach((p, i) => p.setStretchFactor(stretchOf.get(this.paneOwners[i] ?? '') ?? (i === 0 ? 1 : 0.28)))
+      this.indSig = sig
+    }
     // candle colours from indicators (Pine's barcolor), only on charts drawn from the real bars
     const recolor = ['candles', 'hollow', 'bars'].includes(this.cfg.type) ? barColorAt : new Map<number, string>()
     if (recolor.size || this.barColorAt.size) {
       this.barColorAt = recolor
       this.main.setData(bars.map((b, i) => this.pointFor(b, i)))
     }
-    this.chart.panes().forEach((p, i) => p.setStretchFactor(stretchOf.get(this.paneOwners[i] ?? '') ?? (i === 0 ? 1 : 0.28)))
     const lastT = this.times[this.times.length - 1]
     const all = [...markers, ...this.extraMarkers]
       .map((m) => ({ ...m, time: this.toChart(m.time) }))
       .filter((m) => !this.replay || m.time <= lastT)
     all.sort((x, y) => x.time - y.time)
-    this.markers.setMarkers(all)
+    const mk = JSON.stringify(all)
+    if (mk !== this.markersKey) { this.markersKey = mk; this.markers.setMarkers(all) }
     this.updateLegend(this.hoverIndex)
   }
 
@@ -823,7 +874,7 @@ export class ChartPane {
       html += `<div class="row ind" data-uid="${ind.uid}" style="${ind.hidden ? 'opacity:.45' : ''}"><span class="name">${esc(shortName(tr(def.name)))} ${esc(params)}</span><span class="vals">${vals}</span><span class="acts"><button data-act="settings" title="${esc(tr('Settings'))}">${svg(ICON.legendGear)}</button><button data-act="hide" title="${esc(tr('Show/hide'))}">${svg(ICON.eye)}</button><button data-act="remove" title="${esc(tr('Remove'))}">${svg(ICON.close)}</button></span></div>`
     }
     for (const note of [...(this.notes || []), ...this.flow.notes()]) html += `<div class="row note">${esc(tx(note))}</div>`
-    this.legendEl.innerHTML = html
+    if (html !== this.legendHtml) { this.legendHtml = html; this.legendEl.innerHTML = html }   // the same text: no new DOM
   }
   private bindLegend() {
     // over the legend's rows the crosshair goes and the legend shows the last bar (Qt: the legend's hover)
@@ -1020,14 +1071,17 @@ export class ChartPane {
       if (b.time - lastT > 1.5 * tfSeconds(this.cfg.tf) && b.time !== this.gapReloadBar) { this.gapReloadBar = b.time; void this.load({ keepView: true }); return }
       break
     }
-    let changed = false, first = this.bars.length
+    let changed = false, same = false, first = this.bars.length
     for (const b of newBars) {
       const last = this.bars[this.bars.length - 1]
-      if (b.time === last.time) { this.bars[this.bars.length - 1] = b; first = Math.min(first, this.bars.length - 1); changed = true }
-      else if (b.time > last.time) { first = Math.min(first, this.bars.length); this.bars.push(b); changed = true }
+      if (b.time === last.time) {
+        // a poll or a quiet socket repeats the forming bar as it was: nothing to draw or compute again
+        if (b.open === last.open && b.high === last.high && b.low === last.low && b.close === last.close && b.volume === last.volume) { same = true; continue }
+        this.bars[this.bars.length - 1] = b; first = Math.min(first, this.bars.length - 1); changed = true
+      } else if (b.time > last.time) { first = Math.min(first, this.bars.length); this.bars.push(b); changed = true }
     }
-    if (!changed) return
     const last = this.bars[this.bars.length - 1]
+    if (!changed) { if (same) this.app.onPrice(this.cfg.symbol, last.close); return }
     this.app.onPrice(this.cfg.symbol, last.close)
     const simple = SIMPLE.includes(this.cfg.type)
     if (simple) {
