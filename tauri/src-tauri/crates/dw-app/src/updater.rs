@@ -1,8 +1,9 @@
 //! Deepwater's updates (header icon, the update dialog), from the GitHub releases of a public repository (the Qt app's
 //! src/app/Updater: one release per version, checked at launch and on a notification, never by polling).
 //!
-//! 2.5.0 (2026-11-28): switched off, as in the Qt app. No repository and no topic are set (REPO and TOPIC empty):
-//! State::Off, nothing is asked of anyone. What follows holds once they are set.
+//! 2.5.0 (2026-11-28): switched off, as in the Qt app (REPO and TOPIC empty: State::Off, nothing is asked of anyone).
+//! 2.6.0 (2026-11-30): REPO is this repository's GitHub releases; TOPIC stays empty, so the check is made at launch only
+//! (no connection held open to ntfy.sh).
 //!
 //!   Releases   tag vX.Y.Z; the Tauri builds' assets (.github/workflows/tauri.yml): Deepwater-X.Y.Z-macos.dmg,
 //!              -win64-setup.exe (NSIS), -linux.AppImage. Drafts and pre-releases are ignored; the newest version above
@@ -36,7 +37,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-const REPO: &str = "";
+const REPO: &str = "jeffepstein53/DeepwaterMarkII";
 const TOPIC: &str = "";
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -551,7 +552,25 @@ fn put_in_place(dmg: &Path, r: &Release) -> Result<(), String> {
     let mnt = std::env::temp_dir().join(format!("deepwater-update-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&mnt);
     let mnt_s = mnt.display().to_string();
-    run("/usr/bin/hdiutil", &["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", &mnt_s, &dmg.display().to_string()])?;
+    // the .dmg carries the AGPL licence agreement (bundle.licenseFile): hdiutil asks to agree and, with no answer on its
+    // input, cancels the attach. The user agreed when installing; the update answers Y, as one would in Finder.
+    {
+        use std::io::Write;
+        let mut child = Command::new("/usr/bin/hdiutil")
+            .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", &mnt_s, &dmg.display().to_string()])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("hdiutil: {e}"))?;
+        if let Some(mut i) = child.stdin.take() {
+            let _ = i.write_all(&b"Y\n".repeat(2000)); // hdiutil stops reading once agreed: a broken pipe is fine
+        }
+        let o = child.wait_with_output().map_err(|e| format!("hdiutil: {e}"))?;
+        if !o.status.success() {
+            return Err(format!("hdiutil: {}", String::from_utf8_lossy(&o.stderr).trim().chars().take(300).collect::<String>()));
+        }
+    }
     let detach = || {
         let _ = Command::new("/usr/bin/hdiutil").args(["detach", &mnt_s, "-force"]).output();
         let _ = std::fs::remove_dir(&mnt);
