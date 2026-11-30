@@ -71,8 +71,8 @@ async fn background_tick() {
     if age > RISK_EVERY_SEC {
         tokio::spawn(async { optional("risk.index", json!({ "ttl": RISK_EVERY_SEC })).await });
     }
-    // the central banks: each of their series has its own pace inside
-    optional("centralbanks.list", Value::Null).await;
+    // the central banks: each of their series has its own pace inside (not the whole list built and thrown away)
+    optional("centralbanks.ensure", Value::Null).await;
     dw_core::events::emit("background", json!({ "on": true }));
 }
 

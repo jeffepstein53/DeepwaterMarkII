@@ -61,9 +61,10 @@ fn parse(sym: &str, iv: &str, range: &str, rep: &net::Reply) -> Series {
         return s;
     };
     s.timezone = r.pointer("/meta/exchangeTimezoneName").and_then(|x| x.as_str()).unwrap_or("").into();
-    let ts = r["timestamp"].as_array().cloned().unwrap_or_default();
-    let q = r.pointer("/indicators/quote/0").cloned().unwrap_or_default();
-    let col = |k: &str| q[k].as_array().cloned().unwrap_or_default();
+    // read in place (no copy of each column: a year of hourly bars is tens of thousands of values)
+    let ts: &[serde_json::Value] = r["timestamp"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+    let q = r.pointer("/indicators/quote/0");
+    let col = |k: &str| -> &[serde_json::Value] { q.and_then(|q| q[k].as_array()).map(|a| a.as_slice()).unwrap_or(&[]) };
     let (o, h, l, c, vol) = (col("open"), col("high"), col("low"), col("close"), col("volume"));
     s.bars.reserve(ts.len());
     for (i, t) in ts.iter().enumerate() {

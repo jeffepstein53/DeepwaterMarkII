@@ -31,6 +31,8 @@ export interface Bank {
 }
 
 export const banksList = () => call<Bank[]>('centralbanks.list')
+/** Starts the loaders or keeps them to their paces, with no answer (the app's background). */
+export const banksEnsure = () => call<void>('centralbanks.ensure')
 /** By id, code, currency or iso2. */
 export const bank = (key: string) => call<Bank | null>('centralbanks.get', { key })
 export const banksSetActive = (owner: string, active: boolean) => call<void>('centralbanks.setActive', { owner, active })

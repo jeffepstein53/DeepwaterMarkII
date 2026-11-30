@@ -51,19 +51,71 @@ pub fn recognize(image: &[u8]) -> Vec<Line> {
         s
     };
     let v: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .map(|o| Line {
-            text: o["t"].as_str().unwrap_or("").to_string(),
-            x: o["x"].as_f64().unwrap_or(0.0),
-            y: o["y"].as_f64().unwrap_or(0.0),
-            w: o["w"].as_f64().unwrap_or(0.0),
-            h: o["h"].as_f64().unwrap_or(0.0),
-        })
-        .collect()
+    v.as_array().into_iter().flatten().map(line_of).collect()
 }
 #[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
 pub fn recognize(_image: &[u8]) -> Vec<Line> {
     vec![]
+}
+
+/// How long a picture's reading is kept: pictures are read for 7 days after they are posted.
+const KEPT_SEC: u64 = 8 * 24 * 3600;
+
+/// [`recognize`], kept on disk by the picture's bytes (`<cache>/ocr/<sha256>.json`, 8 days): the same picture is not
+/// read again (the next launch, a retry): loading the recognition models costs seconds of CPU and ~100 MB. An empty
+/// reading (a failure) is not kept.
+pub fn recognize_kept(image: &[u8]) -> Vec<Line> {
+    use sha2::{Digest, Sha256};
+    if !AVAILABLE || image.is_empty() {
+        return recognize(image);
+    }
+    let dir = dw_core::paths::cache("ocr");
+    let file = dir.join(format!("{}.json", hex::encode(Sha256::digest(image))));
+    let read = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Vec<serde_json::Value>>(&b).ok());
+    if let Some(v) = read {
+        return v.iter().map(line_of).collect();
+    }
+    let lines = recognize(image);
+    if !lines.is_empty() {
+        let v: Vec<serde_json::Value> = lines.iter().map(|l| serde_json::json!({"t": l.text, "x": l.x, "y": l.y, "w": l.w, "h": l.h})).collect();
+        let _ = dw_core::paths::write_atomic(&file, &serde_json::to_vec(&v).unwrap_or_default());
+        let now = std::time::SystemTime::now();
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|m| now.duration_since(m).ok()).map(|d| d.as_secs() > KEPT_SEC);
+            if old == Some(true) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    lines
+}
+
+fn line_of(o: &serde_json::Value) -> Line {
+    Line {
+        text: o["t"].as_str().unwrap_or("").to_string(),
+        x: o["x"].as_f64().unwrap_or(0.0),
+        y: o["y"].as_f64().unwrap_or(0.0),
+        w: o["w"].as_f64().unwrap_or(0.0),
+        h: o["h"].as_f64().unwrap_or(0.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // A picture read before is answered from its kept reading (exactly the same lines), without reading it again.
+    #[test]
+    fn kept_reading() {
+        use sha2::{Digest, Sha256};
+        if !AVAILABLE {
+            return;
+        }
+        let image = b"not really a picture, only its bytes";
+        let lines = vec![Line::new("RBA Rate Probabilities", 0.1, 0.05, 0.7123456789012345, 0.04), Line::new("Dec 25 -12.5% 3.60", 1.0 / 3.0, 0.2, 0.5, 1e-9)];
+        let v: Vec<serde_json::Value> = lines.iter().map(|l| serde_json::json!({"t": l.text, "x": l.x, "y": l.y, "w": l.w, "h": l.h})).collect();
+        let file = dw_core::paths::cache("ocr").join(format!("{}.json", hex::encode(Sha256::digest(image))));
+        dw_core::paths::write_atomic(&file, &serde_json::to_vec(&v).unwrap()).unwrap();
+        assert_eq!(recognize_kept(image), lines);
+        let _ = std::fs::remove_file(file);
+    }
 }

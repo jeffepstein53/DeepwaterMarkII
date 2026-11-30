@@ -359,10 +359,11 @@ pub fn assets() -> HashMap<String, Assets> {
 /// Recent periodic and current reports of a submissions answer (at most 40).
 pub fn parse_filings(id: &str, cik: u32, body: &[u8]) -> Vec<Filing> {
     let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
-    let recent = v.pointer("/filings/recent").cloned().unwrap_or(Value::Null);
-    let col = |k: &str| recent.get(k).and_then(|x| x.as_array()).cloned().unwrap_or_default();
+    // the columns read in place (a bank's submissions list a thousand filings)
+    let recent = v.pointer("/filings/recent");
+    let col = |k: &str| -> &[Value] { recent.and_then(|r| r.get(k)).and_then(|x| x.as_array()).map(|a| a.as_slice()).unwrap_or(&[]) };
     let (form, date, acc, doc, desc) = (col("form"), col("filingDate"), col("accessionNumber"), col("primaryDocument"), col("primaryDocDescription"));
-    let s = |a: &Vec<Value>, i: usize| a.get(i).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let s = |a: &[Value], i: usize| a.get(i).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let mut out = vec![];
     for i in 0..form.len() {
         if out.len() >= 40 {

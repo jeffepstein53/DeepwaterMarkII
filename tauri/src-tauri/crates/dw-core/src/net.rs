@@ -611,8 +611,16 @@ pub fn prune(root: &Path, now: SystemTime, max_age_sec: u64, max_bytes: u64) -> 
 
 /// Cached answer (any age) or None; does not touch the network.
 pub fn cached(r: &Request) -> Option<Reply> {
+    cached_if(r, |_| true)
+}
+
+/// The cached answer when its metadata passes `keep`; the body (up to tens of MB) is read only then.
+fn cached_if(r: &Request, keep: impl FnOnce(&Meta) -> bool) -> Option<Reply> {
     let (m, b) = cache_paths(&r.key());
     let meta: Meta = serde_json::from_slice(&std::fs::read(m).ok()?).ok()?;
+    if !keep(&meta) {
+        return None;
+    }
     let body = std::fs::read(b).ok()?;
     Some(Reply {
         status: meta.status,
@@ -645,9 +653,9 @@ fn fresh_cached(r: &Request) -> Option<Reply> {
     if r.ttl_sec == 0 {
         return None;
     }
-    let c = cached(r)?;
-    let fresh = c.fetched.map(|f| (Utc::now() - f).num_seconds() < r.ttl_sec as i64).unwrap_or(false);
-    (fresh && c.status < 300 && r.refused_if.as_ref().map(|f| f(&c.body).is_none()).unwrap_or(true)).then_some(c)
+    // an expired or refused entry is known from its metadata: its body is not read for nothing
+    let c = cached_if(r, |m| (Utc::now() - m.fetched).num_seconds() < r.ttl_sec as i64 && m.status < 300)?;
+    r.refused_if.as_ref().map(|f| f(&c.body).is_none()).unwrap_or(true).then_some(c)
 }
 
 /// The Retry-After header (delay-seconds or an HTTP-date) in seconds from now, capped; None when absent or unreadable.

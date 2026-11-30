@@ -7,7 +7,7 @@
 use crate::banks;
 use crate::national;
 use crate::registry::{self, economies, economy, economy_for_currency, is_euro_member, rate_badge};
-use crate::util::{add_months, col, csv, fmt_date, ser_f64, ymd};
+use crate::util::{add_months, col, csv, csv_each, fmt_date, ser_f64, ymd};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use dw_core::i18n::{tr, trf};
 use dw_core::{events, net, settings, Access, Registry, Source};
@@ -343,11 +343,6 @@ fn sort_series(d: &mut Data) {
 /// BIS CSV detail=dataonly: FREQ,REF_AREA,[UNIT_MEASURE,]TIME_PERIOD,OBS_VALUE.
 pub fn parse_bis(body: &[u8], ind: Ind, policy: bool) -> Data {
     let mut d = Data::new();
-    let rows = csv(body, b',');
-    if rows.len() < 2 {
-        return d;
-    }
-    let (Some(ia), Some(it), Some(iv)) = (col(&rows[0], "REF_AREA"), col(&rows[0], "TIME_PERIOD"), col(&rows[0], "OBS_VALUE")) else { return d };
     let mut area_to: HashMap<String, Vec<&str>> = HashMap::new();
     for e in economies() {
         if policy {
@@ -362,15 +357,25 @@ pub fn parse_bis(body: &[u8], ind: Ind, policy: bool) -> Data {
         area_to.insert("XM".into(), vec!["ez"]);
     }
     let us_mid = ymd(2008, 12, 16).unwrap();
-    for row in &rows[1..] {
+    // the header's columns; None after a header without them (nothing read)
+    let mut cols: Option<Option<(usize, usize, usize)>> = None;
+    csv_each(body, b',', |row| {
+        let Some(c) = cols else {
+            cols = Some(match (col(row, "REF_AREA"), col(row, "TIME_PERIOD"), col(row, "OBS_VALUE")) {
+                (Some(a), Some(t), Some(v)) => Some((a, t, v)),
+                _ => None,
+            });
+            return;
+        };
+        let Some((ia, it, iv)) = c else { return };
         if row.len() <= ia.max(it).max(iv) {
-            continue;
+            return;
         }
-        let Ok(v) = row[iv].parse::<f64>() else { continue };
+        let Ok(v) = row[iv].parse::<f64>() else { return };
         if !v.is_finite() {
-            continue;
+            return;
         }
-        let Some((dt, f)) = period_date(&row[it]) else { continue };
+        let Some((dt, f)) = period_date(&row[it]) else { return };
         let val = if policy && row[ia] == "US" && dt >= us_mid { v + 0.125 } else { v };
         for iso in area_to.get(&row[ia]).into_iter().flatten() {
             let s = d.entry(iso.to_string()).or_default().entry(ind).or_insert_with(|| Series {
@@ -379,7 +384,7 @@ pub fn parse_bis(body: &[u8], ind: Ind, policy: bool) -> Data {
             s.freq = f;
             s.pts.push(Point { date: dt, value: val });
         }
-    }
+    });
     sort_series(&mut d);
     d
 }
@@ -387,11 +392,6 @@ pub fn parse_bis(body: &[u8], ind: Ind, policy: bool) -> Data {
 /// OECD SDMX CSV (format=csv): column codes; `pick` maps a code of column `col` to an indicator.
 pub fn parse_oecd(body: &[u8], colname: &str, pick: &[(&str, Ind)], dataset: &str) -> Data {
     let mut d = Data::new();
-    let rows = csv(body, b',');
-    if rows.len() < 2 {
-        return d;
-    }
-    let (Some(ia), Some(it), Some(iv), Some(ic)) = (col(&rows[0], "REF_AREA"), col(&rows[0], "TIME_PERIOD"), col(&rows[0], "OBS_VALUE"), col(&rows[0], colname)) else { return d };
     let mut area_to: HashMap<&str, &str> = HashMap::new();
     for e in economies() {
         if !e.oecd.is_empty() {
@@ -402,36 +402,69 @@ pub fn parse_oecd(body: &[u8], colname: &str, pick: &[(&str, Ind)], dataset: &st
     area_to.insert("EA20", "ez");
     area_to.insert("EA", "ez");
     area_to.remove("EMU");
-    for row in &rows[1..] {
+    // the header's columns; None after a header without them (nothing read)
+    let mut cols: Option<Option<(usize, usize, usize, usize)>> = None;
+    csv_each(body, b',', |row| {
+        let Some(c) = cols else {
+            cols = Some(match (col(row, "REF_AREA"), col(row, "TIME_PERIOD"), col(row, "OBS_VALUE"), col(row, colname)) {
+                (Some(a), Some(t), Some(v), Some(c)) => Some((a, t, v, c)),
+                _ => None,
+            });
+            return;
+        };
+        let Some((ia, it, iv, ic)) = c else { return };
         if row.len() <= ia.max(it).max(iv).max(ic) {
-            continue;
+            return;
         }
-        let Some((_, ind)) = pick.iter().find(|(c, _)| *c == row[ic]) else { continue };
-        let Some(iso) = area_to.get(row[ia].as_str()) else { continue };
-        let Ok(v) = row[iv].parse::<f64>() else { continue };
+        let Some((_, ind)) = pick.iter().find(|(c, _)| *c == row[ic]) else { return };
+        let Some(iso) = area_to.get(row[ia].as_str()) else { return };
+        let Ok(v) = row[iv].parse::<f64>() else { return };
         if !v.is_finite() {
-            continue;
+            return;
         }
-        let Some((dt, f)) = period_date(&row[it]) else { continue };
+        let Some((dt, f)) = period_date(&row[it]) else { return };
         let s = d.entry(iso.to_string()).or_default().entry(*ind).or_insert_with(|| Series {
             ind: *ind, iso2: iso.to_string(), freq: f, source: "OECD".into(), dataset: dataset.into(), ..Default::default()
         });
         s.freq = f;
         s.pts.push(Point { date: dt, value: v });
-    }
+    });
     sort_series(&mut d);
     d
 }
 
 pub fn parse_wb(body: &[u8], ind: Ind, code: &str) -> Data {
+    /// The three fields read of a row (the others, the nested indicator and country among them, are skipped unread).
+    #[derive(Deserialize)]
+    struct Row {
+        #[serde(default)]
+        value: J,
+        #[serde(default)]
+        countryiso3code: J,
+        #[serde(default)]
+        date: J,
+    }
     let mut d = Data::new();
-    let doc: J = serde_json::from_slice(body).unwrap_or(J::Null);
-    let Some(arr) = doc.as_array().filter(|a| a.len() >= 2) else { return d };
+    // [page info, rows]: read as rows of three fields, not as a whole JSON tree (~17 000 objects of ten fields); an
+    // answer of another shape goes through the tree as before
+    let rows: Vec<Row> = match serde_json::from_slice::<(serde::de::IgnoredAny, Option<Vec<Row>>)>(body) {
+        Ok((_, rows)) => rows.unwrap_or_default(),
+        Err(_) => {
+            let doc: J = serde_json::from_slice(body).unwrap_or(J::Null);
+            let Some(arr) = doc.as_array().filter(|a| a.len() >= 2) else { return d };
+            arr[1]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|o| Row { value: o["value"].clone(), countryiso3code: o["countryiso3code"].clone(), date: o["date"].clone() })
+                .collect()
+        }
+    };
     let iso3_to: HashMap<&str, &str> = economies().iter().map(|e| (e.iso3, e.iso2)).collect();
-    for o in arr[1].as_array().into_iter().flatten() {
-        let Some(v) = o["value"].as_f64() else { continue };
-        let Some(iso) = o["countryiso3code"].as_str().and_then(|c| iso3_to.get(c)) else { continue };
-        let Some(y) = o["date"].as_str().and_then(|y| y.parse::<i32>().ok()) else { continue };
+    for o in &rows {
+        let Some(v) = o.value.as_f64() else { continue };
+        let Some(iso) = o.countryiso3code.as_str().and_then(|c| iso3_to.get(c)) else { continue };
+        let Some(y) = o.date.as_str().and_then(|y| y.parse::<i32>().ok()) else { continue };
         let s = d.entry(iso.to_string()).or_default().entry(ind).or_insert_with(|| Series {
             ind, iso2: iso.to_string(), freq: 'A', source: "World Bank".into(), dataset: format!("WDI {code}"), ..Default::default()
         });
@@ -1208,5 +1241,25 @@ mod tests {
         assert_eq!(format_value(Ind::Population, 341.8e6), "341.8M");
         assert_eq!(format_value(Ind::Inflation, -0.04), "0.0%");
         assert_eq!(u(true, "https://x/y?startPeriod=2000-01&format=csv"), "https://x/y?format=csv");
+    }
+
+    // The World Bank's rows are read field by field; other shapes (an error object, null rows, a third element) as a
+    // JSON tree, with the same result.
+    #[test]
+    fn world_bank_shapes() {
+        let rows = r#"[{"indicator":{"id":"X","value":"x"},"country":{"id":"US","value":"United States"},"countryiso3code":"USA","date":"2024","value":29184.9,"unit":"","obs_status":"","decimal":0},
+            {"countryiso3code":"USA","date":"2023","value":27720},{"countryiso3code":"USA","date":"2022","value":null},{"countryiso3code":"FRA","date":"2024","value":"3.1"},
+            {"countryiso3code":"GBR","date":2024,"value":1.5},{"countryiso3code":"JPN","value":4.0},{"countryiso3code":"DEU","date":"2021","value":2}]"#;
+        let typed = parse_wb(format!(r#"[{{"page":1,"pages":1}},{rows}]"#).as_bytes(), Ind::GdpUsd, "X");
+        assert_eq!(typed["us"][&Ind::GdpUsd].pts.iter().map(|p| (p.date.year(), p.value)).collect::<Vec<_>>(), vec![(2023, 27720.0), (2024, 29184.9)]);
+        assert_eq!(typed["de"][&Ind::GdpUsd].pts.len(), 1);
+        assert!(!typed.contains_key("fr") && !typed.contains_key("gb") && !typed.contains_key("jp"));
+        // a null row among them: the tree, same series
+        let tree = parse_wb(format!(r#"[{{"page":1}},{}]"#, rows.replacen("[", "[null,", 1)).as_bytes(), Ind::GdpUsd, "X");
+        assert_eq!(tree["us"][&Ind::GdpUsd].pts, typed["us"][&Ind::GdpUsd].pts);
+        assert_eq!(tree.len(), typed.len());
+        for body in [&br#"[{"message":[{"id":"120","value":"Invalid value"}]}]"#[..], br#"[{"page":0},null]"#, b"<html>blocked</html>", br#"[{"page":1},[],3]"#] {
+            assert!(parse_wb(body, Ind::GdpUsd, "X").is_empty());
+        }
     }
 }

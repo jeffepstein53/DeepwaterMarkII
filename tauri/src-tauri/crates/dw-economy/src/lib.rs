@@ -186,6 +186,11 @@ pub fn register(r: &mut Registry) {
         banks::ensure_loaded();
         Ok(banks::banks().iter().map(banks::view).collect::<Vec<_>>())
     });
+    // the loaders started or kept to their paces, with no answer (the app's background keeps the odds fresh with it)
+    r.method("centralbanks.ensure", |_: J| async {
+        banks::ensure_loaded();
+        Ok(())
+    });
     r.method("centralbanks.get", |a: KeyArg| async move {
         banks::ensure_loaded();
         Ok(banks::bank(&a.key).map(|b| banks::view(&b)))

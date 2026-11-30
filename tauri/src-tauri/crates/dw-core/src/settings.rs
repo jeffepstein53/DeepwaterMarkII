@@ -27,7 +27,8 @@ impl Store {
         Store { file, values }
     }
     fn save(&self) {
-        let bytes = serde_json::to_vec_pretty(&Value::Object(self.values.clone())).unwrap_or_default();
+        // the map itself (the same text as the Value::Object of it), not a copy of every preference per write
+        let bytes = serde_json::to_vec_pretty(&self.values).unwrap_or_default();
         if let Err(e) = crate::paths::write_atomic(&self.file, &bytes) {
             log::warn!("[settings] cannot write {}: {e}", self.file.display());
         }
