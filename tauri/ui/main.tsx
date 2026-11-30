@@ -5,6 +5,7 @@ import './shell/shell.css'
 import { loadSettings, set } from './core/settings'
 import { loadHooks } from './core/page'
 import { applyTheme, setTheme } from './core/theme'
+import { loadLang } from './core/i18n'
 import './pages'
 import { App } from './App'
 
@@ -16,7 +17,7 @@ async function start() {
   if (q.get('lang') === 'fr' || q.get('lang') === 'en') set('ui.language', q.get('lang'))
   if (q.get('theme')) setTheme(q.get('theme')!)
   applyTheme()
-  await document.fonts.ready
+  await Promise.all([document.fonts.ready, loadLang()])
   createRoot(document.getElementById('root')!).render(<App />)
 }
 start()

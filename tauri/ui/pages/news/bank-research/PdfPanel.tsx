@@ -3,7 +3,7 @@
 // print, ⋮ more) and the pages, rendered with pdf.js from research.pdfData (base64). Only the pages in view (± half a
 // screen) are rendered, at the current zoom; Ctrl + wheel zooms.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import * as pdfjs from 'pdfjs-dist'
+import type * as Pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { call, inTauri, openPath, openWebLink } from '../../../core/ipc'
@@ -16,7 +16,9 @@ import { M, rgba, mono, cond, disp, W, textIn, textAt, tw, elide, qdate } from '
 import { look, drawLogo } from './look'
 import { tb } from './columns'
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+// pdf.js (~440 KB) is loaded when the first note is opened, not with the page
+let pdfjsLoad: Promise<typeof Pdfjs> | null = null
+const loadPdfjs = () => (pdfjsLoad ??= import('pdfjs-dist').then((m) => { m.GlobalWorkerOptions.workerSrc = workerUrl; return m }, (e) => { pdfjsLoad = null; throw e }))
 const PT2PX = 96 / 72
 /** iOS / iPadOS (an iPad's webview says Mac, but has a touch screen) */
 const isIOS = inTauri && (/iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1))
@@ -108,7 +110,7 @@ export function PdfPanel({ note, bank, onClose, scrollHook }: { note: Note; bank
   // load the note's PDF
   useEffect(() => {
     let dead = false
-    let task: ReturnType<typeof pdfjs.getDocument> | null = null
+    let task: ReturnType<typeof Pdfjs.getDocument> | null = null
     setDoc(null); setSizes([]); setRot(0); setFit(true); setThumbs(false); setCur(0); setBytes(0); dataRef.current = null
     rendered.current.clear(); pending.current.clear(); gen.current++
     setDocTitle(note.type === 'FORECASTS' ? tb('Monthly Forecasts') : (() => { const l = typeLabel(note.type); return l.slice(0, 1) + l.slice(1).toLowerCase() })())
@@ -116,12 +118,16 @@ export function PdfPanel({ note, bank, onClose, scrollHook }: { note: Note; bank
     let host = ''
     try { host = new URL(note.pdfUrl).host.toUpperCase() } catch { /* empty */ }
     setMsg(tb('DOWNLOADING THE PDF FROM %1', host))
+    const lib = loadPdfjs()
+    lib.catch(() => {})
     research.pdfData(note.id).then(async (b64) => {
       if (dead) return
       const data = b64ToBytes(b64)
       dataRef.current = data.slice()
       setBytes(data.length)
       try {
+        const pdfjs = await lib
+        if (dead) return
         task = pdfjs.getDocument({ data })
         const d = await task.promise
         if (dead) { task.destroy(); return }

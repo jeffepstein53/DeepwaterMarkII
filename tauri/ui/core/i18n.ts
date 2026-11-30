@@ -4,14 +4,27 @@
 //   t('global', '%1 of 28 pairs unavailable', n)
 // Numbers keep the English format (1,234.56) in both languages; dates and day/month names follow locale().
 // Changing the language re-mounts the pages (App keys them on the language).
-import fr from '../../i18n/fr.json'
+// fr.json (~440 KB) is a chunk of its own, loaded only for French: main.tsx awaits loadLang() before the first render,
+// and setLang('fr') loads it before the setting changes, so no text is ever drawn in English first.
 import { get, set } from './settings'
 
-const FR = fr as Record<string, Record<string, string>>
+type Dict = Record<string, Record<string, string>>
+let FR: Dict = {}
+let frLoad: Promise<void> | null = null
 export type Lang = 'en' | 'fr'
 
+/** Loads the French texts once (a no-op afterwards). */
+export function loadFrench(): Promise<void> {
+  frLoad ??= import('../../i18n/fr.json').then((m) => { FR = m.default as Dict }, (e) => { frLoad = null; console.error('[i18n]', e) })
+  return frLoad
+}
+/** Before the first render: the texts of the saved language. */
+export function loadLang(): Promise<void> { return lang() === 'fr' ? loadFrench() : Promise.resolve() }
+/** One context of fr.json ({} until the French is loaded), e.g. the Charts tab's disambiguated messages. */
+export function frContext(context: string): Record<string, string> { return FR[context] ?? {} }
+
 export function lang(): Lang { return get<string>('ui.language', 'en') === 'fr' ? 'fr' : 'en' }
-export function setLang(l: Lang) { set('ui.language', l) }
+export async function setLang(l: Lang) { if (l === 'fr') await loadFrench(); set('ui.language', l) }
 export function locale(): string { return lang() === 'fr' ? 'fr-FR' : 'en-US' }
 
 export function fill(text: string, args: unknown[]): string {

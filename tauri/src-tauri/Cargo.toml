@@ -79,6 +79,10 @@ ndk-context = "0.1"
 opt-level = 1
 [profile.dev.package."*"]
 opt-level = 2
+# release: one codegen unit and a whole-program (fat) LTO, then the symbol table stripped. macOS binary 55.7 → 35.9 MB,
+# Android .so 59.5 → 37.2 MB (APK 61.5 → 39.2 MB). A panic still prints its thread, file:line:column and message; only a
+# RUST_BACKTRACE backtrace loses its function names. The builds take longer (the final link is single-threaded).
 [profile.release]
-lto = "thin"
-codegen-units = 4
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
