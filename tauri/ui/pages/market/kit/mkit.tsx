@@ -87,7 +87,15 @@ export function TitleStrip({ title, glyph, height, after, right, room = -1 }: { 
     ellipse(g, 38, cy, 7, 7, rg); ellipse(g, 38, cy, 4, 4, dot)
     if (Math.floor(el / 1000) % 2 === 0 && room !== 0) fill(g, R(tr - 9, cy - 6.5, 8, 12), pal().accent)
   }, [title, glyph, room])
-  useAnimationFrame(() => cv.repaint(), 10)
+  // the frames change only the pulsing dot (and, once a second, the cursor block): only those squares are painted again
+  const lastCursor = useRef(-1)
+  useAnimationFrame(() => {
+    const c = cv.current
+    if (!c) return
+    const cy = c.clientHeight / 2, on = Math.floor((performance.now() - t0.current) / 1000) % 2
+    if (on === lastCursor.current) cv.repaintRect(30, cy - 8, 16, 16)
+    else { lastCursor.current = on; cv.repaintRect(30, cy - 8, Math.max(16, tr - 30), 16) }
+  }, 10)
   return (
     <div style={{ position: 'relative', height }}>
       <canvas ref={cv} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />

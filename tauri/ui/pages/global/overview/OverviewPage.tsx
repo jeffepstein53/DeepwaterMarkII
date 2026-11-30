@@ -308,7 +308,7 @@ export default function OverviewPage() {
   const sv = useRef(new StrengthView())
   const [svRev, setSvRev] = useState(0)
   const bump = () => setSvRev((x) => x + 1)
-  const svOverlay = useRef<(() => void) | null>(null)
+  const svOverlay = useRef<((r?: R) => void) | null>(null)
   const [tf, setTf] = useState<number>(() => { const i = TF_VALUES.indexOf(String(get(SETTING_TF, '1H'))); return i < 0 ? 2 : i })
   const fxGen = useRef(0)
   const loadFx = (refresh: boolean) => {
@@ -365,7 +365,7 @@ export default function OverviewPage() {
     frame.current++
     tapeRef.current?.()
     wireRef.current?.()
-    if (frame.current % 2 === 0) { globeRef.current?.(); svOverlay.current?.() }
+    if (frame.current % 2 === 0) { globeRef.current?.(); svOverlay.current?.(sv.current.overlayRect()) }
     const b = cursorOn()
     if (b !== blink.current) { blink.current = b; regRef.current?.() }
   }, 30)

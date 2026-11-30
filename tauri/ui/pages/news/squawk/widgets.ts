@@ -153,7 +153,7 @@ export class MoveTicker extends Painted {
   step(dt: number) {
     if (!this.strip) return
     this.offset = (this.offset + 48 * Math.min(dt / 1000, 0.25)) % this.stripW
-    this.update()
+    this.repaintNow()
   }
   paint(g: CanvasRenderingContext2D, Wd: number, H: number) {
     fill(g, 0, 0, Wd, H, L.ticker())

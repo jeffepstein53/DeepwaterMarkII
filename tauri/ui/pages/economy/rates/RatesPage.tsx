@@ -161,7 +161,21 @@ export default function RatesPage() {
     paintPoly(g, G.panel(4), t('economy', 'NEXT MEETING PROBABILITY'), G)
     paintPoly(g, G.panel(5), t('economy', 'ODDS EVOLUTION (POLYMARKET)'), G)
     if (G.phone) paintCommitteesPhone(g, G, under); else paintCommittees(g, G, under)
-  }, [geo, mouse, phase % 3, selected, chip, keyData, checks.data, poly.data])
+  }, [geo, mouse, selected, chip, keyData, checks.data, poly.data])
+  // the title's blinking dot: only its square is painted again (the page background and the dot, as paintTop draws
+  // them there), not the whole page canvas
+  const blinkOn = phase % 3 !== 2
+  const firstBlink = useRef(true)
+  useEffect(() => {
+    if (firstBlink.current) { firstBlink.current = false; return }
+    const G = geo
+    if (!G.width) return
+    const L = G.L
+    ref.repaintRect(L - 2, 17, 10, 10, (g) => {
+      g.fillStyle = C('#040200'); g.fillRect(0, 0, G.width, G.contentHeight)
+      g.fillStyle = blinkOn ? C('#f3ce0b') : C('#6e6d22'); g.beginPath(); g.ellipse(L + 3, 22, 3, 3, 0, 0, Math.PI * 2); g.fill()
+    })
+  }, [blinkOn])
 
   function infoIcon(g: CanvasRenderingContext2D, cx: number, cy: number, tipText: string) {
     g.strokeStyle = C('#4f4c45'); g.lineWidth = 1

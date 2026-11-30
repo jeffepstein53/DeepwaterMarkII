@@ -89,8 +89,14 @@ export default function CalendarPage() {
     bump((n) => n + 1)
   }, [filters, table, footer, panel])
 
+  const taken = useRef('')
   const take = useCallback((w: CalWeek) => {
     if (weekRef.current && w.week !== weekRef.current) return
+    // the calendar's polls reload the week every few seconds: the same week again changes nothing on screen (no new
+    // filters, table and footer repaint)
+    const json = JSON.stringify(w)
+    if (data.current && json === taken.current) return
+    taken.current = json
     data.current = w
     all.current = w.events
     if (!weekRef.current) { weekRef.current = w.week; setWeek(w.week); filters.week = w.week }

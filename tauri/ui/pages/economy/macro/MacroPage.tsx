@@ -135,6 +135,13 @@ export default function MacroPage() {
     const bw = width(g, shown[row].badge, badgeFont) + 16
     return R(lw - 8 - bw - 24, y + (pitch - 20) / 2, 20, 20)
   }
+  // the registry's title dot and cursor blink: only its title band is painted again (the paint clipped), not the list
+  const regHandle = useRef<((r?: Rect) => void) | null>(null)
+  const firstBlink = useRef(true)
+  useEffect(() => {
+    if (firstBlink.current) { firstBlink.current = false; return }
+    regHandle.current?.(R(0, 0, regBox.w, 34 * k))
+  }, [on, phase % 3])
   const paintReg = (g: CanvasRenderingContext2D) => {
     g.fillStyle = C('#060401'); g.fillRect(0, 0, regBox.w, regBox.h)
     g.save(); g.scale(k, k)
@@ -271,7 +278,7 @@ export default function MacroPage() {
               const keys = ['live', 'monthly', 'annual'] as const
               for (let i = 0; i < 3; ++i) if (inside(segRect(i), x, y)) { setFilters({ ...filters, [keys[i]]: !filters[keys[i]] }); return }
             }} />
-          <Painted box={regBox} paint={paintReg} deps={[shown, group, watch, on, phase % 3, k, phone, labels.join(), reg.current.mouse[0], reg.current.mouse[1], reg.current.scroll]}
+          <Painted box={regBox} paint={paintReg} handle={regHandle} deps={[shown, group, watch, k, phone, labels.join(), reg.current.mouse[0], reg.current.mouse[1], reg.current.scroll]}
             onMove={regMove}
             onLeave={() => { if (hook('DW_MACRO_HOVER')) return; reg.current.mouse = [-1, -1]; if (reg.current.hoverIso) { reg.current.hoverIso = ''; hoverRow('') } regRepaint((n) => n + 1) }}
             onWheel={(_x, _y, dy) => { reg.current.scroll = Math.max(0, Math.min(maxScroll, reg.current.scroll + dy / k)); regRepaint((n) => n + 1); return true }}

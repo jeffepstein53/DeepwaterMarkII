@@ -7,7 +7,7 @@ import * as pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { call, inTauri, openPath, openWebLink } from '../../../core/ipc'
-import { hook } from '../../../core/page'
+import { hook, useInterval } from '../../../core/page'
 import { isDefault, roles, map, useThemeRevision } from '../../../core/theme'
 import { research, typeLabel, type Bank, type Note } from '../../../api/banks'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
@@ -102,7 +102,7 @@ export function PdfPanel({ note, bank, onClose, scrollHook }: { note: Note; bank
   const dataRef = useRef<Uint8Array | null>(null)
   const headBtns = useRef<HTMLDivElement>(null)
   head.note = note; head.bank = bank; head.cursor = cursorOn
-  useEffect(() => { const iv = setInterval(() => setCursorOn((c) => !c), 530); return () => clearInterval(iv) }, [])
+  useInterval(() => setCursorOn((c) => !c), 530)   // only while the page is visible (a hidden page kept re-rendering)
   useEffect(() => { head.update() })
 
   // load the note's PDF

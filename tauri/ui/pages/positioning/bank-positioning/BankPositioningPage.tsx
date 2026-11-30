@@ -199,11 +199,15 @@ export default function BankPositioningPage() {
     forecasts.markets().then((m) => setMkts({ dec: new Map(m.map((x) => [x.id, x.decimals])), name: new Map(m.map((x) => [x.id, x.name])) })).catch(console.error)
   }, [])
   const quotes = useQuotes(spots)
+  // a recompute runs after every burst of quotes; what came back unchanged keeps its old object, so the page, the
+  // cards and the calls table are not rendered and painted again for the same values
+  const keep = <T,>(prev: T, next: T): T => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next)
   const recompute = useCallback(async () => {
     try {
       const st = await forecasts.state()
-      setIncluded(st.banksIncluded); setFerror(st.error)
-      setAllF(await forecasts.get())
+      setIncluded((p) => keep(p, st.banksIncluded)); setFerror(st.error)
+      const f = await forecasts.get()
+      setAllF((p) => keep(p, f))
       const out: Partial<Record<AssetClass, ClassSummary>> = {}
       const gs: [AssetClass, Call[]][] = []
       for (const c of ASSET_CLASSES) {
@@ -211,7 +215,13 @@ export default function BankPositioningPage() {
         gs.push([c, calls])
         out[c] = await forecasts.summary(c)
       }
-      setSummaries(out); setGroups(gs)
+      setSummaries((p) => {
+        const o: Partial<Record<AssetClass, ClassSummary>> = {}
+        let changed = Object.keys(p).length !== Object.keys(out).length
+        for (const c of ASSET_CLASSES) if (c in out) { o[c] = keep(p[c], out[c]); changed ||= o[c] !== p[c] }
+        return changed ? o : p
+      })
+      setGroups((p) => keep(p, gs))
     } catch (e) { console.error('[bank-positioning]', e) }
   }, [])
   const timer = useRef<number | null>(null)
