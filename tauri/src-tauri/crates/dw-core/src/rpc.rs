@@ -111,9 +111,16 @@ pub fn install(r: Registry) {
     if INSTALLED.set(Installed { methods }).is_err() {
         panic!("rpc registry installed twice");
     }
-    for s in starts {
+    crate::startup::mark("methods");
+    for (i, s) in starts.into_iter().enumerate() {
+        let t = std::time::Instant::now();
         s();
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        if ms >= 20.0 {
+            log::info!("[startup] start hook {i} took {ms:.0} ms");
+        }
     }
+    crate::startup::mark("starts");
 }
 
 /// Calls a method by name.

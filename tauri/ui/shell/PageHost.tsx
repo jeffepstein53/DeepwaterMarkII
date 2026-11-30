@@ -5,13 +5,13 @@
 // page's timers and polls stay paused (usePageActive); only its first loads run. Those loads are background requests
 // (the Qt app's net::BackgroundScope): the page is mounted in one go inside ipc.withBackground, so the calls of its first
 // effects carry its id, and their requests wait behind the shown page's; opening a page promotes them (net.promote).
-import { Suspense, useEffect, useMemo, useState, Component, type ReactNode } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, Component, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { PageContext } from '../core/page'
+import { PageContext, appVisible, onAppVisible } from '../core/page'
 import { installTouch, touchPageShown } from '../core/touch'
 import { t } from '../core/i18n'
 import { call, withBackground } from '../core/ipc'
-import { pageComponent, hasPage, preloadPage } from './registry'
+import { pageComponent, hasPage, preloadPage, pageSettled } from './registry'
 import { TABS, findPage } from './nav'
 
 class Boundary extends Component<{ id: string; children: ReactNode }, { error: string | null }> {
@@ -42,6 +42,8 @@ export function schedulePreloads(delayMs: number) {
   let i = 0
   const next = () => {
     if (gen !== preloadGen) return
+    // the window out of sight (minimised, an app in the background): the next page waits for it to come back
+    if (!appVisible()) { const off = onAppVisible(() => { if (appVisible()) { off(); setTimeout(next, 1500) } }); return }
     while (i < PRELOAD_PAGES.length) {
       const id = PRELOAD_PAGES[i++]
       if (!hasPage(id) || mounted.has(id)) continue   // already built (visited): it loaded when shown
@@ -70,16 +72,29 @@ async function keepPaperOrdersWatched() {
 
 export function PageHost({ current }: { current: string }) {
   const [visited, setVisited] = useState<string[]>([])
+  // the page shown: `current` once its code is here. A first visit loads the page's code first (a few ms) while the
+  // previous page stays up, then the page mounts in one go: a lazy component would suspend, and React 19 holds the
+  // revealed content of a Suspense boundary for up to 300 ms.
+  const [, codeArrived] = useState(0)
+  const shownRef = useRef(current)
+  if (pageSettled(current)) shownRef.current = current
+  const shown = shownRef.current
+  useEffect(() => {
+    if (pageSettled(current)) return
+    let live = true
+    preloadPage(current).then(() => { if (live) codeArrived((n) => n + 1) })
+    return () => { live = false }
+  }, [current])
   // finger input (core/touch): DW_TOUCH_SIM, the webview's mouse events after a handled touch, the touch focus rule
   // (MainWindow::open: nothing takes the focus as a page shows, so no keyboard opens over it until the user taps a field)
   useEffect(() => { installTouch() }, [])
-  useEffect(() => { touchPageShown() }, [current])
+  useEffect(() => { touchPageShown() }, [shown])
   useEffect(() => {
     mountHidden = (id) => setVisited((v) => (v.includes(id) ? v : [...v, id]))
     const h = setTimeout(keepPaperOrdersWatched, 3000)
     return () => { mountHidden = null; mounted.clear(); clearTimeout(h) }
   }, [])
-  const list = useMemo(() => (visited.includes(current) ? visited : [...visited, current]), [visited, current])
+  const list = useMemo(() => (visited.includes(shown) ? visited : [...visited, shown]), [visited, shown])
   if (list !== visited) queueMicrotask(() => setVisited(list))
   for (const id of list) mounted.add(id)
   // what was being preloaded for this page goes ahead of the other pages' preloads now
@@ -88,7 +103,7 @@ export function PageHost({ current }: { current: string }) {
     <div className="dw-pages">
       {list.map((id) => {
         const C = pageComponent(id)
-        const active = id === current
+        const active = id === shown
         return (
           <div key={id} className="dw-page" hidden={!active} data-page={id}>
             <PageContext.Provider value={{ id, active }}>

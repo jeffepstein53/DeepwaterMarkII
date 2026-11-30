@@ -84,6 +84,8 @@ TypeScript: `await call<CotReport>('cot.report', { market: 'EUR' })`, or in a co
   `app.menu`, `app.notification.clicked`).
 - Preloads: the shell builds the heavy pages hidden, one by one, a few seconds after launch. Their calls carry `bg`
   (the page id), so their requests wait behind the visible page's; opening the page promotes them (`net.promote`).
+  A page's code is loaded before the shell switches to it (a press on its tab starts it), so it mounts in one go: a
+  lazy page would suspend, and React 19 holds the reveal of a Suspense boundary for up to 300 ms.
 - Outside Tauri (Vite in a browser, screenshots), `ui/core/ipc.ts` talks to the dev bridge
   (`crates/dw-dev`, `http://127.0.0.1:1421`, loopback only) with the same methods and events.
 
@@ -153,7 +155,9 @@ The folder is the Qt app's, so a user's journal, alerts, archives and databases 
   already exists for identical English. `node scripts/i18n-check.mjs` must pass (CI runs it).
 - **Hidden pages do nothing.** A page is built on its first visit and stays mounted, hidden. Timers, polls and
   animations use `useInterval`, `useAnimationFrame`, `useQuotes`, `useRpc(…, refreshMs)`, which stop while the page is
-  hidden. No timer of your own without `usePageActive()`. Animations ≤ 30 fps.
+  hidden, and while the window is out of sight (minimised, covered, the app in the background on a phone:
+  `useAppVisible()`; Rust hears it as `app.visibility`, `dw_core::lifecycle`). No timer of your own without
+  `usePageActive()`. Animations ≤ 30 fps.
 - **Painted widgets** are `<canvas>` with `useCanvas`. A finger drag on a canvas sends no mouse moves in a webview: use
   `fingerMouse` / `fingerScroll` from `ui/core/touch.ts`. Tooltips: `Tip` / `TipBox`. Links from outside data:
   `openWebLink(url)`.

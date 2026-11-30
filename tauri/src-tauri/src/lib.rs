@@ -347,6 +347,7 @@ mod android {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    dw_core::startup::launch();
     init_log();
     #[cfg(target_os = "android")]
     {
@@ -354,6 +355,7 @@ pub fn run() {
         android::init_tls();
     }
     let args: Vec<String> = std::env::args().collect();
+    dw_core::startup::mark("log");
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android::plugin());
@@ -364,6 +366,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .setup(move |app| {
             use tauri::Emitter;
+            dw_core::startup::mark("setup");
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             if !args.iter().any(|a| a == "--layout-audit" || a == "--perf-audit") {
                 match acquire_instance() {
@@ -394,6 +397,7 @@ pub fn run() {
                 #[cfg(not(target_os = "android"))]
                 dw_registry::install();
             });
+            dw_core::startup::mark("registry");
             // the window, 1600x1042 (a 1600x966 page, the reference size) within the screen's usable area (the menu bar
             // and the Dock or taskbar left out, the Qt app's availableGeometry), or --size
             let small = |w: f64, h: f64| w < 640.0 || h < 480.0;
@@ -420,9 +424,11 @@ pub fn run() {
             #[cfg(windows)]
             let window = window.disable_drag_drop_handler();
             window.build()?;
+            dw_core::startup::mark("window");
             #[cfg(target_os = "macos")]
             menu(app)?;
             notification_clicks(app);
+            dw_core::startup::mark("menu");
             if let Some(ms) = flags.quit_after {
                 // --quit-after ms (profiling runs): the normal exit, children killed
                 let h = app.handle().clone();
@@ -453,7 +459,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![rpc])
-        .build(tauri::generate_context!())
+        .build({
+            let c = tauri::generate_context!();
+            dw_core::startup::mark("context");
+            c
+        })
         .expect("error while building Deepwater")
         .run(|_, e| {
             // children (trainer, pip, model runners) never outlive the app; hooks mark what they interrupt

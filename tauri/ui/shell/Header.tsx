@@ -8,10 +8,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import logoSvg from '../../public/icon/deepwater.svg?raw'
 import { t, locale, lang } from '../core/i18n'
 import { FONT, map, isDefault, useThemeRevision, pal, alpha } from '../core/theme'
-import { useEvent, useRpc } from '../core/page'
+import { useAppVisible, useEvent, useRpc } from '../core/page'
 import { TipBox } from '../kit'
 import { createPortal } from 'react-dom'
-import { TABS } from './nav'
+import { TABS, pageId } from './nav'
+import { preloadPage } from './registry'
 import { shellHooks } from './hooks'
 import { NavDrawer } from './NavDrawer'
 import { ShellLayer } from './ShellLayer'
@@ -105,6 +106,32 @@ function CheckIcon({ issues }: { issues: Issue[] }) {
   )
 }
 
+/** A press on a tab starts loading its page's code (the click that opens it comes some 50-100 ms later). */
+const warm = (m: number, s: number) => { const sub = TABS[m]?.subs[s]; if (sub) preloadPage(pageId(TABS[m].id, sub.id)) }
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const dayFormats = new Map<string, [Intl.DateTimeFormat, Intl.DateTimeFormat]>()
+/** The header's clock text, its own component: only it re-renders each second (not the header), and it stands still
+ *  while the window is out of sight (it shows the time again as the window comes back). */
+function Clock({ mode }: { mode: 'hms' | 'full' | 'utc' | 'hm' }) {
+  const shown = useAppVisible()
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    if (!shown) return
+    setNow(new Date())
+    const h = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(h)
+  }, [shown])
+  if (mode === 'utc') return <>{`UTC ${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}`}</>
+  if (mode === 'hm') return <>{`${pad2(now.getHours())}:${pad2(now.getMinutes())}`}</>
+  const hms = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`
+  if (mode === 'hms') return <>{hms}</>
+  // QLocale's "ddd dd MMM": "Sun 29 Nov" in English, "dim. 29 nov." in French (as Intl writes them)
+  const loc = locale()
+  let f = dayFormats.get(loc)
+  if (!f) dayFormats.set(loc, (f = [new Intl.DateTimeFormat(loc, { weekday: 'short' }), new Intl.DateTimeFormat(loc, { month: 'short' })]))
+  return <>{`${f[0].format(now)} ${pad2(now.getDate())} ${f[1].format(now)}  ${hms}`}</>
+}
+
 export interface HeaderProps {
   main: number; sub: number
   onNavigate: (main: number, sub: number) => void
@@ -117,11 +144,13 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(1600)
   const [winH, setWinH] = useState(window.innerHeight)
-  const [now, setNow] = useState(() => new Date())
   const [drawer, setDrawer] = useState(false)
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
   const lastSub = useRef<number[]>(TABS.map(() => 0))
   useThemeRevision()
+  // a face that loads later changes the measured widths (the sub-tabs, the description beside them)
+  const [, fontsLoaded] = useState(0)
+  useEffect(() => { const f = () => fontsLoaded((n) => n + 1); document.fonts?.addEventListener?.('loadingdone', f); return () => document.fonts?.removeEventListener?.('loadingdone', f) }, [])
   const issuesR = useRpc<Issue[]>('checks.issues', null, [])
   useEvent('checks', () => issuesR.reload())
   const updR = useRpc<UpdateStatus>('update.status', null, [])
@@ -137,7 +166,6 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     window.addEventListener('resize', r)
     return () => { ro.disconnect(); window.removeEventListener('resize', r) }
   }, [])
-  useEffect(() => { const h = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(h) }, [])
   lastSub.current[main] = sub
   const compact = isCompact(width, winH, checkW)
   const fit = useMemo(() => fitFor(width, checkW), [width, lang(), checkW])
@@ -150,16 +178,6 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     return SUBFITS[2]
   }, [width, main, lang()])
   const subsRight = subs.reduce((a, s) => a + measure(t('nav', s.label).toUpperCase(), subFont(sfit.px), sfit.sp) + sfit.pad + 4, 16) - 4
-  const loc = locale()
-  const pad2 = (n: number) => String(n).padStart(2, '0')
-  const hms = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`
-  // QLocale's "ddd dd MMM": "Sun 29 Nov" in English, "dim. 29 nov." in French (as Intl writes them)
-  const dayMon = () => {
-    const wd = new Intl.DateTimeFormat(loc, { weekday: 'short' }).format(now)
-    const mo = new Intl.DateTimeFormat(loc, { month: 'short' }).format(now)
-    return `${wd} ${pad2(now.getDate())} ${mo}  ${hms}`
-  }
-  const utc = `UTC ${pad2(now.getUTCHours())}:${pad2(now.getUTCMinutes())}`
   const tabX = tabsStart(fit.word)
   const tipOn = (text: string) => ({
     onMouseEnter: (e: React.MouseEvent) => setTip({ x: e.clientX, y: e.clientY, text }),
@@ -185,11 +203,11 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     const c = pal()
     // the Qt layout: ☰ 4..48, the label from 56; the icons from the right (gear, ?, update 40 px apart, then ⚠); the time
     // when the label keeps more than 140 px beside it
-    const hm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`
+    const hmW = measure('00:00', clockFont, 0.5)   // a monospaced clock: every time is as wide
     const left = 56
     let right = width - 8 - 36 - 2 * 40 - checkW - 10
-    const showTime = right - measure(hm, clockFont, 0.5) - left > 140
-    if (showTime) right -= measure(hm, clockFont, 0.5) + 14
+    const showTime = right - hmW - left > 140
+    if (showTime) right -= hmW + 14
     const whereFont = `700 12px ${FONT.mono}`
     const both = !subLabel || measure(`${mainLabel} › ${subLabel}`, whereFont, 1.4) <= right - left
     return (
@@ -204,7 +222,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
               : both ? <><span style={{ color: c.textDim }}>{mainLabel} › </span><span style={{ color: c.accent }}>{subLabel}</span></>
               : <span style={{ color: c.accent }}>{subLabel}</span>/* the page's own name first */}
           </span>
-          {showTime ? <span className="ctime">{hm}</span> : null}
+          {showTime ? <span className="ctime"><Clock mode="hm" /></span> : null}
           <div className="right">{extra}{icons}</div>
         </div>
         <NavDrawer open={drawer} main={main} sub={sub} onPick={onNavigate} onClose={() => setDrawer(false)} />
@@ -220,14 +238,14 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
         <nav className="tabs" style={{ left: tabX }}>
           {TABS.map((tb, i) => (
             <button key={tb.id} className={`tab${i === main ? ' on' : ''}`} style={{ padding: `0 ${fit.pad / 2}px`, letterSpacing: fit.sp }}
-              onClick={() => onNavigate(i, lastSub.current[i] ?? 0)}>
+              onPointerDown={() => warm(i, lastSub.current[i] ?? 0)} onClick={() => onNavigate(i, lastSub.current[i] ?? 0)}>
               {t('nav', tb.label).toUpperCase()}
             </button>
           ))}
         </nav>
         <div className="right">
-          {fit.clock === 2 ? <span className="utc">{utc}</span> : null}
-          <span className="clock">{fit.clock === 0 ? hms : dayMon()}</span>
+          {fit.clock === 2 ? <span className="utc"><Clock mode="utc" /></span> : null}
+          <span className="clock"><Clock mode={fit.clock === 0 ? 'hms' : 'full'} /></span>
           {extra}
           {icons}
         </div>
@@ -236,7 +254,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
         <nav className="subs">
           {subs.map((s, j) => (
             <button key={s.id} className={`sub${j === sub ? ' on' : ''}`} style={{ padding: `0 ${sfit.pad / 2}px`, letterSpacing: sfit.sp, fontSize: sfit.px }}
-              onClick={() => onNavigate(main, j)}>
+              onPointerDown={() => warm(main, j)} onClick={() => onNavigate(main, j)}>
               {t('nav', s.label).toUpperCase()}
             </button>
           ))}

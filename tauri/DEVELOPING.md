@@ -65,6 +65,7 @@ The audits run with no services, no preloads and no instance lock.
 | `DW_PROFILE=<dir>` | Settings and data under `<dir>` (`<dir>/settings.json`, `<dir>/data`). API keys `keys.*` are still read (never written) from your own settings |
 | `DW_CACHE_DIR=<dir>` | HTTP and other caches there; share one between test runs to spare the sources |
 | `RUST_LOG` | Log filter on stderr (default `info`) |
+| `DW_STARTUP_OUT=<file>` | The launch timings as JSON once the first page is painted (the log always has the `[startup]` line) |
 | `DW_NET_LOG=1` | One line per network request (host and path, queue wait, time on the wire, size) |
 | `DW_CHARTS_API=0` | No Charts local API and no alert checker for this run; `PORT=<n>` picks the API's first port |
 | `DW_CHARTS_OFFLINE=1` | Charts providers answer from `../quant-terminal/test/fixtures` (no network) |
