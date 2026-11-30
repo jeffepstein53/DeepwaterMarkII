@@ -1,7 +1,7 @@
 {
   "name": "deepwater",
   "private": true,
-  "version": "2.6.0",
+  "version": "2.6.1",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
