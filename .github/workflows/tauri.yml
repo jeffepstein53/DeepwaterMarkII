@@ -1,0 +1,318 @@
+# Deepwater (Tauri 2): builds, tests and releases the app for macOS, Windows, Linux, iOS and Android.
+#
+#   git tag -a v2.6.0 -m "<what's new, Markdown>"   (the version of tauri/package.json, tauri.conf.json and the Cargo
+#   git push origin v2.6.0                            workspace, all three the same; the tag's message = the notes)
+#
+# A version tag: the version gate, every platform built and tested, the packed desktop apps started (self-test), then
+# release vX.Y.Z published with Deepwater-X.Y.Z-macos.dmg, -win64-setup.exe (NSIS), -linux.AppImage, -ios.ipa,
+# -android.apk (+ the .app.tar.gz and .deb Tauri also makes, and the portable -win64.zip) and one SHA256SUMS.txt over them all; then a message
+# on the ntfy topic the running apps hold a stream on, so they look at once (the message itself is not trusted: it only
+# makes them ask GitHub; crates/dw-app/src/updater.rs). Pushes to main, pull requests to main and manual runs
+# build and test without publishing.
+#
+# Each desktop system builds for its own processor (macOS: Apple silicon, as the Qt app's release; Windows and Linux:
+# x86-64). The deepwater-llm sidecar (bundle.externalBin "binaries/deepwater-llm") is built by crates/dw-llm-helper's
+# build script for the machine that builds. iOS and Android are built by their own reusable workflows
+# (tauri-ios.yml, tauri-android.yml: artifacts deepwater-tauri-ios / deepwater-tauri-android).
+name: Tauri
+
+on:
+  push:
+    tags: ['v*']
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NTFY_TOPIC: ''   # crates/dw-app/src/updater.rs TOPIC; empty (2.5.0, no repository set): no announcement
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: One version everywhere (and the tag's)
+        run: |
+          pkg=$(node -p "require('./tauri/package.json').version")
+          conf=$(node -p "require('./tauri/src-tauri/tauri.conf.json').version")
+          cargo=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*\)"/\1/p' tauri/src-tauri/Cargo.toml)
+          echo "package.json $pkg, tauri.conf.json $conf, Cargo workspace $cargo"
+          if [ "$pkg" != "$conf" ] || [ "$pkg" != "$cargo" ]; then
+            echo "::error::the versions differ: package.json $pkg, tauri.conf.json $conf, Cargo workspace $cargo"; exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && [ "${GITHUB_REF_NAME#v}" != "$pkg" ]; then
+            echo "::error::tag $GITHUB_REF_NAME but the app's version is $pkg"; exit 1
+          fi
+          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            os: macos-26   # as the Qt release: macos-14 is no longer offered, and dw-translate needs the macOS 26 SDK
+          - name: windows
+            os: windows-latest
+          - name: linux
+            os: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUNDLE: tauri/src-tauri/target/release/bundle
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux packages (WebKitGTK 4.1, tray, AppImage tools, CMake for the sidecar, a screen for the smoke test)
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake curl wget file libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libssl-dev libxdo-dev libfuse2 xvfb dbus-x11
+
+      - name: NASM (aws-lc, the TLS of the HTTP client)
+        if: matrix.name == 'windows'
+        uses: ilammy/setup-nasm@v1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22   # the interface unit tests need module.registerHooks (Node ≥ 22.15)
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tauri/src-tauri -> target
+
+      - name: Interface dependencies
+        working-directory: tauri
+        run: npm ci
+
+      - name: Type check
+        working-directory: tauri
+        run: npx tsc --noEmit
+
+      - name: French texts
+        working-directory: tauri
+        run: node scripts/i18n-check.mjs
+
+      # every crate's tests on the macOS job (the release's main platform, the one with OCR, PDFKit and the trainer);
+      # the core crates on the others
+      - name: Tests (the whole workspace)
+        if: matrix.name == 'macos'
+        working-directory: tauri/src-tauri
+        env:
+          DW_PROFILE: ${{ runner.temp }}/dw-test-profile
+          DW_CACHE_DIR: ${{ runner.temp }}/dw-test-cache
+        run: cargo test --workspace
+
+      - name: Tests (every domain crate)
+        if: matrix.name != 'macos'
+        working-directory: tauri/src-tauri
+        env:
+          DW_PROFILE: ${{ runner.temp }}/dw-test-profile
+          DW_CACHE_DIR: ${{ runner.temp }}/dw-test-cache
+        run: cargo test -p dw-core -p dw-app -p dw-account -p dw-sources -p dw-charts -p dw-data -p dw-market -p dw-market-tab -p dw-news -p dw-economy -p dw-global -p dw-positioning -p dw-ai -p dw-ml
+
+      # the interface's own rules (Charts navigator range window, volume profile): node's test runner
+      - name: Interface unit tests
+        working-directory: tauri
+        run: node --import ./src-tauri/crates/dw-charts/tests/ui/register.mjs --test 'src-tauri/crates/dw-charts/tests/ui/*.test.mjs'   # a glob: Node 22 runs no folder
+
+      - name: Windows OCR (RBA / RBNZ pictures; the Qt app's --selftest "ocr" check)
+        if: matrix.name == 'windows'
+        working-directory: tauri/src-tauri
+        env:
+          DW_PROFILE: ${{ runner.temp }}/dw-test-profile
+        run: cargo test -p dw-economy --test ocr -- --nocapture
+
+      - name: Build the app
+        working-directory: tauri
+        run: npx tauri build
+
+      - name: Name the bundles
+        run: |
+          set -e
+          mkdir -p dist
+          case '${{ matrix.name }}' in
+            macos)
+              cp "$(ls $BUNDLE/dmg/*.dmg | head -1)" "dist/Deepwater-$VERSION-macos.dmg"
+              for f in $BUNDLE/macos/*.app.tar.gz; do [ -f "$f" ] && cp "$f" dist/; done ;;
+            windows)
+              cp "$(ls $BUNDLE/nsis/*.exe | head -1)" "dist/Deepwater-$VERSION-win64-setup.exe"
+              # the portable copy (the Qt app's -win64.zip): the app and its model runner in one folder, run from anywhere;
+              # it does not install updates itself (only the Program Files copy does: the update window gives the page)
+              r=tauri/src-tauri/target/release
+              z="Deepwater-$VERSION-win64"
+              mkdir -p "zip/$z"
+              cp "$r/Deepwater.exe" "zip/$z/Deepwater.exe"
+              cp "$r/deepwater-llm.exe" "zip/$z/deepwater-llm.exe"
+              # the model runner must not need the VC++ redistributable (static runtime, no OpenMP: dw-llm-helper)
+              need=$(grep -a -i -o -E '(msvcp140|vcruntime140|vcomp140)[_0-9a-z]*\.dll' "$r/deepwater-llm.exe" | sort -u | tr '\n' ' ' || true)
+              if [ -n "$need" ]; then echo "::warning::deepwater-llm.exe imports $need"; else echo "deepwater-llm.exe imports no VC++ runtime DLL"; fi
+              cp LICENSE "zip/$z/LICENSE.txt"
+              (cd zip && 7z a -tzip "../dist/$z.zip" "$z" > /dev/null) ;;
+            linux)
+              cp "$(ls $BUNDLE/appimage/*.AppImage | head -1)" "dist/Deepwater-$VERSION-linux.AppImage"
+              for f in $BUNDLE/deb/*.deb; do [ -f "$f" ] && cp "$f" dist/; done ;;
+          esac
+          ls -l dist
+
+      # The packed app must start on its own, as a user gets it: a fresh profile, the Overview, the window's self-test
+      # and this platform's engines (pdf.js, OCR: app --selftest), then the normal exit.
+      - name: Smoke test (macOS, from the .dmg)
+        if: matrix.name == 'macos'
+        run: |
+          set -e
+          mkdir -p smoke
+          # the .dmg carries the AGPL licence agreement: hdiutil asks to agree to it (yes answers, as a user would)
+          # (yes ends on a broken pipe once hdiutil is done: not an error under pipefail)
+          { yes || true; } | hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dwdmg" "dist/Deepwater-$VERSION-macos.dmg" > /dev/null
+          ditto "$RUNNER_TEMP/dwdmg/Deepwater.app" smoke/Deepwater.app
+          hdiutil detach "$RUNNER_TEMP/dwdmg"
+          # sealed and valid (an app whose signature does not hold is "damaged" for Gatekeeper)
+          codesign --verify --deep --strict --verbose=2 smoke/Deepwater.app
+          codesign -dv smoke/Deepwater.app 2>&1 | grep -E 'Sealed Resources|flags'
+          plutil -p smoke/Deepwater.app/Contents/Info.plist | grep -E 'LSMinimumSystemVersion|NSHumanReadableCopyright|CFBundleShortVersionString'
+          test -f smoke/Deepwater.app/Contents/Resources/LICENSE
+          DW_PROFILE="$PWD/smoke/profile" DW_CACHE_DIR="$PWD/smoke/cache" DW_UPDATE_NTFY=off \
+            smoke/Deepwater.app/Contents/MacOS/deepwater --page global/overview --size 1600x1000 \
+            --selftest "$PWD/smoke/selftest-macos.json" > smoke/smoke-macos.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 180); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          if kill -0 $pid 2>/dev/null; then kill $pid; tail -80 smoke/smoke-macos.log; echo "::error::no exit within 3 minutes"; exit 1; fi
+          code=0; wait $pid || code=$?
+          tail -40 smoke/smoke-macos.log; cat smoke/selftest-macos.json || true
+          test -s smoke/selftest-macos.json || { echo "::error::no self-test report"; exit 1; }
+          [ $code -eq 0 ] || { echo "::error::the self-test failed (exit code $code)"; exit 1; }
+
+      - name: Smoke test (Linux, the AppImage)
+        if: matrix.name == 'linux'
+        run: |
+          set -e
+          mkdir -p smoke
+          chmod +x "dist/Deepwater-$VERSION-linux.AppImage"
+          export DW_PROFILE="$PWD/smoke/profile" DW_CACHE_DIR="$PWD/smoke/cache" DW_UPDATE_NTFY=off
+          export WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
+          code=0
+          timeout 180 xvfb-run -a dbus-launch --exit-with-session "dist/Deepwater-$VERSION-linux.AppImage" \
+            --page global/overview --size 1600x1000 --selftest "$PWD/smoke/selftest-linux.json" > smoke/smoke-linux.log 2>&1 || code=$?
+          tail -40 smoke/smoke-linux.log; cat smoke/selftest-linux.json || true
+          test -s smoke/selftest-linux.json || { echo "::error::no self-test report"; exit 1; }
+          [ $code -eq 0 ] || { echo "::error::the self-test failed (exit code $code)"; exit 1; }
+
+      # What a user does: run the installer (silently here), then start the installed app (self-test).
+      - name: Smoke test (Windows, the installer)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path "dist/Deepwater-$env:VERSION-win64-setup.exe").Path
+          "Installer: $setup, $([math]::Round((Get-Item $setup).Length / 1MB)) MB"
+          $i = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ($i.ExitCode -ne 0) { throw "the installer exited with code $($i.ExitCode)" }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Deepwater", "$env:ProgramFiles\Deepwater" -Filter 'Deepwater.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "Deepwater.exe was not installed" }
+          $dir = $exe.DirectoryName
+          "Installed in $dir"
+          Get-ChildItem $dir | Format-Table -AutoSize Mode, Length, Name | Out-String -Width 200
+          foreach ($f in 'deepwater-llm.exe', 'uninstall.exe') {
+            if (-not (Get-ChildItem $dir -Filter $f -ErrorAction SilentlyContinue)) { throw "$f wasn't installed" }
+          }
+          New-Item -ItemType Directory smoke -Force | Out-Null
+          $env:DW_PROFILE = "$PWD\smoke\profile"
+          $env:DW_CACHE_DIR = "$PWD\smoke\cache"
+          $env:DW_UPDATE_NTFY = 'off'
+          $st = "$PWD\smoke\selftest-windows.json"
+          $log = "$PWD\smoke\smoke-windows.log"
+          $p = Start-Process $exe.FullName -PassThru -RedirectStandardError $log -ArgumentList '--page', 'global/overview', '--size', '1600x1000', '--selftest', "`"$st`""
+          $null = $p.Handle   # without it, ExitCode stays empty after WaitForExit
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 80; throw "Deepwater.exe didn't exit within 3 minutes" }
+          "--- its log"; Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Last 40
+          if (Test-Path $st) { Get-Content $st } else { throw "no self-test report" }
+          if ($p.ExitCode -ne 0) { throw "the self-test failed (exit code $($p.ExitCode))" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ matrix.name }}
+          path: |
+            smoke/*.json
+            smoke/*.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deepwater-tauri-${{ matrix.name }}
+          path: dist/*
+          compression-level: 0
+          if-no-files-found: error
+
+  ios:
+    name: iOS
+    needs: version
+    uses: ./.github/workflows/tauri-ios.yml
+    secrets: inherit
+
+  android:
+    name: Android
+    needs: version
+    uses: ./.github/workflows/tauri-android.yml
+    secrets: inherit
+
+  publish:
+    name: Publish
+    needs: [version, build, ios, android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the tag's message is the release's text
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: deepwater-tauri-*
+          path: assets
+          merge-multiple: true
+      - name: Checksums (one file over every asset)
+        run: |
+          set -e
+          cd assets
+          rm -f SHA256SUMS.txt
+          ls -la
+          for f in "Deepwater-${{ needs.version.outputs.version }}-macos.dmg" "Deepwater-${{ needs.version.outputs.version }}-win64-setup.exe" \
+                   "Deepwater-${{ needs.version.outputs.version }}-linux.AppImage" "Deepwater-${{ needs.version.outputs.version }}-ios.ipa" \
+                   "Deepwater-${{ needs.version.outputs.version }}-android.apk"; do
+            test -f "$f" || { echo "::error::$f is missing"; exit 1; }
+          done
+          # written beside, then moved in: the file never lists itself
+          sha256sum * > "$RUNNER_TEMP/SHA256SUMS.txt"
+          mv "$RUNNER_TEMP/SHA256SUMS.txt" SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-from-tag \
+            --title "Deepwater ${{ needs.version.outputs.version }}" assets/*
+      - name: Tell the running apps
+        if: env.NTFY_TOPIC != ''
+        run: curl -sf -d "$GITHUB_REF_NAME" "https://ntfy.sh/$NTFY_TOPIC"

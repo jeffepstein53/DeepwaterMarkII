@@ -4,7 +4,8 @@ Ce dossier contient le plug-in « deepwater » : il laisse Claude (Claude Code, 
 Deepwater, en lecture seule. Il apporte :
 
 - le serveur MCP `deepwater` (`.mcp.json`), lancé par `scripts/deepwater-mcp.cmd`, qui retrouve seul où Deepwater est
-  installé (`%ProgramFiles%\Deepwater`, sinon `%LOCALAPPDATA%\Programs\Deepwater`) ; pour une copie dézippée ailleurs,
+  installé (`%ProgramFiles%\Deepwater`, où l'installe son installateur, sinon `%LOCALAPPDATA%\Deepwater` ou
+  `%LOCALAPPDATA%\Programs\Deepwater` pour une installation réservée à un utilisateur) ; pour une copie dézippée ailleurs,
   la variable d'environnement `DEEPWATER_EXE` donne le chemin complet de son `Deepwater.exe` ;
 - un mode d'emploi pour Claude (`skills/deepwater/SKILL.md`).
 

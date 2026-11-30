@@ -1,0 +1,71 @@
+/* Account pages: DOM parts styled as the Qt app's acct::dialogStyle / styleMenu / ComboChip. Colours are the CSS variables
+   of acctVars() (the Account palette mapped onto the theme). */
+.acct-page { position: absolute; inset: 0; overflow: hidden; }
+.acct-scroll { position: absolute; left: 0; right: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.acct-scroll::-webkit-scrollbar { width: 0; height: 0; }
+
+.acct-menu-back { position: fixed; inset: 0; z-index: 6000; }
+.acct-menu { position: fixed; background: var(--a-menu-bg); border: 1px solid var(--a-menu-b); color: var(--a-text); font: 12px var(--mono);
+  padding: 4px 0; min-width: 160px; max-height: 70vh; overflow-y: auto; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
+.acct-menu .item { padding: 6px 22px 6px 8px; display: flex; align-items: center; gap: 8px; cursor: default; white-space: nowrap; }
+.acct-menu .item:hover { background: var(--a-menu-sel); color: var(--a-menu-selt); }
+.acct-menu .item.off { color: var(--a-faint); }
+.acct-menu .item.off:hover { background: none; color: var(--a-faint); }
+.acct-menu .item i { width: 10px; height: 10px; flex: none; border-radius: 2px; }
+.acct-menu .item i.on { background: var(--a-accent); }
+.acct-menu .sep { height: 1px; background: var(--a-divider); margin: 4px 8px; }
+
+.acct-chip { height: 26px; display: inline-flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--a-chip-bg); border: 1px solid var(--a-chip-b);
+  border-radius: 3px; color: var(--a-chip-t); font: 400 11px var(--sans); cursor: pointer; white-space: nowrap; }
+.acct-chip:hover { border-color: var(--a-chip-hb); }
+.acct-chip svg { color: var(--a-text); flex: none; }
+
+.acct-dlg-back { position: fixed; inset: 0; z-index: 5500; background: transparent;  /* the Qt dialogs are windows of their own: the page stays as it is behind them */ display: flex; align-items: center; justify-content: center; }
+.acct-dlg { background: var(--a-bg); border: 1px solid var(--a-menu-b); max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); display: flex; flex-direction: column;
+  box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.acct-dlg .body { overflow-y: auto; padding: 20px 24px 12px; display: flex; flex-direction: column; gap: 8px; }
+.acct-dlg.phone .body { padding: 20px 16px 12px; }
+.acct-dlg .foot { padding: 8px 24px 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.acct-dlg.phone .foot { padding: 8px 16px 16px; }
+.acct-title { color: var(--a-text); font: 700 15px var(--mono); letter-spacing: 3px; margin-bottom: 6px; }
+.acct-section { color: var(--a-label); font: 700 10px var(--mono); letter-spacing: 3px; margin-top: 8px; }
+.acct-note { color: var(--a-dim); font: 12px var(--sans); line-height: 1.4; white-space: pre-wrap; }
+.acct-note.error { color: var(--a-err); }
+.acct-note.ok { color: var(--a-ok); }
+.acct-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.acct-field > span { color: var(--a-faint); font: 9px var(--mono); letter-spacing: 3px; }
+.acct-dlg input, .acct-dlg select { background: var(--a-input); border: 1px solid var(--a-input-b); border-radius: 3px; color: var(--a-value);
+  font: 13px var(--mono); padding: 6px 8px; min-height: 32px; width: 100%; outline: none; }
+.acct-dlg input:focus, .acct-dlg select:focus { border-color: var(--a-focus); }
+.acct-dlg input[readonly] { color: var(--a-grey); }
+.acct-dlg input::selection { background: var(--a-sel); }
+.acct-dlg input[type=datetime-local] { color-scheme: inherit; }  /* the theme's scheme (light themes: a light picker) */
+.acct-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; row-gap: 10px; }
+.acct-dlg.phone .acct-grid { grid-template-columns: 1fr; }
+.acct-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.acct-btn { background: transparent; border: 1px solid var(--a-btn-b); border-radius: 3px; color: var(--a-btn); font: 700 11px var(--mono); letter-spacing: 2px;
+  padding: 7px 14px; cursor: pointer; white-space: nowrap; }
+.acct-btn:hover { color: var(--a-text); border-color: var(--a-btn-hb); }
+.acct-btn:disabled { color: var(--a-btn-d); border-color: var(--a-btn-db); cursor: default; }
+.acct-btn.primary { background: var(--a-accent); color: var(--a-on-accent); border-color: transparent; }
+.acct-btn.primary:hover { background: var(--a-accent-h); }
+.acct-btn.primary:disabled { background: var(--a-accent-d); color: var(--a-accent-dt); }
+.acct-btn.on { background: var(--a-on-bg); color: var(--a-on-text); border-color: var(--a-label); }
+.acct-btn.long.on { background: var(--a-long-bg); color: var(--a-long); border-color: var(--a-long-b); }
+.acct-btn.short.on { background: var(--a-short-bg); color: var(--a-short); border-color: var(--a-short-b); }
+.acct-dlg.phone .acct-btn { min-height: 38px; }
+
+.acct-page input.acct-search { position: absolute; background: var(--a-input); border: 1px solid var(--a-input-b); border-radius: 2px; color: var(--a-text);
+  font: 11px var(--mono); letter-spacing: 1px; padding: 2px 6px 2px 28px; outline: none; text-overflow: ellipsis; }
+.acct-page input.acct-search:focus { border-color: var(--a-btn-hb); }
+.acct-page input.acct-search::placeholder { color: var(--a-faint); }
+.acct-mag { position: absolute; pointer-events: none; }
+
+.acct-page input.rc-input { position: absolute; background: var(--a-input); border: 1px solid var(--a-rc-b); border-radius: 3px; color: var(--a-value);
+  font: 16px var(--mono); padding: 0 8px;  /* Qt: 6 px padding + the line edit's 2 px text margin */ outline: none; }
+.acct-page input.rc-input:focus { border-color: var(--a-rc-f); }
+.acct-page input.rc-input::placeholder { color: var(--a-faint); }
+.acct-page input.rc-search { position: absolute; background: var(--a-rc-s); border: 1px solid var(--a-input-b); border-radius: 0; color: var(--a-text);
+  font: 500 13px var(--condensed); padding: 0 6px 0 26px; outline: none; }
+.acct-page input.rc-search:focus { border-color: var(--a-input-b); }
+.acct-page input.rc-search::placeholder { color: var(--a-rc-ph); }

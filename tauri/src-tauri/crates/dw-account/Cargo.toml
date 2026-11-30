@@ -1,0 +1,24 @@
+[package]
+name = "dw-account"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dw-core.workspace = true
+dw-market.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+sha2.workspace = true
+hex.workspace = true
+dirs.workspace = true
+regex = "1"
+sha1 = "0.10"
+# the live bridge folder's file events (the Qt app's QFileSystemWatcher)
+notify = "8"
+base64 = "0.22"

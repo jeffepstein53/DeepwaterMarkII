@@ -1,7 +1,3 @@
-# Build outputs (cmake -B build, the test and sanitizer builds)
-/build/
-/build-*/
-
 # Local tooling and caches
 /.cache/
 /.codegraph/
@@ -14,6 +10,3 @@ __pycache__/
 # AI tab's visual reference image
 /Reference/
 /complex-metallic-cube-showing-futuristic-artificial-intelligence.webp
-
-# Logs of tools run in the source folder
-aqtinstall.log

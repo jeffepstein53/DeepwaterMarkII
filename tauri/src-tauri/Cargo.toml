@@ -1,0 +1,84 @@
+# Deepwater (Tauri 2). The app crate (this package) plus one crate per domain under crates/.
+# Each domain crate exposes `pub fn register(r: &mut dw_core::Registry)`: its RPC methods, sources and start hooks.
+# crates/dw-registry calls them all; only that crate and this one know the full list.
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
+[workspace.package]
+version = "2.5.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[workspace.dependencies]
+dw-core = { path = "crates/dw-core" }
+dw-market = { path = "crates/dw-market" }
+dw-registry = { path = "crates/dw-registry" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.13", features = ["json", "gzip", "brotli", "deflate", "cookies", "stream", "query", "form"] }
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+parking_lot = "0.12"
+futures = "0.3"
+sha2 = "0.10"
+hex = "0.4"
+url = "2"
+log = "0.4"
+dirs = "6"
+
+[package]
+name = "deepwater"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deepwater market terminal"
+
+[lib]
+name = "deepwater_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# the desktop sidecars: not on a phone (iOS and Android cannot start a helper program; the Qt app's CMake `if(NOT IOS)`)
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.build-dependencies]
+# builds the deepwater-llm sidecar (bundle.externalBin) before tauri-build checks it
+dw-llm-helper = { path = "crates/dw-llm-helper" }
+# builds the dw-translate sidecar on macOS (tauri.macos.conf.json bundle.externalBin)
+dw-translate-helper = { path = "crates/dw-translate-helper" }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-fs = "2"
+dw-core.workspace = true
+dw-registry.workspace = true
+# `Deepwater --mcp-stdio` (crates/dw-ai/src/mcp_bridge.rs)
+dw-ai = { path = "crates/dw-ai" }
+# `Deepwater --complete-ml-references` (crates/dw-ml/src/runs.rs complete_references)
+dw-ml = { path = "crates/dw-ml" }
+env_logger = "0.11"
+serde_json.workspace = true
+tokio.workspace = true
+log.workspace = true
+
+# Android: the rpc methods of Deepwater's Kotlin plugin (src/lib.rs `mod android`)
+[target.'cfg(target_os = "android")'.dependencies]
+anyhow.workspace = true
+# Android's trust store for HTTPS (reqwest's rustls-platform-verifier needs the JVM: src/lib.rs `android::init_tls`)
+rustls-platform-verifier = "0.7"
+jni = "0.22"
+ndk-context = "0.1"
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2
+[profile.release]
+lto = "thin"
+codegen-units = 4

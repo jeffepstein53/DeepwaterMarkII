@@ -12,7 +12,11 @@ Every answer of A and B must be identical (a difference = something read after D
 B runs again with a leak planted on purpose (DW_PLANT_LEAK=<tool>: that tool ignores the clock) and that difference must
 be found. Last, refusals: a time asked after D and a tool that only knows the present must be refused.
 
-  python3 tools/check_asof_leaks.py --profile <a DW_PROFILE folder holding data> [--work <scratch folder>]
+  python3 tools/check_asof_leaks.py --profile <a DW_PROFILE folder holding data> [--work <scratch folder>] [--app <binary>]
+
+--app: the Deepwater binary to drive. Default: the Tauri app's bundle (tauri/src-tauri/target/release, then debug:
+bundle/macos/Deepwater.app/Contents/MacOS/deepwater, built with `npx tauri build [--debug] --bundles app`), else the
+Qt build (build/Deepwater.app) while it still exists. Every hook set here exists in both apps.
 
 Never point --profile at the user's own data: it is only read (copied), but use a scratch profile anyway.
 A day's archive that begins before D (D not at midnight) is left as it is: its minutes after D are not made up, so a
@@ -52,6 +56,18 @@ def calls_at(d_text):
 
 
 REFUSED = {11, 12, 16}   # indexes of the calls above that must be refused
+
+
+def default_app():
+    """The Tauri app's bundled binary (release, then debug), else the Qt app's build while it exists."""
+    tauri = os.path.join(ROOT, "tauri", "src-tauri", "target")
+    for p in [os.path.join(tauri, b, "bundle", "macos", "Deepwater.app", "Contents", "MacOS", "deepwater") for b in ("release", "debug")] + \
+             [os.path.join(tauri, b, "deepwater.exe") for b in ("release", "debug")] + \
+             [os.path.join(tauri, b, "deepwater") for b in ("release", "debug")] + \
+             [os.path.join(ROOT, "build", "Deepwater.app", "Contents", "MacOS", "Deepwater")]:
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return os.path.join(tauri, "release", "bundle", "macos", "Deepwater.app", "Contents", "MacOS", "deepwater")
 
 
 def stamp_id(d_text):
@@ -162,7 +178,7 @@ def first_diff(a, b):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--profile", required=True)
-    ap.add_argument("--app", default=os.path.join(ROOT, "build", "Deepwater.app", "Contents", "MacOS", "Deepwater"))
+    ap.add_argument("--app", default=default_app(), help="the Deepwater binary (default: the Tauri bundle, see above)")
     ap.add_argument("--work", default=os.path.join(os.environ.get("TMPDIR", "/tmp"), "asof-leaks"))
     ap.add_argument("--moments", nargs="*", default=["2026-11-10 00:00", "2026-11-14 13:20"])
     ap.add_argument("--plant", default="get_technical_data", help="the tool whose clock is switched off for the check of the check")

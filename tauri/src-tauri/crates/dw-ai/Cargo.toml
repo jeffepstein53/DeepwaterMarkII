@@ -1,0 +1,30 @@
+[package]
+name = "dw-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dw-core.workspace = true
+dw-market.workspace = true
+dw-data = { path = "../dw-data" }
+dw-charts = { path = "../dw-charts" }
+dw-news = { path = "../dw-news" }
+dw-economy = { path = "../dw-economy" }
+dw-llm-helper = { path = "../dw-llm-helper" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+futures.workspace = true
+sha2.workspace = true
+hex.workspace = true
+url.workspace = true
+reqwest.workspace = true
+regex = "1"
+fancy-regex = "0.14"
+uuid = { version = "1", features = ["v4"] }
+libc = "0.2"

@@ -1,0 +1,34 @@
+.dw-app { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+/* iOS / Android: clear of the status bar, the notch and the home indicator (0 elsewhere) */
+.dw-app { inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.dw-header { position: relative; flex: none; user-select: none; }
+.dw-header button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; }
+.dw-header .row1 { position: relative; height: 44px; background: var(--header-bg); border-bottom: 1px solid var(--border); box-sizing: border-box; }
+.dw-header .word { position: absolute; left: 54px; top: 0; font: 800 15px/44px var(--mono); letter-spacing: 4.5px; color: var(--text); }
+.dw-header .tabs { position: absolute; top: 0; height: 43px; display: flex; gap: 4px; }
+.dw-header .tab { position: relative; height: 43px; font: 700 12px var(--mono) !important; color: var(--text-dim); white-space: nowrap; }
+.dw-header .tab:hover { color: var(--text); }
+.dw-header .tab.on { color: var(--accent); }
+.dw-header .tab.on::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; background: var(--accent); }
+.dw-header .right { position: absolute; right: 16px; top: 0; height: 43px; display: flex; align-items: center; gap: 4px; }
+.dw-header .clock { font: 500 12px var(--mono); letter-spacing: .5px; color: var(--text); margin-right: 4px; white-space: pre; }
+.dw-header .utc { font: 11px var(--mono); color: var(--text-mute); margin-right: 12px; }
+.dw-header .icon { height: 26px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-dim); border-radius: 3px; }
+.dw-header .icon:hover { background: var(--panel-alt); color: var(--accent); }
+.dw-header .icon .ring { width: 15.2px; height: 15.2px; box-sizing: border-box; border: 1.6px solid currentColor; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: 800 11px/1 var(--mono); padding-top: .5px; }
+.dw-header .row2 { position: relative; height: 32px; background: var(--subheader-bg); border-bottom: 1px solid var(--border); box-sizing: border-box; display: flex; align-items: center; }
+.dw-header .subs { display: flex; gap: 4px; padding-left: 16px; flex: none; }
+.dw-header .sub { height: 24px; font-family: var(--mono) !important; font-weight: 500 !important; color: var(--text-dim); border-radius: 2px; white-space: nowrap; border: 1px solid transparent !important; }
+.dw-header .sub:hover { background: var(--panel-alt); color: var(--text); }
+.dw-header .sub.on { background: var(--accent-dim); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 43%, transparent) !important; }
+.dw-header .desc { flex: 1; min-width: 0; margin: 0 16px 0 24px; text-align: right; font: 12px var(--sans); color: var(--text-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dw-pages { position: relative; flex: 1; min-height: 0; }
+.dw-page { position: absolute; inset: 0; overflow: hidden; }
+.dw-page[hidden] { display: none; }
+.dw-header.compact .crow { position: relative; height: 48px; background: var(--header-bg); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 8px 0 4px; gap: 8px; }
+.dw-header .menu { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--text); border-radius: 3px; flex: none; }
+.dw-header .menu:hover { color: var(--accent); }
+.dw-header .where { flex: 1; min-width: 0; font: 700 12px var(--mono) !important; letter-spacing: 1.4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.dw-header .ctime { font: 500 12px var(--mono); letter-spacing: .5px; color: var(--text-dim); margin-right: 4px; }
+.dw-header.compact .right { position: static; height: 48px; gap: 4px; }
+.dw-placeholder { height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; padding: 40px; font: 12px var(--mono); color: var(--text-mute); }

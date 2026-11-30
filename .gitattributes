@@ -1,0 +1,4 @@
+# test fixtures are compared byte for byte (JSON stringify, CSV, archives): no line-ending conversion on Windows
+tauri/src-tauri/crates/*/tests/** -text
+quant-terminal/test/fixtures/** -text
+docs/charts/pine/** -text

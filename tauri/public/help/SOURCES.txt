@@ -1,0 +1,5 @@
+public/help/
+
+en/*.md, fr/*.md — Deepwater's documentation chapters (start, one per main tab, claude), copied unchanged from the Qt
+app's resources/help (written for Deepwater; licence: same as Deepwater). Read by the documentation window
+(ui/shell/HelpWindow.tsx). Keep both copies in step when a chapter changes.

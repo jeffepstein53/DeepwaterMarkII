@@ -2,7 +2,7 @@
 """Replays an AI environment's tool calls from its journal and checks they give the very same results (step 7 of the
 roadmap, reports/Architecture agents ML évaluation.md).
 
-The journal (<data>/ai/env-N/tool-journal.jsonl, src/ai/Engine.cpp) keeps, for each tool call, its arguments, the
+The journal (<data>/ai/env-N/tool-journal.jsonl, written by dw-ai engine.rs) keeps, for each tool call, its arguments, the
 evaluation clock it ran under (as_of), the tool's clock class and the SHA-256 (16 hex digits) of the exact text the model
 got. A call made in evaluation mode by a tool that answers as of a moment ("asof") must give the same text again at the
 same clock, on the same stored data: this script calls those tools again through the app's MCP server (the stand-in
@@ -34,7 +34,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--journal", required=True)
     ap.add_argument("--profile", required=True, help="the profile whose data the calls read (only copied)")
-    ap.add_argument("--app", default=os.path.join(os.path.dirname(HERE), "build", "Deepwater.app", "Contents", "MacOS", "Deepwater"))
+    ap.add_argument("--app", default=leaks.default_app(), help="the Deepwater binary (default: the Tauri app's bundle, as check_asof_leaks.py)")
     ap.add_argument("--work", default=os.path.join(os.environ.get("TMPDIR", "/tmp"), "replay-journal"))
     ap.add_argument("--backtests", action="store_true")
     args = ap.parse_args()

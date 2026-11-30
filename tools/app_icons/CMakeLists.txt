@@ -1,6 +1,0 @@
-cmake_minimum_required(VERSION 3.21)
-project(app_icons CXX)
-set(CMAKE_CXX_STANDARD 17)
-find_package(Qt6 REQUIRED COMPONENTS Gui Svg)
-add_executable(app_icons main.cpp)
-target_link_libraries(app_icons Qt6::Gui Qt6::Svg)

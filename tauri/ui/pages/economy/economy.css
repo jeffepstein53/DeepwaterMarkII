@@ -1,0 +1,30 @@
+/* Economy › Macro and Economy › Rates (the Qt app's pages/economy). Macro is painted (canvases at the Qt geometry);
+   these rules hold the boxes, the Asset File's scroll area and its compare field. */
+.eco-page { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); overflow: hidden; }
+.eco-topbar-box { position: relative; height: 36px; flex: none; }
+.eco-stack { position: relative; flex: 1; min-height: 0; }
+.eco-macro .eco-stack { background: radial-gradient(circle at 25% 85%, color-mix(in srgb, var(--accent) 4%, var(--bg)), var(--bg) 90%); }
+.eco-globeview { position: absolute; inset: 0; }
+.eco-globeview[hidden] { display: none; }
+.eco-globe { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.eco-menu { position: fixed; z-index: 6000; background: var(--menu-bg); border: 1px solid var(--border-hi); padding: 4px 0; display: flex; flex-direction: column; min-width: 220px; }
+.eco-menu button { background: none; border: 0; text-align: left; padding: 6px 14px; font: 12px var(--sans); color: var(--text); cursor: pointer; }
+.eco-menu button:hover { background: var(--accent-dim); color: var(--accent); }
+
+/* ---- asset file: one canvas in a scroll area (no visible scrollbar, as setupScroll) */
+.eco-file { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; background: var(--bg); }
+.eco-file::-webkit-scrollbar { width: 0; height: 0; }
+.eco-file input.eco-cmp-input, .eco-file input.eco-cmp-input:focus { position: absolute; background: transparent; border: 0; border-radius: 0; outline: none; padding: 0 2px; font: 12px var(--mono); color: var(--text); box-sizing: border-box; }
+.eco-cmp-input::placeholder { color: var(--text-dim); }
+.eco-cmp-clear { position: absolute; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--text-mute) 40%, var(--bg));
+  color: var(--bg); font: 700 9px var(--sans); cursor: pointer; line-height: 16px; }
+.eco-cmp-pop { position: absolute; z-index: 5; background: var(--menu-bg); border: 1px solid var(--border-hi); max-height: 300px; overflow-y: auto; }
+.eco-cmp-pop div { padding: 5px 10px; font: 12px var(--mono); color: var(--text); cursor: pointer; white-space: nowrap; }
+.eco-cmp-pop div:hover { background: var(--accent-dim); color: var(--accent); }
+
+/* ---- shared with Rates */
+.eco-micro { font: 9px var(--mono); letter-spacing: 3px; color: var(--text-mute); text-transform: uppercase; }
+.eco-heading { display: flex; align-items: center; gap: 8px; margin-top: 18px; height: 16px; }
+.eco-heading i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex: none; }
+.eco-heading span { font: 700 11px var(--mono); letter-spacing: 2px; color: var(--accent-text); }
+.eco-heading b { flex: 1; height: 1px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 25%, var(--bg)), color-mix(in srgb, var(--border) 35%, var(--bg))); }

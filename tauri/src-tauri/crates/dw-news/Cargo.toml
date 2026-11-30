@@ -1,0 +1,23 @@
+[package]
+name = "dw-news"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dw-core.workspace = true
+dw-market.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+futures.workspace = true
+regex = "1"
+fancy-regex = "0.14"
+quick-xml = "0.37"
+# the dw-translate helper (Apple Translation, macOS sidecar)
+dw-translate-helper = { path = "../dw-translate-helper" }

@@ -1,0 +1,22 @@
+[package]
+name = "dw-registry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Every domain crate, registered in one place (the Tauri app and the dev bridge share it).
+[dependencies]
+dw-core.workspace = true
+dw-market.workspace = true
+dw-global = { path = "../dw-global" }
+dw-news = { path = "../dw-news" }
+dw-economy = { path = "../dw-economy" }
+dw-positioning = { path = "../dw-positioning" }
+dw-market-tab = { path = "../dw-market-tab" }
+dw-charts = { path = "../dw-charts" }
+dw-account = { path = "../dw-account" }
+dw-data = { path = "../dw-data" }
+dw-ai = { path = "../dw-ai" }
+dw-ml = { path = "../dw-ml" }
+dw-sources = { path = "../dw-sources" }
+dw-app = { path = "../dw-app" }

@@ -1,0 +1,11 @@
+// Every tab registers its pages in its own index.ts (registerPage). Only this file lists the tabs.
+import './global'
+import './news'
+import './economy'
+import './positioning'
+import './market'
+import './charts'
+import './account'
+import './data'
+import './ai'
+import './sources'
