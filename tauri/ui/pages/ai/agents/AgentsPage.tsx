@@ -221,6 +221,14 @@ function CubeCard({ s, skills, memTotal, phone, evalBadge, onChat, onEval }: {
   const steady = s.state === 'Off' || s.state === 'Failed'
   const animating = performance.now() - anim.current.t0 < anim.current.dur + 50
   useAnimationFrame(() => cv.repaint(), 15, (loaded && !steady && frozen == null) || animating)
+  // the frames stop once the light has arrived: one render then, else an emptied cube was redrawn 15 times a second
+  // until something else re-rendered the card
+  const [, setSettled] = useState(0)
+  useEffect(() => {
+    if (!animating) return
+    const h = setTimeout(() => setSettled((x) => x + 1), anim.current.t0 + anim.current.dur + 60 - performance.now())
+    return () => clearTimeout(h)
+  }, [animating, anim.current.t0])
 
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault(); setDrop(false)

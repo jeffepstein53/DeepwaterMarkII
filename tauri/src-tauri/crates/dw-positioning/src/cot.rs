@@ -439,7 +439,8 @@ pub fn due(id: &str) -> bool {
 }
 
 /// Weekly history of one market (both reports merged by date); `deep`: the whole history the CFTC publishes (legacy since
-/// 1986, kept apart from the pages' 5-year history). Answers from memory while young enough.
+/// 1986, kept apart from the pages' 5-year history). Answers from memory while young enough (the 5-year history only:
+/// a whole history, ~2 MB a market, is read once by the Macro data import or an ML dataset, from the HTTP cache).
 pub async fn history(id: &str, deep: bool) -> CotHistory {
     let Some(mk) = market(id) else {
         let mut h = CotHistory::empty(&MARKETS[0]);
@@ -499,8 +500,9 @@ pub async fn history(id: &str, deep: bool) -> CotHistory {
         } else if !error.is_empty() {
             h.warning = error; // one report missing: shown, but asked again next time
         }
-        // only a complete history is kept: a partial one would leave the other report's panels empty for hours
-        if h.ok() && h.warning.is_empty() {
+        // only a complete history is kept: a partial one would leave the other report's panels empty for hours; a whole
+        // history is not kept (every market's since 1986 held ~50 MB after the first Macro data import)
+        if h.ok() && h.warning.is_empty() && !deep {
             done().lock().insert(key.clone(), h.clone());
         }
         return h;
