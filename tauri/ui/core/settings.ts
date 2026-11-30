@@ -12,7 +12,12 @@ export async function loadSettings() {
   try { snap = await call('settings.snapshot') } catch (e) { console.error('[settings]', e); snap = {} }
   on<{ key: string }>('settings', async ({ key }) => {
     if (key.startsWith('keys.') || key.startsWith('secret.')) return
-    try { const v = await call('settings.get', { key }); if (snap[key] !== v) { snap = { ...snap, [key]: v }; notify() } } catch { /* ignore */ }
+    try {
+      const v = await call('settings.get', { key })
+      // French changed from elsewhere: its texts (a chunk of their own, i18n.ts) are loaded before the pages re-mount
+      if (key === 'ui.language' && v === 'fr' && snap[key] !== v) await (await import('./i18n')).loadFrench()
+      if (snap[key] !== v) { snap = { ...snap, [key]: v }; notify() }
+    } catch { /* ignore */ }
   })
 }
 

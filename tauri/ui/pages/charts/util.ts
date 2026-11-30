@@ -2,17 +2,16 @@
 // docs/charts/NOTICE.md) as the Qt port has them (src/pages/charts/Format.{h,cpp}, DataText.cpp): fmtPrice, fmtNum,
 // fmtPct, esc, ticker, exchange, download, plus the timeframe helpers of lib/series.js and tx(), the display-time French
 // of texts built in English by the data layer (Rust).
-import { t, lang, fill } from '../../core/i18n'
-import fr from '../../../i18n/fr.json'
+import { t, lang, fill, frContext } from '../../core/i18n'
 import { inTauri } from '../../core/ipc'
 
 /** QCoreApplication::translate("charts", …) */
 // Qt's disambiguated messages (translate("charts", text, comment)): i18n/fr.json keeps them under "text\u0004comment",
 // and the plain message of such a text under "text\u0004" (scripts/i18n.mjs).
-const FRC = (fr as Record<string, Record<string, string>>).charts ?? {}
-export const tr = (text: string, ...args: unknown[]) => (lang() === 'fr' && FRC[text + '\u0004'] ? fill(FRC[text + '\u0004'], args) : t('charts', text, ...args))
+// (frContext: i18n.ts loads fr.json only for French)
+export const tr = (text: string, ...args: unknown[]) => { const f = lang() === 'fr' ? frContext('charts')[text + '\u0004'] : undefined; return f ? fill(f, args) : t('charts', text, ...args) }
 /** translate("charts", text, comment) */
-export const trc = (text: string, comment: string, ...args: unknown[]) => fill((lang() === 'fr' && FRC[text + '\u0004' + comment]) || text, args)
+export const trc = (text: string, comment: string, ...args: unknown[]) => fill((lang() === 'fr' && frContext('charts')[text + '\u0004' + comment]) || text, args)
 
 export const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)

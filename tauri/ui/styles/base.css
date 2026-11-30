@@ -1,10 +1,10 @@
-@font-face { font-family: 'JetBrains Mono'; src: url('/fonts/JetBrainsMono.ttf') format('truetype'); font-weight: 100 800; font-display: block; }
-@font-face { font-family: 'Inter'; src: url('/fonts/Inter.ttf') format('truetype'); font-weight: 100 900; font-display: block; }
-@font-face { font-family: 'Chakra Petch'; src: url('/fonts/ChakraPetch-SemiBold.ttf') format('truetype'); font-weight: 600; font-display: block; }
-@font-face { font-family: 'Chakra Petch'; src: url('/fonts/ChakraPetch-Bold.ttf') format('truetype'); font-weight: 700; font-display: block; }
-@font-face { font-family: 'Rajdhani'; src: url('/fonts/Rajdhani-Medium.ttf') format('truetype'); font-weight: 500; font-display: block; }
-@font-face { font-family: 'Rajdhani'; src: url('/fonts/Rajdhani-SemiBold.ttf') format('truetype'); font-weight: 600; font-display: block; }
-@font-face { font-family: 'Rajdhani'; src: url('/fonts/Rajdhani-Bold.ttf') format('truetype'); font-weight: 700; font-display: block; }
+@font-face { font-family: 'JetBrains Mono'; src: url('/fonts/JetBrainsMono.woff2') format('woff2'); font-weight: 100 800; font-display: block; }
+@font-face { font-family: 'Inter'; src: url('/fonts/Inter.woff2') format('woff2'); font-weight: 100 900; font-display: block; }
+@font-face { font-family: 'Chakra Petch'; src: url('/fonts/ChakraPetch-SemiBold.woff2') format('woff2'); font-weight: 600; font-display: block; }
+@font-face { font-family: 'Chakra Petch'; src: url('/fonts/ChakraPetch-Bold.woff2') format('woff2'); font-weight: 700; font-display: block; }
+@font-face { font-family: 'Rajdhani'; src: url('/fonts/Rajdhani-Medium.woff2') format('woff2'); font-weight: 500; font-display: block; }
+@font-face { font-family: 'Rajdhani'; src: url('/fonts/Rajdhani-SemiBold.woff2') format('woff2'); font-weight: 600; font-display: block; }
+@font-face { font-family: 'Rajdhani'; src: url('/fonts/Rajdhani-Bold.woff2') format('woff2'); font-weight: 700; font-display: block; }
 
 :root {
   --mono: "JetBrains Mono", ui-monospace, monospace;

@@ -1,6 +1,8 @@
 Fonts (all SIL Open Font License 1.1, from github.com/google/fonts):
-- JetBrainsMono.ttf (variable) — JetBrains Mono, JetBrains s.r.o.
-- Inter.ttf (variable) — Inter, Rasmus Andersson
+- JetBrainsMono.woff2 (variable) — JetBrains Mono, JetBrains s.r.o.
+- Inter.woff2 (variable) — Inter, Rasmus Andersson
 - ChakraPetch-SemiBold/Bold — Chakra Petch, Cadson Demak
 - Rajdhani-Medium/SemiBold/Bold — Rajdhani, Indian Type Foundry
 Licence text: OFL.txt
+The .ttf files of google/fonts converted to WOFF2 as they are (fontTools; every table and glyph kept, hinting too, no
+subsetting): the same fonts, a third of the size. WebKit draws them pixel for pixel as the .ttf files.
