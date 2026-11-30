@@ -335,6 +335,8 @@ struct State {
     last_fetch: Option<DateTime<Utc>>,
     inflight: i32,
     started: bool,
+    /// Feed index → hash of the last body parsed and its parse error: the same body again adds nothing.
+    parsed: HashMap<usize, (u64, String)>,
 }
 fn st() -> &'static Mutex<State> {
     static S: OnceLock<Mutex<State>> = OnceLock::new();
@@ -479,8 +481,21 @@ async fn fetch(i: usize) {
         events::emit("wire", json!({ "added": [] }));
         return;
     }
-    let body = rep.body.clone();
-    let (items, error) = tokio::task::spawn_blocking(move || parse_feed(&body, id, name)).await.unwrap_or_default();
+    let hash = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        rep.body.hash(&mut h);
+        h.finish()
+    };
+    // the body this feed gave last time: its items are all known already (ingest would add none), its error the same
+    let known = st().lock().parsed.get(&i).filter(|(h, _)| *h == hash).map(|(_, e)| e.clone());
+    let (items, error) = match known {
+        Some(error) => (vec![], error),
+        None => {
+            let body = rep.body.clone();
+            tokio::task::spawn_blocking(move || parse_feed(&body, id, name)).await.unwrap_or_default()
+        }
+    };
     {
         let mut s = st().lock();
         s.feeds[i].busy = false;
@@ -489,6 +504,7 @@ async fn fetch(i: usize) {
             s.last_fetch = Some(Utc::now());
         }
         s.inflight -= 1;
+        s.parsed.insert(i, (hash, error));
     }
     if !ingest(items) {
         events::emit("wire", json!({ "added": [] }));

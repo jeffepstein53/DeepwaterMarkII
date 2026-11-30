@@ -1920,7 +1920,7 @@ async fn read_picture(id: &str, it: &dw_news::wire::Item, retry: bool) {
     }
     let bank_id = id.to_string();
     let bytes = picture.unwrap_or_default();
-    let t = tokio::task::spawn_blocking(move || ratetables::read_picture(&crate::ocr::recognize(bytes.as_slice()), &bank_id, f64::NAN)).await;
+    let t = tokio::task::spawn_blocking(move || ratetables::read_picture(&crate::ocr::recognize_kept(bytes.as_slice()), &bank_id, f64::NAN)).await;
     let Ok(t) = t else { return failed(tr("economy", "the picture is not a table"), false) };
     let rate = get(id).map(|b| b.rate).unwrap_or(f64::NAN);
     let off = t.ok() && rate.is_finite() && (t.effective - rate).abs() > 0.35;

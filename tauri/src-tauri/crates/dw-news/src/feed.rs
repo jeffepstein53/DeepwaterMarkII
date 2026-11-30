@@ -433,6 +433,8 @@ struct State {
     loaded: bool,
     save_armed: bool,
     timer: bool,
+    /// Feed URL → hash of the last body parsed and merged: the same body again holds nothing new.
+    parsed: HashMap<String, u64>,
 }
 fn st() -> &'static Mutex<State> {
     static S: OnceLock<Mutex<State>> = OnceLock::new();
@@ -571,25 +573,42 @@ async fn fetch(src: FeedSource, url: String) {
         events::emit("feed", json!({}));
         return;
     }
-    {
+    let hash = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        rep.body.hash(&mut h);
+        h.finish()
+    };
+    // the body this feed gave last time, already parsed and merged: parsing it again would add nothing
+    let same = {
         let mut s = st().lock();
         if rep.stale {
-            s.errors.insert(key, "served from cache after a failure".into());
+            s.errors.insert(key.clone(), "served from cache after a failure".into());
         } else {
             s.errors.remove(&key);
         }
-    }
-    let body = rep.body.clone();
-    let s2 = src.clone();
-    let list = tokio::task::spawn_blocking(move || parse_feed(&body, &s2)).await.unwrap_or_default();
+        s.parsed.get(&key.1) == Some(&hash)
+    };
+    let list = if same {
+        None
+    } else {
+        let body = rep.body.clone();
+        let s2 = src.clone();
+        Some(tokio::task::spawn_blocking(move || parse_feed(&body, &s2)).await.unwrap_or_default())
+    };
     {
         let mut s = st().lock();
         if !rep.from_cache || s.last_refresh.is_none() {
             s.last_refresh = s.last_refresh.max(rep.fetched);
         }
         s.inflight -= 1;
+        if list.is_some() {
+            s.parsed.insert(key.1, hash);
+        }
     }
-    merge(list);
+    if let Some(list) = list {
+        merge(list);
+    }
 }
 
 /// A page showing the feed is on screen: polled (every 30 s for the feeds due) while at least one owner is active.

@@ -277,8 +277,8 @@ fn absorb(rep: &net::Reply) -> Vec<Quote> {
         q.time = m.get("regularMarketTime").and_then(|x| x.as_f64()).unwrap_or(0.0) as i64;
         q.currency = m.get("currency").and_then(|x| x.as_str()).unwrap_or("").into();
         q.exchange_tz = m.get("exchangeTimezoneName").and_then(|x| x.as_str()).unwrap_or("").into();
-        let ts = r0["timestamp"].as_array().cloned().unwrap_or_default();
-        let cl = r0.pointer("/indicators/quote/0/close").and_then(|c| c.as_array()).cloned().unwrap_or_default();
+        let ts: &[serde_json::Value] = r0["timestamp"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+        let cl: &[serde_json::Value] = r0.pointer("/indicators/quote/0/close").and_then(|c| c.as_array()).map(|a| a.as_slice()).unwrap_or(&[]);
         for (t, c) in ts.iter().zip(cl.iter()) {
             if let (Some(t), Some(c)) = (t.as_f64(), c.as_f64()) {
                 q.spark_t.push(t as i64);
@@ -319,11 +319,11 @@ pub async fn daily_closes(symbols: &[String], range: &str) -> Vec<DailyCloses> {
             continue;
         }
         let Ok(v) = rep.json::<serde_json::Value>() else { continue };
-        for o in v.pointer("/spark/result").and_then(|r| r.as_array()).cloned().unwrap_or_default() {
+        for o in v.pointer("/spark/result").and_then(|r| r.as_array()).map(|a| a.as_slice()).unwrap_or(&[]) {
             let Some(r0) = o.pointer("/response/0") else { continue };
             let off = r0.pointer("/meta/gmtoffset").and_then(|x| x.as_i64()).unwrap_or(0);
-            let ts = r0["timestamp"].as_array().cloned().unwrap_or_default();
-            let cl = r0.pointer("/indicators/quote/0/close").and_then(|c| c.as_array()).cloned().unwrap_or_default();
+            let ts: &[serde_json::Value] = r0["timestamp"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+            let cl: &[serde_json::Value] = r0.pointer("/indicators/quote/0/close").and_then(|c| c.as_array()).map(|a| a.as_slice()).unwrap_or(&[]);
             let mut d = DailyCloses { symbol: app_symbol(o["symbol"].as_str().unwrap_or("")), dates: vec![], closes: vec![] };
             for (t, c) in ts.iter().zip(cl.iter()) {
                 let (Some(t), Some(c)) = (t.as_i64(), c.as_f64()) else { continue };
