@@ -10,7 +10,7 @@ import { num, pct as fpct, whole, signedNum } from '../../../core/format'
 import { t, locale } from '../../../core/i18n'
 import { Tip } from '../../../kit/Tip'
 import { risk, type RiskData } from '../../../api/positioning'
-import { PkPage, TitleBar, useWidth } from '../kit/kit'
+import { PkPage, TitleBar, useWidth, usePulse30 } from '../kit/kit'
 import { F, text, measure, elide, wrap, roundRect } from '../kit/draw'
 
 const tp = (s: string, ...a: unknown[]) => t('positioning', s, ...a)
@@ -228,6 +228,8 @@ const KHEAD = 36, KROW = 74.3, KPHONE = 86
 function Components({ d, hoverRow }: { d: RiskData | undefined; hoverRow: number }) {
   const [row, setRow] = useState(-1)
   const [titleTip, setTitleTip] = useState('')
+  const pulseBox = useRef<HTMLDivElement>(null)
+  usePulse30(pulseBox)
   const hr = row >= 0 ? row : hoverRow
   const rowH = (W: number, H: number) => (W < 520 ? KPHONE : Math.min(104, KROW + Math.max(0, H - 797) / 7))
   const ref = useCanvas((g, W, H) => {
@@ -270,7 +272,7 @@ function Components({ d, hoverRow }: { d: RiskData | undefined; hoverRow: number
     if (!d?.components.length) text(g, d?.error ? tp(d.error) : tp('Loading…'), W / 2, KHEAD + (H - KHEAD) / 2, F.mono(11), map('#7c7972'), 'center')
   }, [d, hr, titleTip])
   return (
-    <div style={{ position: 'absolute', inset: 0 }} onMouseMove={(e) => {
+    <div ref={pulseBox} style={{ position: 'absolute', inset: 0 }} onMouseMove={(e) => {
       const r = e.currentTarget.getBoundingClientRect(), y = e.clientY - r.top - KHEAD, rh = rowH(r.width, r.height)
       setRow(y >= 0 && y < 7 * rh ? Math.floor(y / rh) : -1)
     }} onMouseLeave={() => setRow(-1)}>

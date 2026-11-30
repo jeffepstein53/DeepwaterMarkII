@@ -68,7 +68,7 @@ export class Globe extends Painted {
     const dt = Math.min(0.25, dtMs / 1000)
     this.spin -= 14 * dt; if (this.spin < -180) this.spin += 360
     this.sweep -= 23 * dt; if (this.sweep < 0) this.sweep += 360
-    this.update()
+    this.repaintNow()
   }
   centre() { return { x: this.w / 2, y: this.h / 2 - 5 } }
   radius() { return Math.min(330, 0.3 * Math.min(this.w, this.h)) }

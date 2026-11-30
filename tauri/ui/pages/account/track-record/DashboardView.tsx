@@ -1,6 +1,8 @@
 // DASHBOARD view (the Qt app's TrDashboard): five KPI cards, the performance score radar, the cumulative P&L, month /
 // quarter / last trades bars and the automated read.
+import { useState, type ReactNode } from 'react'
 import { t, lang } from '../../../core/i18n'
+import { useInterval } from '../../../core/page'
 import { num } from '../../../core/format'
 import { mix, alpha, isDark } from '../../../core/theme'
 import { PaintPanel } from '../PaintPanel'
@@ -113,7 +115,14 @@ export function dashboardLayout(W: number, H: number, d: TrData): DashLayout {
   return { kpi, score, cum, month, quarter, last, read: box(10, y, W - 20, readH), height: y + readH + 10, phone }
 }
 
-export function DashboardView({ d, L, play, tick }: { d: TrData; L: DashLayout; play: number; tick: number }) {
+/** The score panel's pulsing dot (10 fps): only this panel renders again on its ticks, not the page. */
+function Pulse({ children }: { children: (phase: number) => ReactNode }) {
+  const [tick, setTick] = useState(0)
+  useInterval(() => setTick((x) => x + 1), 100)
+  return <>{children((tick % 10) / 10)}</>
+}
+
+export function DashboardView({ d, L, play }: { d: TrData; L: DashLayout; play: number }) {
   const s = d.stats, cc = d.currency
   const k = c()
   const kt = [t('account', 'NET P&L'), t('account', 'TRADE WIN %'), t('account', 'PROFIT FACTOR'), t('account', 'MAX DRAWDOWN'), t('account', 'AVG WIN / LOSS TRADE')]
@@ -192,7 +201,6 @@ export function DashboardView({ d, L, play, tick }: { d: TrData; L: DashLayout; 
     },
   ]
   const scoreTip = t('account', 'Deepwater\'s own score, not an industry standard. Each axis is put on a 0–100 scale:\nWin % = win rate · Profit factor = PF ÷ 3 · Avg win/loss = ratio ÷ 2.5 ·\nRecovery factor = net P&L ÷ max drawdown ÷ 5 · Max drawdown = 100 at 0%, 0 at −50% ·\nConsistency = share of profitable months. Score = plain average of the six.\nGreen dots: axes at 70 or more.')
-  const phase = (tick % 10) / 10
   const bucket = (kind: number) => (g: CanvasRenderingContext2D, r: R, mouse: { x: number; y: number } | null, anim: number) => {
     const plot = rect(74, 43, r.w - 74 - 21, r.h - 43 - 41)
     const labels: string[] = [], values: number[] = [], counts: number[] = [], titles: string[] = []
@@ -229,7 +237,7 @@ export function DashboardView({ d, L, play, tick }: { d: TrData; L: DashLayout; 
         <PaintPanel key={i} box={b} title={kt[i]} info={tips[i]} titleColor={k.grey} titlePx={10} titleSp={2.1} play={play}
           deps={[d]} paint={(g, r, _m, anim) => kpiPaint[i](g, r, anim)} />
       ))}
-      <PaintPanel box={L.score} highlight play={play} deps={[d, phase]} tip={scoreTip} paint={(g, r0, _m, anim) => {
+      <Pulse>{(phase) => <PaintPanel box={L.score} highlight play={play} deps={[d, phase]} tip={scoreTip} paint={(g, r0, _m, anim) => {
         const dy = Math.max(0, (r0.h - 386) / 2)
         const r = rect(0, 0, r0.w, 386)
         const a = 0.55 + 0.45 * (0.5 + 0.5 * Math.cos(phase * 2 * Math.PI))
@@ -266,7 +274,7 @@ export function DashboardView({ d, L, play, tick }: { d: TrData; L: DashLayout; 
           ? t('account', 'This app\'s own average of the six metrics above (sample trades) — not an industry-standard score.')
           : t('account', 'This app\'s own average of the six real metrics above — not an industry-standard score.'))
         g.restore()
-      }} />
+      }} />}</Pulse>
       <PaintPanel box={L.cum} hoverable title={t('account', 'TRADE NET CUMULATIVE P&L')} info={t('account', 'Running total of the net P&L, one point per trading day.')}
         titleColor={k.grey} titlePx={10} titleSp={2.1} deps={[d]} paint={(g, r, mouse) => {
           const days = s.days, n = days.length

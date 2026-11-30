@@ -34,6 +34,11 @@ export abstract class Painted {
     if (this.raf || !this.host) return
     this.raf = requestAnimationFrame(() => { this.raf = 0; this.host?.repaint() })
   }
+  /** Repaint now (an animation step already inside a frame: update() would wake the webview for one more frame). */
+  repaintNow() {
+    if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0 }
+    this.host?.repaint()
+  }
   setCursor(c: string) { if (c !== this._cursor) { this._cursor = c; this.host?.setCursor(c) } }
   showTip(text: string) { this.host?.setTip(text ? { text, x: this.cx, y: this.cy } : null) }
   hideTip() { this.host?.setTip(null) }

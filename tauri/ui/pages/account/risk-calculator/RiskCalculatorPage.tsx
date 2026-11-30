@@ -162,8 +162,9 @@ export default function RiskCalculatorPage() {
     window.addEventListener('mousedown', f, true)
     return () => window.removeEventListener('mousedown', f, true)
   }, [])
-  const [tick, setTick] = useState(0)
-  useInterval(() => setTick((x) => x + 1), 100)   // title dot pulse and block cursor blink
+  // title dot pulse and block cursor blink: the title canvas alone is painted again (the page is not rendered again)
+  const tick = useRef(0)
+  useInterval(() => { tick.current++; titleRef.repaint() }, 100)
   // the balance defaults to the selected account's when nothing was typed yet
   useEffect(() => {
     if (balance) return
@@ -307,7 +308,7 @@ export default function RiskCalculatorPage() {
     roundRect(g, rect(15.5, 11.5, 9, 12), 1); g.strokeStyle = M('#4d4201'); g.lineWidth = 1; g.stroke()
     g.fillStyle = M('#4d4201'); g.fillRect(17, 13, 6, 3)
     for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) g.fillRect(17 + i * 4, 17.5 + j * 2, 2, 1.2)
-    const ph = (tick * 0.1) % 1, a = 0.5 + 0.5 * Math.cos(ph * 2 * Math.PI)
+    const ph = (tick.current * 0.1) % 1, a = 0.5 + 0.5 * Math.cos(ph * 2 * Math.PI)
     g.fillStyle = mix(M('#7a7819'), M('#efd632'), a); g.beginPath(); g.arc(38, 17, 3, 0, Math.PI * 2); g.fill()
     const tf = mono(10, false, 2.3)
     setFont(g, tf); g.fillStyle = k.faint
@@ -315,7 +316,7 @@ export default function RiskCalculatorPage() {
     if (phone) title = elide(g, title, w - 50 - 24)
     text(g, 50, 21, title)
     const tw = textW(g, title)
-    if (Math.floor(tick * 100 / 530) % 2 === 0) { g.fillStyle = M('#fbd911'); g.fillRect(50 + tw + 3, 11, 7, 12) }
+    if (Math.floor(tick.current * 100 / 530) % 2 === 0) { g.fillStyle = M('#fbd911'); g.fillRect(50 + tw + 3, 11, 7, 12) }
     if (phone) return
     const badge = t('account', '• %1 · DETERMINISTIC MATH', sp.display)
     setFont(g, mono(9, true, 1.0))
@@ -323,7 +324,7 @@ export default function RiskCalculatorPage() {
     const br = rect(w - 15 - bw, 9.5, bw, 18)
     roundRect(g, br, 2); g.fillStyle = M('#1a1503'); g.fill(); g.strokeStyle = M('#544b03'); g.stroke()
     g.fillStyle = M('#e8d27a'); textIn(g, br, A.C, badge)
-  }, [tick, phone, sp.display, W])
+  }, [phone, sp.display, W])
 
   const cardPaint = (reward: boolean) => (g: CanvasRenderingContext2D) => {
     const v = reward ? m.reward : m.riskAmt

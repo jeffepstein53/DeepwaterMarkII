@@ -13,6 +13,7 @@ import { fundamentalScores, fundamentalCompare, fundamentalRead, type Fundamenta
 import { macroEnsure } from '../../../api/macro'
 import { checksList } from '../../../api/rates'
 import { Painted, useSize, compact as isCompact } from '../kit/Painted'
+import type { CanvasRef } from '../../../core/canvas'
 import { drawFlag, useImages } from '../kit/images'
 import { M, adv, text, textIn, fill, elide, ellipse, poly, wrapLines, lineH, alpha, mix, fixed, AL, R, inR, ok, dash, type G } from '../kit/qp'
 import { col, tw, mono, sans, prose, bankShortName } from './style'
@@ -190,6 +191,15 @@ export default function FundamentalPage() {
   const pageHover = (b: B, inner: B) => hoverHook ? { x: hoverHook.x - b[0] - inner[0], y: hoverHook.y - 37 - b[1] - inner[1] + (scrollRef.current?.scrollTop ?? 0) } : null
   const abs = (b: B) => ({ position: 'absolute' as const, left: b[0], top: b[1], width: b[2], height: b[3] })
   const c = col()
+  // the label's blinking cursor: only its block is painted again (by the page canvas's own paint, clipped), not the
+  // whole page canvas twice a second
+  const fileCanvas = useRef<CanvasRef | null>(null)
+  const firstCursor = useRef(true)
+  useEffect(() => {
+    if (firstCursor.current) { firstCursor.current = false; return }
+    const lab = tw('MACRO FILE · %1', meta ? tw(meta.country) : sel)
+    fileCanvas.current?.repaintRect(x0 + 14 + Math.floor(adv(mono(10, 400, 3), lab)) + 2, 120 + dy, 7, 12)
+  }, [cursor2])
   return (
     <div className="mk-page" style={{ background: c.page }}>
       <div ref={rootRef} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} />
@@ -220,7 +230,7 @@ export default function FundamentalPage() {
       <div ref={scrollRef} className="mk-scroll" style={{ position: 'absolute', left: 0, right: 0, top: 37, bottom: 0 }}>
         <div style={{ position: 'relative', height }}>
           <div style={{ position: 'absolute', inset: 0 }}>
-            <Painted deps={[sel, meta, cursor2, detail, inputs, status, width, height, x0, leftW]} cursor="default"
+            <Painted deps={[sel, meta, detail, inputs, status, width, height, x0, leftW]} cursor="default" canvasRef={(r) => { fileCanvas.current = r }}
               onDown={(m) => { if (inR(btn, m.x, m.y)) setDetail((d) => !d) }}
               paint={(g, W) => {
                 fill(g, R(0, 0, W, height), c.page)

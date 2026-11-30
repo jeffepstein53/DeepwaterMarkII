@@ -198,7 +198,7 @@ export class Ticker extends Painted {
     if (this.paused || !this.strip) return
     this.offset += (40 * Math.min(100, dtMs)) / 1000
     if (this.offset >= this.stripW) this.offset -= this.stripW
-    this.update()
+    this.repaintNow()
   }
   paint(g: CanvasRenderingContext2D, Wd: number, H: number) {
     fill(g, 0, 0, Wd, H, M('#060302'))

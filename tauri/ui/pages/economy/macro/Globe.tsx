@@ -121,13 +121,17 @@ export const Globe = forwardRef<GlobeHandle, Props>(function Globe(props, ref) {
     if (s.dirty) paint()
   }, 10)
 
+  // one observer for the canvas's life (it was made again at every render of the page, and a new observer reports the
+  // size at once: one more full paint at each of the page's half-second blinks)
+  const paintRef = useRef(paint)
+  paintRef.current = paint
   useEffect(() => {
     const c = canvas.current
     if (!c) return
-    const ro = new ResizeObserver(() => { st.current.dirty = true; paint() })
+    const ro = new ResizeObserver(() => { st.current.dirty = true; paintRef.current() })
     ro.observe(c)
     return () => ro.disconnect()
-  })
+  }, [])
 
   const pos = (e: React.MouseEvent) => { const r = canvas.current!.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as [number, number] }
   const isoAt = (x: number, y: number) => {

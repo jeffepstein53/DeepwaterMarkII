@@ -27,6 +27,9 @@ export class StrengthView {
   vis: Vis = { first: 0, last: -1, lo: -1, hi: 1, ok: false }
   ends: ([number, number] | null)[] = []
   zone = ''
+  // what the overlay drew last (its pulse frames repaint only the pulses' box: see overlayRect)
+  private drawnEnds: ([number, number] | null)[] = []
+  private drawnHover = false
   private partsCache = new Map<number, Parts>()
   private partsZone = ''
 
@@ -278,9 +281,20 @@ export class StrengthView {
   }
 
   // ---- per frame: pulsing rings, crosshair
+  /** The box a pulse frame must paint again: the end pulses, now and as last drawn; undefined when the overlay must be
+   *  painted whole (a hover crosshair now or on the last paint). */
+  overlayRect(): R | undefined {
+    if (this.hover || this.drawnHover) return undefined
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (const at of [...this.ends, ...this.drawnEnds]) if (at) { x0 = Math.min(x0, at[0]); y0 = Math.min(y0, at[1]); x1 = Math.max(x1, at[0]); y1 = Math.max(y1, at[1]) }
+    const m = 16   // the pulse ring grows to 14 px, plus its line
+    return x0 > x1 ? rect(0, 0, 0, 0) : rect(x0 - m, y0 - m, x1 - x0 + 2 * m, y1 - y0 + 2 * m)
+  }
   paintOverlay(g: CanvasRenderingContext2D) {
+    this.drawnEnds = []; this.drawnHover = false
     const v = this.vis
     if (!v.ok || !this.data) return
+    this.drawnEnds = this.ends.slice()
     const ccys = this.data.currencies
     const pr = this.plotRect()
     const ph = (Date.now() % PULSE_MS) / PULSE_MS
@@ -293,6 +307,7 @@ export class StrengthView {
       L.disc(g, at[0], at[1], 3, col)
     })
     if (!this.hover || !L.inR(this.hoverRect(), this.mouse.x, this.mouse.y)) return
+    this.drawnHover = true
     const n = this.size()
     const hb = Math.max(v.first, Math.min(Math.round(this.barAt(this.mouse.x)), Math.min(n - 1, v.last)))
     const x = Math.round(this.xOf(hb)) + 0.5

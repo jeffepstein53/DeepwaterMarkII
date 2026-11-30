@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../../../core/i18n'
 import { num } from '../../../core/format'
 import { get as getSetting, set as setSetting } from '../../../core/settings'
-import { hook, useEvent, useInterval, usePageActive } from '../../../core/page'
+import { hook, useEvent, usePageActive } from '../../../core/page'
 import { onAccent, useThemeRevision } from '../../../core/theme'
 import * as api from '../../../api/account'
 import { PaintPanel } from '../PaintPanel'
@@ -45,7 +45,6 @@ export default function TrackRecordPage() {
   const [strat, setStrat] = useState('')
   const [v, setV] = useState<api.View | null>(null)
   const [play, setPlay] = useState(0)
-  const [tick, setTick] = useState(0)
   const [scrollTop, setScrollTop] = useState(0)
   const [outcome, setOutcome] = useState(0)
   const [query, setQuery] = useState('')
@@ -69,7 +68,6 @@ export default function TrackRecordPage() {
     shownError.current = v.journalError
     message(t('account', 'Trading journal'), v.journalError)
   }, [active, v?.journalError])
-  useInterval(() => setTick((x) => x + 1), viewIdx === 0 ? 100 : null)
 
   const acc = v?.account ?? null
   const d: TrData = useMemo(() => ({
@@ -195,7 +193,7 @@ export default function TrackRecordPage() {
               cursor={(p) => (d.total === 0 && (inside(eb.imp, p) || inside(eb.log, p)) ? 'pointer' : 'default')}
               onClick={(p) => { if (d.total !== 0) return; if (inside(eb.imp, p)) importTrades(); else if (inside(eb.log, p)) logTrade() }}
               paint={(g) => paintEmpty(g, eb, d)} />
-          ) : viewIdx === 0 && dashL ? <DashboardView d={d} L={dashL} play={play} tick={tick} />
+          ) : viewIdx === 0 && dashL ? <DashboardView d={d} L={dashL} play={play} />
             : viewIdx === 1 && logL ? <TradeLogView d={d} L={logL} rows={rows} outcome={outcome} setOutcome={setOutcome} query={query} setQuery={setQuery}
               viewport={viewport} onEdit={(id) => logTrade(id)} onDelete={deleteTrade} />
             : advL ? <AdvancedView d={d} L={advL} play={play} pct={pct} setPct={setPct} /> : null}

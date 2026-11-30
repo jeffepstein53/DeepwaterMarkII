@@ -12,7 +12,8 @@ export interface PaintedProps {
   box: R
   paint: (g: CanvasRenderingContext2D, w: number, h: number) => void
   deps?: unknown[]
-  handle?: MutableRefObject<(() => void) | null>
+  /** set to a repaint function: of the whole canvas, or only of a rect (CSS px; the paint is clipped to it) */
+  handle?: MutableRefObject<((r?: R) => void) | null>
   onMove?: (x: number, y: number) => void
   onLeave?: () => void
   onDown?: (x: number, y: number, e: React.MouseEvent) => void
@@ -34,7 +35,7 @@ export function Painted(p: PaintedProps) {
   const [fr, setFr] = useState(fontsRevision())
   useEffect(() => { const f = () => setFr(fontsRevision()); fontSubs.add(f); return () => { fontSubs.delete(f) } }, [])
   const ref = useCanvas(p.paint, [...(p.deps ?? []), p.box.w, p.box.h, fr])
-  if (p.handle) p.handle.current = () => ref.repaint()
+  if (p.handle) p.handle.current = (r) => (r ? ref.repaintRect(r.x, r.y, r.w, r.h) : ref.repaint())
   useEffect(() => () => { if (p.handle) p.handle.current = null }, [])
   useFinger(ref, p.finger, p.touch)
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)

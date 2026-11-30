@@ -1,8 +1,9 @@
 // React parts of the Positioning kit (the Qt app's PosKit widgets): page root with the mapped colour variables, title
 // bar, footer, segmented controls, section headings, a checkable popup menu.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { map, alpha, isDefault, onAccent, useThemeRevision } from '../../../core/theme'
 import { t } from '../../../core/i18n'
+import { useAnimationFrame } from '../../../core/page'
 import { Tip } from '../../../kit/Tip'
 import './kit.css'
 
@@ -42,12 +43,30 @@ function arcPath(cx: number, cy: number, r: number, a0: number, a1: number) {
   return `M${p(a1)}A${r} ${r} 0 0 1 ${p(a0)}`
 }
 
+/** The pulsing dots (CSS pk-pulse: a background and a shadow, which WebKit paints again on every display refresh, 60 to
+ *  120 times a second) are held and stepped from here at 30 fps while the page is visible: the same keyframes and
+ *  easing, sampled at 30 fps (the Qt app's animation rule). */
+export function usePulse30(root: RefObject<HTMLElement | null>, enabled = true) {
+  useAnimationFrame(() => {
+    const el = root.current
+    if (!el) return
+    const now = performance.now()
+    for (const a of el.getAnimations({ subtree: true })) {
+      if ((a as CSSAnimation).animationName !== 'pk-pulse') continue
+      if (a.playState !== 'paused') a.pause()
+      a.currentTime = now % 2000
+    }
+  }, 30, enabled)
+}
+
 /** [icon] ● TITLE — SUBTITLE ▌ … [right]. */
 export function TitleBar({ icon, title, pulse = false, badge, badgeDot = false, right, height = 34, cursor = true }: {
   icon: IconKind; title: string; pulse?: boolean; badge?: string; badgeDot?: boolean; right?: ReactNode; height?: number; cursor?: boolean
 }) {
+  const root = useRef<HTMLDivElement>(null)
+  usePulse30(root, pulse)
   return (
-    <div className="pk-title" style={{ height }}>
+    <div ref={root} className="pk-title" style={{ height }}>
       <Icon kind={icon} />
       <i className={`dot${pulse ? ' pulse' : ''}`} />
       <span className="name">{title}{cursor ? <i className="pk-cursor" /> : null}</span>
