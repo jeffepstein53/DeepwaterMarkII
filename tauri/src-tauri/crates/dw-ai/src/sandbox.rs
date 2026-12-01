@@ -8,10 +8,13 @@
 //!     no socket at all (seccomp), so no network and no D-Bus / X11; no ptrace, no chmod / chown / xattr of the user's
 //!     files. A kernel without Landlock (before 5.13, or with it disabled) still gets the seccomp filter, but then
 //!     `sandboxed()` is false and the chat says so.
-//!   - Windows (sandbox/windows.rs): an AppContainer with no capability (no network, not even loopback; no access to the
-//!     user's files, only to what grants "ALL APPLICATION PACKAGES" or the container: the system, Program Files, and the
-//!     model file and runner, granted read access by their ACL), implicitly low integrity, inside a job object (killed
-//!     with the app, one process only, no breakaway, UI limits). If any of it fails the runner is not started.
+//!   - Windows (sandbox/windows.rs, OFF unless DW_WINDOWS_SANDBOX=1): an AppContainer with no capability (no network,
+//!     not even loopback; no access to the user's files, only to what grants "ALL APPLICATION PACKAGES" or the
+//!     container: the system, Program Files, and the model file and runner, granted read access by their ACL),
+//!     implicitly low integrity, inside a job object (killed with the app, one process only, no breakaway, UI limits).
+//!     Not on by default yet: on Windows CI the contained process starts but could not read the file granted to it
+//!     (test container_refuses_files_programs_and_network, run with --ignored). Off, the runner starts unconfined as
+//!     before, and the chat says so.
 //!
 //! Nothing in the environment folder either: the runner writes no file (it answers on stdout), and a folder it could
 //! write would let it plant links the unsandboxed app then follows (conversation.json, the journal, mcp.json and its
@@ -36,10 +39,20 @@ pub fn sandboxed() -> bool {
     {
         linux::enforced()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     {
-        cfg!(any(target_os = "macos", windows))
+        windows_sandbox_on()
     }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        cfg!(target_os = "macos")
+    }
+}
+
+/// The Windows AppContainer, only when asked for (DW_WINDOWS_SANDBOX=1) until it is shown to load a model (above).
+#[cfg(windows)]
+fn windows_sandbox_on() -> bool {
+    std::env::var("DW_WINDOWS_SANDBOX").ok().as_deref() == Some("1")
 }
 
 /// A started runner: its pipes (taken by the engine) and the process.
@@ -51,14 +64,12 @@ pub struct Runner {
 }
 
 enum Proc {
-    #[cfg(not(windows))]
     Child(tokio::process::Child),
     #[cfg(windows)]
     Contained(windows::Contained),
 }
 
 impl Runner {
-    #[cfg(not(windows))]
     fn from_child(mut c: tokio::process::Child) -> Runner {
         let stdin = c.stdin.take().map(|w| Box::new(w) as Box<dyn AsyncWrite + Send + Unpin>);
         let stdout = c.stdout.take().map(|r| Box::new(r) as Box<dyn AsyncRead + Send + Unpin>);
@@ -68,7 +79,6 @@ impl Runner {
 
     pub fn id(&self) -> Option<u32> {
         match &self.proc {
-            #[cfg(not(windows))]
             Proc::Child(c) => c.id(),
             #[cfg(windows)]
             Proc::Contained(c) => Some(c.pid()),
@@ -78,7 +88,6 @@ impl Runner {
     /// Its exit (cancel-safe: may be awaited again after a select! dropped it).
     pub async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
         match &mut self.proc {
-            #[cfg(not(windows))]
             Proc::Child(c) => c.wait().await,
             #[cfg(windows)]
             Proc::Contained(c) => c.wait().await,
@@ -87,7 +96,6 @@ impl Runner {
 
     pub async fn kill(&mut self) -> std::io::Result<()> {
         match &mut self.proc {
-            #[cfg(not(windows))]
             Proc::Child(c) => c.kill().await,
             #[cfg(windows)]
             Proc::Contained(c) => c.kill(),
@@ -108,16 +116,14 @@ pub fn spawn_runner(helper: &Path, model: &Path, args: &[String], folder: &Path)
         trf("ai", "The model runner could not be sandboxed, so it was not started: %1", &[&e])
     };
     #[cfg(windows)]
-    {
-        let _ = (folder, &could_not_start);
+    if windows_sandbox_on() {
         // SystemRoot kept in the clean environment, as QProcess adds it (Windows' own DLLs need it)
         let mut env = vec![("LANG".to_string(), "en_US.UTF-8".to_string())];
         if let Ok(root) = std::env::var("SystemRoot") {
             env.push(("SystemRoot".into(), root));
         }
-        windows::spawn(helper, args, &[model], &env).map_err(unconfined)
+        return windows::spawn(helper, args, &[model], &env).map_err(unconfined);
     }
-    #[cfg(not(windows))]
     {
         let mut cmd = if cfg!(target_os = "macos") {
             let mut c = tokio::process::Command::new("/usr/bin/sandbox-exec");
@@ -131,6 +137,15 @@ pub fn spawn_runner(helper: &Path, model: &Path, args: &[String], folder: &Path)
         // a clean environment, as the ML trainer gets: the app's own may hold tokens or settings a model has no use for
         cmd.env_clear().env("PATH", "/usr/bin:/bin").env("HOME", folder).env("LANG", "en_US.UTF-8").current_dir(folder)
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+        // Windows unconfined (as before the sandbox): no console window (the Qt app's QProcess: CREATE_NO_WINDOW), and
+        // SystemRoot kept in the clean environment, as QProcess adds it (Windows' own DLLs need it)
+        #[cfg(windows)]
+        {
+            cmd.creation_flags(0x0800_0000);
+            if let Some(root) = std::env::var_os("SystemRoot") {
+                cmd.env("SystemRoot", root);
+            }
+        }
         #[cfg(target_os = "linux")]
         let _guard = {
             let conf = linux::prepare(helper, &[model.to_path_buf()]).map_err(unconfined)?;
