@@ -920,8 +920,8 @@ pub async fn build(spec: DatasetSpec) -> Dataset {
 /// settings across launches), so it is held to what that picker offers: an absolute path to a regular .csv or .txt file
 /// that, links resolved, lies in none of the folders where programs keep their own files: no hidden folder (~/.ssh,
 /// ~/.aws, ~/.config…), not Deepwater's data folder (its ML data sets excepted), not the system's folders, and on macOS
-/// not ~/Library (iCloud Drive and the cloud storage folders excepted), on Windows not AppData, ProgramData, Program
-/// Files or Windows. The path the copy is made from: the resolved one.
+/// not ~/Library (iCloud Drive and the cloud storage folders excepted), on Windows not AppData (its Temp excepted),
+/// ProgramData, Program Files or Windows. The path the copy is made from: the resolved one.
 pub fn user_csv_path(src: &str) -> Result<PathBuf, String> {
     let p = Path::new(src);
     if src.is_empty() || !p.is_absolute() {
@@ -965,6 +965,10 @@ pub fn user_csv_path(src: &str) -> Result<PathBuf, String> {
                 denied.push(PathBuf::from(d));
             }
         }
+    }
+    if cfg!(windows) {
+        // the temp folder (AppData\Local\Temp: a file opened from a zip lands there), allowed as on the other systems
+        allowed.push(std::env::temp_dir());
     }
     let denied = denied.into_iter().map(canon).any(|d| under(&d));
     if denied && !allowed.into_iter().map(canon).any(|a| under(&a)) {
