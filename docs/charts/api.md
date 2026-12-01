@@ -4,8 +4,8 @@ Port of quant-terminal's docs/api.md (MIT, Copyright (c) 2026 Lewis Jackson, see
 local HTTP API as Quant Terminal, with the same routes and JSON, for as long as the app is running, so your scripts can
 use it: pull bars and quotes, run backtests with the quant checks, and set alerts that call your webhook. Quant
 Terminal's working examples in Python and Rust (`quant-terminal/examples/python/quant_terminal.py`,
-`quant-terminal/examples/rust`) work against Deepwater unchanged; "Quant Terminal must be running (npm start)" reads
-"Deepwater must be running".
+`quant-terminal/examples/rust`) work against Deepwater once `QT_TOKEN` holds the API key (below); "Quant Terminal must
+be running (npm start)" reads "Deepwater must be running".
 
 - **Address:** `http://127.0.0.1:3777`, or the next free port up to 3797 when 3777 is taken (another copy of Deepwater,
   or Quant Terminal itself). Setting the environment variable `PORT=4000` before starting Deepwater picks the first
@@ -17,9 +17,20 @@ Terminal's working examples in Python and Rust (`quant-terminal/examples/python/
   alerts still run. `DW_CHARTS_API=0` in the environment turns the API and the alert checker off for one run.
 - **This computer only.** The server listens on 127.0.0.1 and answers requests addressed to `localhost`, `127.0.0.1` or
   `[::1]`; anything else gets `403`.
+- **Every request needs the API key** (Deepwater only; Quant Terminal has none). Send the header
+  `Authorization: Bearer <key>`, the key being the text of the file `api-token` in the `charts/` folder below (64
+  characters; macOS: `~/Library/Application Support/deepwater-terminal/Deepwater/charts/api-token`). Deepwater makes it
+  at its first start, readable by your user account only (mode 0600 on macOS and Linux), and keeps it across launches;
+  delete the file and restart Deepwater for a new one. Without the key, or with a wrong one, every route answers `401`
+  `{ "error": "Missing or wrong API key: ..." }` with `WWW-Authenticate: Bearer`, reads included (alerts carry your
+  webhook URLs), `/api/events` too; only `GET /`, `/index.html` and the pages Deepwater opens itself answer without it. So another program, or another user account of
+  the computer, can't read or change your alerts and webhooks unless it can read that file. In a shell:
+  `curl -H "Authorization: Bearer $(cat "$HOME/Library/Application Support/deepwater-terminal/Deepwater/charts/api-token")" http://127.0.0.1:3777/api/health`.
+  The examples send it from the environment variable `QT_TOKEN`. The RPC `charts.apiInfo` gives the file's path
+  (`tokenFile`).
 - **Writes need one header.** Every `POST`, `PUT`, `PATCH` and `DELETE` carries `x-qt: 1`, and if it carries an
   `Origin` it must be this same host. A web page in your browser can't add that header to a cross-site request, so
-  other pages can't drive your terminal. Reads need nothing. No CORS headers are sent.
+  other pages can't drive your terminal. Reads need no `x-qt` header (they still need the key). No CORS headers are sent.
 - **JSON in and out.** Errors come back as `{ "error": "..." }` with a 4xx or 5xx status: `400` for a mistake in the
   request, `404` for an unknown route or alert, `413` for a body over the limit (2 MB of JSON, 20 MB for `/api/state`,
   300 MB for a bar CSV, 100 MB for a signal CSV; answered from the `Content-Length` before the body is read, or at the
@@ -31,7 +42,7 @@ Terminal's working examples in Python and Rust (`quant-terminal/examples/python/
 - **Times** are Unix seconds (UTC). Symbols are `EXCHANGE:TICKER` like the app's search (`BINANCE:BTCUSDT`, `US:AAPL`,
   `FX:EURUSD`, `CME:NQ1!`), and plain tickers (`btc`, `aapl`) are resolved for you.
 - **Timeframes:** `1m`, `5m`, `15m`, `1h`, `4h`, `1D`, `1W`, `1M`, and custom ones like `7m`, `2h`, `3D`.
-- **Your files** are in Deepwater's data folder, `charts/` (macOS: `~/Library/Application Support/deepwater-terminal/
+- **Your files** are in Deepwater's data folder, `charts/` (with `api-token`, the API key; macOS: `~/Library/Application Support/deepwater-terminal/
   Deepwater/charts/`; Windows: `%APPDATA%\deepwater-terminal\Deepwater\charts\`; Linux:
   `~/.local/share/deepwater-terminal/Deepwater/charts/`; the Charts settings window shows the folder): `state.json`,
   `alerts.json`, `alert-log.json`, `feeds.json`, `imports/`, `custom/` — the same files and shapes as Quant Terminal's

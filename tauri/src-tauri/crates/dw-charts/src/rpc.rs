@@ -516,7 +516,8 @@ pub fn register(r: &mut Registry) {
         Ok(v)
     });
     r.method("charts.apiInfo", |_: Value| async {
-        Ok(json!({ "port": api::port(), "url": if api::port() > 0 { format!("http://localhost:{}", api::port()) } else { String::new() }, "checker": api::is_checker() }))
+        Ok(json!({ "port": api::port(), "url": if api::port() > 0 { format!("http://localhost:{}", api::port()) } else { String::new() }, "checker": api::is_checker(),
+            "tokenFile": api::token_file().display().to_string() }))
     });
     r.method("charts.scanRule", |a: Value| async move {
         // one rule on the last bar of given bars: { bars, indicators, rule }

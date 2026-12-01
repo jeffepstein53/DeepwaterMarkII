@@ -1261,7 +1261,11 @@
   "TRAINING\u0004": "ENTRAÎN.",
   "Cancel": "Annuler",
   "Yes": "Oui",
-  "Local models run on the Mac and on Windows: Android does not let Deepwater start the program that runs them, so they are not downloaded on this device.": "Les modèles locaux tournent sur Mac et sous Windows : Android ne permet pas à Deepwater de lancer le programme qui les fait tourner, ils ne sont donc pas téléchargés sur cet appareil."
+  "Local models run on the Mac and on Windows: Android does not let Deepwater start the program that runs them, so they are not downloaded on this device.": "Les modèles locaux tournent sur Mac et sous Windows : Android ne permet pas à Deepwater de lancer le programme qui les fait tourner, ils ne sont donc pas téléchargés sur cet appareil.",
+  "Choose the file with the CSV button.": "Choisissez le fichier avec le bouton CSV.",
+  "Only a .csv or .txt file can be read.": "Seul un fichier .csv ou .txt peut être lu.",
+  "This file is in a system or application folder: copy it to your documents first.": "Ce fichier est dans un dossier du système ou d'une application : copiez-le d'abord dans vos documents.",
+  "The model runner could not be sandboxed, so it was not started: %1": "Le moteur des modèles n'a pas pu être isolé dans son bac à sable, il n'a donc pas été démarré : %1"
 },
 "alerts": {
   "Forecast %1": "Attendu %1",
@@ -1283,7 +1287,8 @@
   "To put them back: 1. quit Deepwater; 2. in Terminal, type: defaults import %1 followed by the path of %2 in this folder (the settings); 3. copy what is in the folder donnees into %3.": "Pour les remettre : 1. quitter Deepwater ; 2. dans le Terminal, taper : defaults import %1 suivi du chemin de %2 dans ce dossier (les réglages) ; 3. copier le contenu du dossier donnees dans %3.",
   "Your Myfxbook sign-in is not in the copy: sign in again after putting it back.": "Votre connexion Myfxbook n'est pas dans la copie : reconnectez-vous après l'avoir remise.",
   "The models are in the folder modeles, beside the days, copied again only when they change. To put them back, copy what is in it into %1.": "Les modèles sont dans le dossier modeles, à côté des jours, recopiés seulement quand ils changent. Pour les remettre, copier son contenu dans %1.",
-  "To put them back: 1. quit Deepwater; 2. copy reglages.json into %1 under the name settings.json (the settings); 3. copy what is in the folder donnees into %1.": "Pour les remettre : 1. quitter Deepwater ; 2. copier reglages.json dans %1 sous le nom settings.json (les réglages) ; 3. copier le contenu du dossier donnees dans %1."
+  "To put them back: 1. quit Deepwater; 2. copy reglages.json into %1 under the name settings.json (the settings); 3. copy what is in the folder donnees into %1.": "Pour les remettre : 1. quitter Deepwater ; 2. copier reglages.json dans %1 sous le nom settings.json (les réglages) ; 3. copier le contenu du dossier donnees dans %1.",
+  "Your API keys, your own data feed keys (charts/feeds.json) and your Myfxbook sign-in are not in the copy: after putting it back, enter them again if they are missing.": "Vos clés d'API, les clés de vos propres flux de données (charts/feeds.json) et votre connexion Myfxbook ne sont pas dans la copie : après l'avoir remise, saisissez-les de nouveau s'il en manque."
 },
 "banks": {
   "FX": "FX",

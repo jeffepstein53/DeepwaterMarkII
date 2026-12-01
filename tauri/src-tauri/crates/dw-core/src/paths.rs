@@ -66,8 +66,53 @@ pub fn android_app_dir() -> Option<PathBuf> {
 }
 
 fn ensure(p: PathBuf) -> PathBuf {
+    ensure_root();
     let _ = std::fs::create_dir_all(&p);
     p
+}
+
+/// The data folder, when this app creates it: owner only (0700 on Unix; it holds settings.json with the API keys). A
+/// folder that already exists (the Qt app's, the user's) keeps its mode; the secret files in it are 0600 themselves.
+fn ensure_root() {
+    static DONE: OnceLock<()> = OnceLock::new();
+    DONE.get_or_init(|| {
+        let _ = create_private_dir_all(root());
+    });
+}
+
+/// Creates `dir` and its missing parents, the ones created here owner only (0700 on Unix; plain elsewhere).
+pub fn create_private_dir_all(dir: &Path) -> std::io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
+    }
+}
+
+/// Tightens an existing file to owner read/write (0600), or a folder to 0700, on Unix when others could read it. A
+/// symbolic link is left alone (its target is not ours to change). No-op elsewhere (Windows: the profile's ACLs).
+pub fn make_private(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let Ok(m) = std::fs::symlink_metadata(path) else { return };
+        if m.file_type().is_symlink() {
+            return;
+        }
+        let want = if m.is_dir() { 0o700 } else { 0o600 };
+        if m.permissions().mode() & 0o077 != 0 {
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(want));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// Durable user data (`""` for the root), created on demand.
@@ -86,6 +131,17 @@ pub fn cache(sub: &str) -> PathBuf {
 
 /// Writes a file atomically (temporary file in the same folder, then rename). Drops a symbolic link at `path` first.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_mode(path, bytes, None)
+}
+
+/// [`write_atomic`] for a file holding secrets (keys, tokens): owner read/write only (0600 on Unix) from its creation,
+/// so it is never readable by others, not even between the write and a chmod.
+pub fn write_atomic_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_mode(path, bytes, Some(0o600))
+}
+
+fn write_atomic_mode(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Result<()> {
+    use std::io::Write;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -95,7 +151,20 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         path.extension().and_then(|e| e.to_str()).map(|e| format!("{e}.")).unwrap_or_default(),
         std::process::id()
     ));
-    std::fs::write(&tmp, bytes)?;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    if let Some(_m) = mode {
+        // a leftover temporary file (or a link put there) would keep its own mode: a new file only
+        let _ = std::fs::remove_file(&tmp);
+        o.create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, _m);
+    }
+    let written = o.open(&tmp).and_then(|mut f| f.write_all(bytes));
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     std::fs::rename(&tmp, path)
 }
 

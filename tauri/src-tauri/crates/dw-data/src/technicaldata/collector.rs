@@ -26,11 +26,15 @@ use std::sync::Arc;
 pub type Fetch = Arc<dyn Fn(String) -> BoxFuture<'static, (u16, Vec<u8>, String)> + Send + Sync>;
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
-/// Through dw_core::net, no disk cache (thousands of pages, each read once).
+/// Through dw_core::net, no disk cache (thousands of pages, each read once). Up to 256 MB a body: the archive's
+/// footprint zips (aggTrades) are 13-100 MB, over net's 64 MB default on a busy day.
 pub fn net_fetch(timeout_ms: u64) -> Fetch {
     Arc::new(move |url: String| {
         Box::pin(async move {
-            let r = dw_core::net::fetch(dw_core::net::Request::get(url).ttl(0).stale_on_error(false).no_store().timeout_ms(timeout_ms)).await;
+            let r = dw_core::net::fetch(
+                dw_core::net::Request::get(url).ttl(0).stale_on_error(false).no_store().timeout_ms(timeout_ms).max_body(256 << 20),
+            )
+            .await;
             let err = if r.ok() { String::new() } else { r.error.clone() };
             (r.status, r.body.to_vec(), err)
         })

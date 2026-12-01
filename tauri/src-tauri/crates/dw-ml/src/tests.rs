@@ -413,3 +413,50 @@ fn tool_reports_read_a_result() {
     assert!(text.contains("latest row: long"));
     assert_eq!(crate::tools::as_of_stamp(1_762_783_200), "2025-11-10 14:00 UTC");
 }
+
+#[test]
+fn csv_source_only_reads_ordinary_csv_files() {
+    let dir = tmp("csvpath");
+    let body = "Date,price\n2020-01-01,1.5\n2020-01-02,2\n";
+    let ok = dir.join("mine.csv");
+    std::fs::write(&ok, body).unwrap();
+    let txt = dir.join("mine.TXT");
+    std::fs::write(&txt, body).unwrap();
+    assert_eq!(ds::user_csv_path(&ok.to_string_lossy()).unwrap(), ok.canonicalize().unwrap());
+    assert!(ds::user_csv_path(&txt.to_string_lossy()).is_ok());
+    // another extension, a relative path, a folder, a missing file
+    let sh = dir.join("x.sh");
+    std::fs::write(&sh, body).unwrap();
+    for bad in [sh.to_string_lossy().to_string(), "mine.csv".to_string(), "../mine.csv".to_string(), dir.to_string_lossy().to_string(), dir.join("none.csv").to_string_lossy().to_string(), String::new()] {
+        assert!(ds::user_csv_path(&bad).is_err(), "{bad}");
+    }
+    // a hidden folder (~/.ssh, ~/.aws…), and a link with a .csv name to a file there
+    let hidden = dir.join(".secret");
+    std::fs::create_dir_all(&hidden).unwrap();
+    std::fs::write(hidden.join("keys.csv"), body).unwrap();
+    assert!(ds::user_csv_path(&hidden.join("keys.csv").to_string_lossy()).is_err());
+    #[cfg(unix)]
+    {
+        let link = dir.join("innocent.csv");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(hidden.join("keys.csv"), &link).unwrap();
+        assert!(ds::user_csv_path(&link.to_string_lossy()).is_err(), "the link's target is what counts");
+        let link2 = dir.join("hosts.csv");
+        let _ = std::fs::remove_file(&link2);
+        std::os::unix::fs::symlink("/etc/hosts", &link2).unwrap();
+        assert!(ds::user_csv_path(&link2.to_string_lossy()).is_err(), "a link to a system file with a .csv name");
+    }
+    // Deepwater's own data folder: refused, its ML data sets excepted
+    let own = dw_core::paths::data("account").join("journal.csv");
+    std::fs::write(&own, body).unwrap();
+    assert!(ds::user_csv_path(&own.to_string_lossy()).is_err());
+    let set = ds::datasets_dir().join("csv-mine-1234abcd.csv");
+    std::fs::write(&set, body).unwrap();
+    assert!(ds::user_csv_path(&set.to_string_lossy()).is_ok());
+    let _ = std::fs::remove_file(&set);
+    // ml.build refuses before reading: nothing copied
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let d = rt.block_on(ds::build(ds::DatasetSpec { kind: ds::SourceKind::Csv, key: hidden.join("keys.csv").to_string_lossy().to_string(), ..Default::default() }));
+    assert!(!d.ok());
+    let _ = std::fs::remove_dir_all(&dir);
+}

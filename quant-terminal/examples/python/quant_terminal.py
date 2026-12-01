@@ -5,6 +5,9 @@
     python3 examples/python/quant_terminal.py --listen   # then print each alert as it fires
 
 Quant Terminal must be running (npm start). Set QT_URL if it isn't on http://127.0.0.1:3777.
+Against Deepwater's Charts API, set QT_TOKEN to its key (the text of the file api-token in Deepwater's charts data
+folder, on macOS QT_TOKEN="$(cat "$HOME/Library/Application Support/deepwater-terminal/Deepwater/charts/api-token")"): it is
+sent as Authorization: Bearer. Quant Terminal itself ignores it.
 The API is documented in docs/api.md.
 """
 
@@ -16,6 +19,14 @@ import urllib.parse
 import urllib.request
 
 BASE = os.environ.get("QT_URL", "http://127.0.0.1:3777").rstrip("/")
+TOKEN = os.environ.get("QT_TOKEN", "").strip()
+
+
+def auth(headers):
+    """Deepwater's key, when one is set."""
+    if TOKEN:
+        headers["Authorization"] = "Bearer " + TOKEN
+    return headers
 
 
 def call(method, path, body=None):
@@ -24,7 +35,7 @@ def call(method, path, body=None):
     headers = {"Content-Type": "application/json"} if data else {}
     if method != "GET":
         headers["x-qt"] = "1"
-    req = urllib.request.Request(BASE + path, data=data, method=method, headers=headers)
+    req = urllib.request.Request(BASE + path, data=data, method=method, headers=auth(headers))
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             return json.loads(r.read() or b"null")
@@ -64,7 +75,7 @@ def add_alert(alert):
 
 def listen():
     """Print each alert as it fires, from the app's live event stream."""
-    req = urllib.request.Request(BASE + "/api/events")
+    req = urllib.request.Request(BASE + "/api/events", headers=auth({}))
     with urllib.request.urlopen(req) as stream:
         event = None
         for raw in stream:

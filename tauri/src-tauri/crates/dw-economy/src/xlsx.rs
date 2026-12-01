@@ -74,8 +74,16 @@ pub fn unzip(zip: &[u8], only: &[&str]) -> HashMap<String, Vec<u8>> {
     out
 }
 
-fn attr(e: &quick_xml::events::BytesStart, k: &[u8]) -> Option<String> {
-    e.attributes().flatten().find(|a| a.key.as_ref() == k).map(|a| a.unescape_value().map(|v| v.to_string()).unwrap_or_default())
+/// An entity between texts (quick-xml reports `&amp;`, `&#10;`… on their own): its character; an unknown one is dropped,
+/// as the old unescape did with the whole text.
+fn entity(g: &quick_xml::events::BytesRef) -> String {
+    match g.resolve_char_ref() {
+        Ok(Some(c)) => c.to_string(),
+        _ => quick_xml::escape::resolve_predefined_entity(g).unwrap_or_default().to_string(),
+    }
+}
+fn attr(e: &quick_xml::events::BytesStart, k: &str) -> Option<String> {
+    e.attributes().flatten().find(|a| a.key.as_ref() == k).map(|a| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(|v| v.to_string()).unwrap_or_default())
 }
 fn col_index(r: &str) -> usize {
     let mut n = 0usize;
@@ -95,9 +103,9 @@ pub fn sheet(xlsx: &[u8], name: &str) -> Option<Vec<Vec<Cell>>> {
     let mut buf = vec![];
     loop {
         match r.read_event_into(&mut buf) {
-            Ok(X::Start(e)) | Ok(X::Empty(e)) if e.local_name().as_ref() == b"sheet" => {
-                if attr(&e, b"name").as_deref() == Some(name) {
-                    rid = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == b"id").map(|a| a.unescape_value().map(|v| v.to_string()).unwrap_or_default());
+            Ok(X::Start(e)) | Ok(X::Empty(e)) if e.local_name().as_ref() == "sheet" => {
+                if attr(&e, "name").as_deref() == Some(name) {
+                    rid = e.attributes().flatten().find(|a| a.key.local_name().as_ref() == "id").map(|a| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(|v| v.to_string()).unwrap_or_default());
                 }
             }
             Ok(X::Eof) | Err(_) => break,
@@ -111,9 +119,9 @@ pub fn sheet(xlsx: &[u8], name: &str) -> Option<Vec<Vec<Cell>>> {
     let mut r = Reader::from_reader(rels.as_slice());
     loop {
         match r.read_event_into(&mut buf) {
-            Ok(X::Start(e)) | Ok(X::Empty(e)) if e.local_name().as_ref() == b"Relationship" => {
-                if attr(&e, b"Id").as_deref() == Some(rid.as_str()) {
-                    target = attr(&e, b"Target");
+            Ok(X::Start(e)) | Ok(X::Empty(e)) if e.local_name().as_ref() == "Relationship" => {
+                if attr(&e, "Id").as_deref() == Some(rid.as_str()) {
+                    target = attr(&e, "Target");
                 }
             }
             Ok(X::Eof) | Err(_) => break,
@@ -131,20 +139,21 @@ pub fn sheet(xlsx: &[u8], name: &str) -> Option<Vec<Vec<Cell>>> {
         loop {
             match r.read_event_into(&mut buf) {
                 Ok(X::Start(e)) => match e.local_name().as_ref() {
-                    b"si" => {
+                    "si" => {
                         in_si = true;
                         cur.clear();
                     }
-                    b"t" => in_t = true,
+                    "t" => in_t = true,
                     _ => {}
                 },
-                Ok(X::Text(t)) if in_si && in_t => cur.push_str(&t.unescape().map(|x| x.to_string()).unwrap_or_default()),
+                Ok(X::Text(t)) if in_si && in_t => cur.push_str(&t),
+                Ok(X::GeneralRef(g)) if in_si && in_t => cur.push_str(&entity(&g)),
                 Ok(X::End(e)) => match e.local_name().as_ref() {
-                    b"si" => {
+                    "si" => {
                         in_si = false;
                         shared.push(cur.clone());
                     }
-                    b"t" => in_t = false,
+                    "t" => in_t = false,
                     _ => {}
                 },
                 Ok(X::Eof) | Err(_) => break,
@@ -161,23 +170,24 @@ pub fn sheet(xlsx: &[u8], name: &str) -> Option<Vec<Vec<Cell>>> {
     loop {
         match r.read_event_into(&mut buf) {
             Ok(X::Start(e)) => match e.local_name().as_ref() {
-                b"row" => {
+                "row" => {
                     in_row = true;
                     row.clear();
                 }
-                b"c" => {
-                    ctype = attr(&e, b"t").unwrap_or_default();
-                    cref = attr(&e, b"r").unwrap_or_default();
+                "c" => {
+                    ctype = attr(&e, "t").unwrap_or_default();
+                    cref = attr(&e, "r").unwrap_or_default();
                     val.clear();
                 }
-                b"v" | b"t" => in_v = true,
+                "v" | "t" => in_v = true,
                 _ => {}
             },
-            Ok(X::Empty(e)) if e.local_name().as_ref() == b"row" => rows.push(vec![]),
-            Ok(X::Text(t)) if in_v => val.push_str(&t.unescape().map(|x| x.to_string()).unwrap_or_default()),
+            Ok(X::Empty(e)) if e.local_name().as_ref() == "row" => rows.push(vec![]),
+            Ok(X::Text(t)) if in_v => val.push_str(&t),
+            Ok(X::GeneralRef(g)) if in_v => val.push_str(&entity(&g)),
             Ok(X::End(e)) => match e.local_name().as_ref() {
-                b"v" | b"t" => in_v = false,
-                b"c" => {
+                "v" | "t" => in_v = false,
+                "c" => {
                     let idx = if cref.is_empty() { row.len() } else { col_index(&cref) };
                     while row.len() < idx {
                         row.push(Cell::Empty);
@@ -197,7 +207,7 @@ pub fn sheet(xlsx: &[u8], name: &str) -> Option<Vec<Vec<Cell>>> {
                         row[idx] = c;
                     }
                 }
-                b"row" if in_row => {
+                "row" if in_row => {
                     in_row = false;
                     rows.push(std::mem::take(&mut row));
                 }
@@ -218,5 +228,47 @@ mod tests {
     fn columns() {
         assert_eq!(col_index("A1"), 0);
         assert_eq!(col_index("AB12"), 27);
+    }
+
+    /// A zip of stored (uncompressed) entries, with only the fields unzip reads.
+    fn stored_zip(files: &[(&str, &str)]) -> Vec<u8> {
+        let (mut out, mut dir) = (vec![], vec![]);
+        for (name, body) in files {
+            let mut local = vec![0u8; 30];
+            local[..4].copy_from_slice(&[0x50, 0x4b, 0x03, 0x04]);
+            local[26..28].copy_from_slice(&(name.len() as u16).to_le_bytes());
+            let mut cd = vec![0u8; 46];
+            cd[..4].copy_from_slice(&[0x50, 0x4b, 0x01, 0x02]);
+            cd[20..24].copy_from_slice(&(body.len() as u32).to_le_bytes());
+            cd[28..30].copy_from_slice(&(name.len() as u16).to_le_bytes());
+            cd[42..46].copy_from_slice(&(out.len() as u32).to_le_bytes());
+            cd.extend_from_slice(name.as_bytes());
+            dir.extend(cd);
+            out.extend(local);
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(body.as_bytes());
+        }
+        let mut eocd = vec![0u8; 22];
+        eocd[..4].copy_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
+        eocd[10..12].copy_from_slice(&(files.len() as u16).to_le_bytes());
+        eocd[16..20].copy_from_slice(&(out.len() as u32).to_le_bytes());
+        out.extend(dir);
+        out.extend(eocd);
+        out
+    }
+
+    #[test]
+    fn sheet_text_keeps_its_entities() {
+        let x = stored_zip(&[
+            ("xl/workbook.xml", r#"<workbook><sheets><sheet name="Data &amp; more" r:id="rId1"/></sheets></workbook>"#),
+            ("xl/_rels/workbook.xml.rels", r#"<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>"#),
+            ("xl/sharedStrings.xml", "<sst><si><t>R&amp;D &lt;cost&gt; &#8364;</t></si></sst>"),
+            ("xl/worksheets/sheet1.xml", r#"<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1"><v>1.5</v></c><c r="C1" t="str"><v>a&amp;b</v></c></row></sheetData></worksheet>"#),
+        ]);
+        let rows = sheet(&x, "Data & more").expect("the sheet is found by its unescaped name");
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(&rows[0][0], Cell::Text(t) if t == "R&D <cost> €"), "{:?}", rows[0][0]);
+        assert_eq!(rows[0][1].num(), Some(1.5));
+        assert!(matches!(&rows[0][2], Cell::Text(t) if t == "a&b"));
     }
 }

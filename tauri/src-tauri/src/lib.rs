@@ -30,6 +30,102 @@ async fn rpc(method: String, args: Option<serde_json::Value>, bg: Option<String>
     dw_core::rpc::call_tagged(&method, args.unwrap_or(serde_json::Value::Null), bg).await
 }
 
+/// Opens one of the folders Deepwater shows in Finder / Explorer (backups, AI models, ML runs, the bridge sources it
+/// saved) or a bank-research PDF from its cache in the default viewer. The page has no `opener:allow-open-path`: a
+/// script running in it could otherwise write a `.command` / `.app` / `.exe` and open it. Here:
+/// - a folder inside Deepwater's data or cache folder, its backup folder, or a "Deepwater bridge" folder it exported,
+///   is opened (never a macOS package: a folder named with an extension, such as `.app`, or holding `Contents/Info.plist`);
+/// - a `.pdf` file in the bank-research cache is opened;
+/// - anything else that exists is only revealed (shown selected in its folder: nothing is launched).
+#[tauri::command]
+async fn open_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        let real = std::path::Path::new(&path).canonicalize().map_err(|e| format!("{path}: {e}"))?;
+        let backups = dw_core::rpc::call_tagged("backup.folder", serde_json::Value::Null, None)
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(std::path::PathBuf::from));
+        let folders = [Some(dw_core::paths::data("")), Some(dw_core::paths::cache("")), backups];
+        let open = opens(&real, &folders.into_iter().flatten().collect::<Vec<_>>(), &dw_core::paths::cache("banks/pdf"));
+        let mut shown = real.to_string_lossy().into_owned();
+        // Windows: canonicalize gives `\\?\C:\…`, which Explorer does not take; the plain drive path (a UNC one stays)
+        if cfg!(windows) && shown.starts_with(r"\\?\") && shown.as_bytes().get(5) == Some(&b':') {
+            shown.drain(..4);
+        }
+        if open {
+            app.opener().open_path(shown, None::<&str>).map_err(|e| e.to_string())
+        } else {
+            log::info!("[open] {shown}: revealed, not opened (outside the folders Deepwater opens)");
+            app.opener().reveal_item_in_dir(&real).map_err(|e| e.to_string())
+        }
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, path);
+        Err("no folder to open on this device".into())
+    }
+}
+
+/// `open_path`'s rule for a canonical path: true to open it, false to only reveal it. A folder inside one of `folders`,
+/// or named "Deepwater bridge", and no package; or a `.pdf` file inside `pdfs`.
+#[cfg_attr(mobile, allow(dead_code))]
+fn opens(real: &std::path::Path, folders: &[std::path::PathBuf], pdfs: &std::path::Path) -> bool {
+    let Ok(meta) = std::fs::metadata(real) else { return false };
+    let inside = |root: &std::path::Path| root.canonicalize().map(|r| real.starts_with(r)).unwrap_or(false);
+    if meta.is_dir() {
+        let package = (cfg!(target_os = "macos") && real.extension().is_some()) || real.join("Contents").join("Info.plist").exists();
+        let bridge = real.file_name().map(|n| n == "Deepwater bridge").unwrap_or(false);
+        !package && (bridge || folders.iter().any(|f| inside(f)))
+    } else {
+        let pdf = real.extension().map(|e| e.eq_ignore_ascii_case("pdf")).unwrap_or(false);
+        meta.is_file() && pdf && inside(pdfs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::opens;
+
+    #[test]
+    fn opens_only_deepwater_folders_and_cached_pdfs() {
+        let t = std::env::temp_dir().join(format!("dw-open-path-{}", std::process::id()));
+        let data = t.join("data");
+        let pdfs = data.join("cache").join("banks").join("pdf");
+        let other = t.join("elsewhere");
+        for d in [&data.join("ml").join("runs").join("r1"), &pdfs, &other.join("Deepwater bridge"), &data.join("X.app").join("Contents"), &data.join("plain").join("Contents")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(data.join("plain").join("Contents").join("Info.plist"), "").unwrap();
+        std::fs::write(pdfs.join("a.pdf"), "%PDF").unwrap();
+        std::fs::write(pdfs.join("a.command"), "#!/bin/sh").unwrap();
+        std::fs::write(other.join("b.pdf"), "%PDF").unwrap();
+        let c = |p: std::path::PathBuf| p.canonicalize().unwrap();
+        let folders = [data.clone()];
+        let yes = |p: std::path::PathBuf| assert!(opens(&c(p.clone()), &folders, &pdfs), "{} should open", p.display());
+        let no = |p: std::path::PathBuf| assert!(!opens(&c(p.clone()), &folders, &pdfs), "{} should only be revealed", p.display());
+        yes(data.clone());
+        yes(data.join("ml").join("runs").join("r1"));
+        yes(other.join("Deepwater bridge"));
+        yes(pdfs.join("a.pdf"));
+        no(other.clone());
+        no(pdfs.join("a.command"));
+        no(other.join("b.pdf"));
+        no(data.join("plain"));
+        if cfg!(target_os = "macos") {
+            no(data.join("X.app"));
+        }
+        #[cfg(unix)]
+        {
+            // a link named .pdf to a script: its target is what counts
+            std::os::unix::fs::symlink(pdfs.join("a.command"), pdfs.join("link.pdf")).unwrap();
+            no(pdfs.join("link.pdf"));
+        }
+        let _ = std::fs::remove_dir_all(&t);
+    }
+}
+
 struct Flags {
     size: Option<(f64, f64)>,
     quit_after: Option<u64>,
@@ -458,7 +554,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![rpc])
+        .invoke_handler(tauri::generate_handler![rpc, open_path])
         .build({
             let c = tauri::generate_context!();
             dw_core::startup::mark("context");

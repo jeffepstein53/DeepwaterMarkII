@@ -594,16 +594,41 @@ pub async fn pdf_data(id: &str) -> anyhow::Result<String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
-/// Copies the note's PDF (downloaded first when needed) to a path the user chose.
+/// Where save_pdf may write, from the path the save dialog gave (`name`: the file name used when it is a folder): an
+/// absolute path of a .pdf file (no extension: ".pdf" added; another one refused), and when a file is already there, a
+/// PDF (a regular file that starts with %PDF), so the path can never overwrite anything but a PDF.
+pub fn pdf_destination(dest: &str, name: &str) -> anyhow::Result<PathBuf> {
+    let mut d = PathBuf::from(dest);
+    anyhow::ensure!(d.is_absolute(), "not a full path: {dest}");
+    if d.is_dir() {
+        let name: String = name.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '\0')).collect();
+        let name = if name.is_empty() || name.starts_with('.') { "note".to_string() } else { name };
+        d = d.join(if name.to_lowercase().ends_with(".pdf") { name } else { format!("{name}.pdf") });
+    }
+    match d.extension().map(|e| e.to_string_lossy().to_lowercase()) {
+        Some(e) if e == "pdf" => {}
+        None => {
+            let mut s = d.into_os_string();
+            s.push(".pdf");
+            d = PathBuf::from(s);
+        }
+        Some(_) => anyhow::bail!("only a .pdf file can be saved here: {}", d.display()),
+    }
+    if let Ok(m) = std::fs::symlink_metadata(&d) {
+        anyhow::ensure!(m.file_type().is_file(), "not a file: {}", d.display());
+        let mut head = [0u8; 4];
+        let is_pdf = std::fs::File::open(&d).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && &head == b"%PDF";
+        anyhow::ensure!(is_pdf, "{} is not a PDF: not replaced", d.display());
+    }
+    Ok(d)
+}
+
+/// Copies the note's PDF (downloaded first when needed) to a path the user chose in the save dialog (pdf_destination).
 pub async fn save_pdf(id: &str, dest: &str) -> anyhow::Result<String> {
+    let name = note(id).map(|n| n.pdf_url.rsplit('/').next().unwrap_or("note").to_string()).unwrap_or_else(|| "note".into());
+    let d = pdf_destination(dest, &name)?;
     let (file, err) = fetch_pdf(id).await;
     anyhow::ensure!(err.is_empty(), err);
-    let mut d = PathBuf::from(dest);
-    if d.is_dir() {
-        let name = note(id).map(|n| n.pdf_url.rsplit('/').next().unwrap_or("note").to_string()).unwrap_or_else(|| "note".into());
-        d = d.join(if name.ends_with(".pdf") { name } else { format!("{name}.pdf") });
-    }
-    paths::drop_link(&d);
     tokio::fs::copy(&file, &d).await?;
     Ok(d.display().to_string())
 }
@@ -633,6 +658,37 @@ pub fn type_label(t: &str, plural: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pdf_is_saved_only_as_a_pdf() {
+        let d = std::env::temp_dir().join(format!("dw-savepdf-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = |f: &str| d.join(f).display().to_string();
+        // a .pdf path, any case; no extension gets one; a folder gets the note's name
+        assert_eq!(pdf_destination(&p("a.pdf"), "n.pdf").unwrap(), d.join("a.pdf"));
+        assert_eq!(pdf_destination(&p("a.PDF"), "n.pdf").unwrap(), d.join("a.PDF"));
+        assert_eq!(pdf_destination(&p("notes"), "n.pdf").unwrap(), d.join("notes.pdf"));
+        assert_eq!(pdf_destination(&d.display().to_string(), "fx-daily.pdf").unwrap(), d.join("fx-daily.pdf"));
+        assert_eq!(pdf_destination(&d.display().to_string(), "../../x").unwrap(), d.join("note.pdf"), "no folder in the name, no hidden file");
+        // another extension, a relative path
+        assert_eq!(pdf_destination(&p(".zshrc"), "n.pdf").unwrap(), d.join(".zshrc.pdf"), "a dot file is not replaced: .pdf added");
+        for bad in [p("evil.sh"), p("x.pdf.zshrc"), "relative.pdf".to_string(), "../x.pdf".to_string()] {
+            assert!(pdf_destination(&bad, "n.pdf").is_err(), "{bad}");
+        }
+        // an existing file: replaced only when it is a PDF
+        std::fs::write(d.join("old.pdf"), b"%PDF-1.4 ...").unwrap();
+        assert!(pdf_destination(&p("old.pdf"), "n.pdf").is_ok());
+        std::fs::write(d.join("text.pdf"), b"not a pdf").unwrap();
+        assert!(pdf_destination(&p("text.pdf"), "n.pdf").is_err());
+        std::fs::create_dir_all(d.join("dir.pdf")).unwrap();
+        assert_eq!(pdf_destination(&p("dir.pdf"), "n.pdf").unwrap(), d.join("dir.pdf").join("n.pdf"), "a folder named .pdf: the file goes inside");
+        #[cfg(unix)]
+        {
+            std::fs::write(d.join("target.txt"), b"keep").unwrap();
+            std::os::unix::fs::symlink(d.join("target.txt"), d.join("link.pdf")).unwrap();
+            assert!(pdf_destination(&p("link.pdf"), "n.pdf").is_err(), "a link is not followed");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
     #[test]
     fn ing_urls() {
         crate::test_env();

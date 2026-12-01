@@ -52,6 +52,10 @@ pub const MAX_REDIRECTS: usize = 10;
 /// The disk cache's limits (the Qt app's DiskCache::schedulePrune).
 pub const CACHE_MAX_AGE_SEC: u64 = 30 * 24 * 3600;
 pub const CACHE_MAX_BYTES: u64 = 1 << 30;
+/// The most a response body may weigh once decoded (gzip, brotli and deflate are undone as it arrives): past it the
+/// transfer is aborted, so an endless answer or a compression bomb cannot fill the memory. A request that needs more
+/// says so ([`Request::max_body`]); big files (models, updates) stream through [`client`] to the disk instead.
+pub const MAX_BODY_BYTES: u64 = 64 << 20;
 
 pub type RefusedIf = Arc<dyn Fn(&[u8]) -> Option<String> + Send + Sync>;
 pub type Preflight = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -84,6 +88,8 @@ pub struct Request {
     /// Some(text) fails it with that text, nothing sent (the Qt Request::preflight: requests queued behind one that
     /// found the host down fail at once instead of each waiting for its own timeout).
     pub preflight: Option<Preflight>,
+    /// The decoded body's limit in bytes (default [`MAX_BODY_BYTES`]): past it the request fails, nothing kept.
+    pub max_body: u64,
 }
 
 impl Request {
@@ -102,6 +108,7 @@ impl Request {
             priority: false,
             background: None,
             preflight: None,
+            max_body: MAX_BODY_BYTES,
         }
     }
     pub fn post(url: impl Into<String>, body: impl Into<Vec<u8>>) -> Self {
@@ -147,6 +154,11 @@ impl Request {
         self.preflight = Some(Arc::new(f));
         self
     }
+    /// A body limit other than [`MAX_BODY_BYTES`] (decoded bytes).
+    pub fn max_body(mut self, bytes: u64) -> Self {
+        self.max_body = bytes.max(1);
+        self
+    }
     /// Behind the host's other requests until [`promote`]`(tag)` or a foreground caller asks for the same.
     pub fn background(mut self, tag: impl Into<String>) -> Self {
         self.background = Some(tag.into());
@@ -156,7 +168,7 @@ impl Request {
         if !self.cache_key.is_empty() {
             return self.cache_key.clone();
         }
-        let mut k = format!("{} {}", self.method, self.url);
+        let mut k = format!("{} {}", self.method, without_credentials(&self.url));
         if !self.body.is_empty() {
             k.push(' ');
             k.push_str(&hex::encode(Sha256::digest(&self.body)));
@@ -640,9 +652,41 @@ pub fn invalidate(r: &Request) {
     let _ = std::fs::remove_file(b);
 }
 
+/// Query parameters that carry a credential (e-Stat's `appId`, an `api_key`, a session): never written to the disk
+/// cache, neither in an entry's metadata nor in the key its file name is hashed from (the answer does not depend on them).
+const CREDENTIAL_PARAMS: [&str; 9] = ["appid", "api_key", "apikey", "access_key", "access_token", "token", "session", "password", "client_secret"];
+
+/// `url` without its credential query parameters ([`CREDENTIAL_PARAMS`], any case); the other parameters keep their
+/// order and spelling. Text that is no URL, or has no such parameter, comes back as it is.
+pub fn without_credentials(url: &str) -> String {
+    let Some((head, rest)) = url.split_once('?') else { return url.to_string() };
+    let (query, frag) = match rest.split_once('#') {
+        Some((q, f)) => (q, Some(f)),
+        None => (rest, None),
+    };
+    let is_credential = |pair: &str| {
+        let name = pair.split('=').next().unwrap_or("");
+        CREDENTIAL_PARAMS.iter().any(|c| name.eq_ignore_ascii_case(c))
+    };
+    if !query.split('&').any(is_credential) {
+        return url.to_string();
+    }
+    let kept: Vec<&str> = query.split('&').filter(|p| !p.is_empty() && !is_credential(p)).collect();
+    let mut out = head.to_string();
+    if !kept.is_empty() {
+        out.push('?');
+        out.push_str(&kept.join("&"));
+    }
+    if let Some(f) = frag {
+        out.push('#');
+        out.push_str(f);
+    }
+    out
+}
+
 fn store_cache(r: &Request, rep: &Reply) {
     let (m, b) = cache_paths(&r.key());
-    let meta = Meta { status: rep.status, fetched: rep.fetched.unwrap_or_else(Utc::now), url: r.url.clone(), content_type: rep.content_type.clone() };
+    let meta = Meta { status: rep.status, fetched: rep.fetched.unwrap_or_else(Utc::now), url: without_credentials(&r.url), content_type: rep.content_type.clone() };
     if crate::paths::write_atomic(&b, &rep.body).is_ok() {
         let _ = crate::paths::write_atomic(&m, &serde_json::to_vec(&meta).unwrap_or_default());
     }
@@ -828,7 +872,8 @@ fn send_error(e: &reqwest::Error, host: &str) -> String {
     } else if e.is_connect() {
         format!("cannot connect to {host}")
     } else {
-        e.to_string()
+        // reqwest names the URL, query and its credentials included: the host only
+        crate::sources::redact_urls(&e.to_string())
     }
 }
 
@@ -873,13 +918,25 @@ async fn send(r: &Request, host: &str) -> Result<Wired, (u16, String)> {
         }
         let content_type = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
         let retry_after = resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| retry_after_seconds(v, Utc::now()));
-        let mut buf: Vec<u8> = Vec::with_capacity(resp.content_length().unwrap_or(0).min(64 << 20) as usize);
+        // the body is capped once decoded: a declared length over the cap is refused before reading, and an endless or
+        // inflating one is cut at the chunk that goes over (the connection dropped with the response)
+        let cap = r.max_body.max(1);
+        let too_big = || (status.as_u16(), format!("response larger than {} MB", cap.div_ceil(1 << 20)));
+        if resp.content_length().map(|n| n > cap).unwrap_or(false) {
+            return Err(too_big());
+        }
+        let mut buf: Vec<u8> = Vec::with_capacity(resp.content_length().unwrap_or(0).min(cap).min(64 << 20) as usize);
         loop {
             match tokio::time::timeout(idle, resp.chunk()).await {
                 Err(_) => return Err((status.as_u16(), "timeout".into())),
                 Ok(Err(e)) => return Err((status.as_u16(), send_error(&e, host))),
                 Ok(Ok(None)) => break,
-                Ok(Ok(Some(c))) => buf.extend_from_slice(&c),
+                Ok(Ok(Some(c))) => {
+                    if buf.len() as u64 + c.len() as u64 > cap {
+                        return Err(too_big());
+                    }
+                    buf.extend_from_slice(&c)
+                }
             }
         }
         return Ok(Wired { status: status.as_u16(), final_url: url.to_string(), content_type, retry_after, body: buf });
@@ -1168,6 +1225,29 @@ pub mod testing {
 mod tests {
     use super::*;
 
+    // e-Stat's appId (and any credential parameter) is neither in the cache key nor in the metadata written to disk
+    #[test]
+    fn credentials_stay_out_of_the_cache() {
+        let u = "https://api.e-stat.go.jp/rest/3.0/app/json/getStatsData?appId=SECRET123&statsDataId=0004052037&lang=E";
+        assert_eq!(without_credentials(u), "https://api.e-stat.go.jp/rest/3.0/app/json/getStatsData?statsDataId=0004052037&lang=E");
+        assert_eq!(without_credentials("https://x.org/a?API_KEY=s&id=1#f"), "https://x.org/a?id=1#f");
+        assert_eq!(without_credentials("https://x.org/a?token=s"), "https://x.org/a");
+        assert_eq!(without_credentials("https://x.org/a?key=1&page_token=2"), "https://x.org/a?key=1&page_token=2");
+        let a = Request::get(u);
+        let b = Request::get(u.replace("SECRET123", "OTHER"));
+        assert!(!a.key().contains("SECRET123"));
+        assert_eq!(a.key(), b.key());
+        assert_ne!(Request::get("https://x.org/a?id=1").key(), Request::get("https://x.org/a?id=2").key());
+        // what is written to disk: the metadata names the URL without the key
+        let r = Request::get(u).cache_key("dwtest e-stat credentials");
+        store_cache(&r, &Reply { status: 200, body: Arc::new(b"{}".to_vec()), ..Default::default() });
+        let (m, _) = cache_paths(&r.key());
+        let meta = std::fs::read_to_string(&m).unwrap();
+        assert!(meta.contains("statsDataId") && !meta.contains("SECRET123"), "{meta}");
+        assert!(!cached(&r).unwrap().final_url.contains("SECRET123"));
+        invalidate(&r);
+    }
+
     // A leading request dropped before its answer must not leave its key behind (later identical requests would wait
     // forever).
     #[tokio::test]
@@ -1355,6 +1435,53 @@ mod tests {
         assert!(rep.final_url.ends_with("/slow"));
         let rep = fetch(Request::get("file:///etc/hosts")).await;
         assert_eq!(rep.error, "only http and https addresses are requested");
+    }
+
+    // A body over the cap is refused from its Content-Length, or cut at the chunk that goes over when it never ends.
+    #[tokio::test]
+    async fn oversized_body_is_aborted() {
+        let _x = testing::exclusive();
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    if req.starts_with("GET /declared") {
+                        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n").await;
+                        let _ = s.write_all(&[b'x'; 5000]).await;
+                    } else if req.starts_with("GET /endless") {
+                        // chunked, never ends: 16 KB chunks until the client goes away
+                        if s.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n").await.is_err() {
+                            return;
+                        }
+                        let chunk = [b'y'; 16384];
+                        loop {
+                            if s.write_all(b"4000\r\n").await.is_err() || s.write_all(&chunk).await.is_err() || s.write_all(b"\r\n").await.is_err() {
+                                return;
+                            }
+                        }
+                    } else {
+                        let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc").await;
+                    }
+                });
+            }
+        });
+        let base = format!("http://127.0.0.1:{port}");
+        let get = |p: &str| Request::get(format!("{base}{p}")).timeout_ms(3000).no_store().stale_on_error(false);
+        let rep = fetch(get("/declared").max_body(4000)).await;
+        assert!(!rep.ok() && rep.error.starts_with("response larger than"), "{}", rep.describe());
+        assert!(rep.body.is_empty());
+        let rep = fetch(get("/declared").max_body(5000)).await;
+        assert!(rep.ok(), "at the cap itself: {}", rep.describe());
+        let rep = fetch(get("/endless").max_body(1 << 20)).await;
+        assert!(!rep.ok() && rep.error.starts_with("response larger than 1 MB"), "{}", rep.describe());
+        let rep = fetch(get("/small")).await;
+        assert_eq!((rep.ok(), rep.body.len()), (true, 3));
+        assert_eq!(Request::get("https://x.example/").max_body, MAX_BODY_BYTES);
     }
 }
 

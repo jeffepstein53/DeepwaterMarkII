@@ -1141,6 +1141,8 @@ async fn load_core_and_retail(deep: bool) {
             return;
         }
         let enc: String = key.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        // e-Stat takes the key only in the query: net keeps appId out of the disk cache (net::without_credentials) and
+        // out of its error texts; the cache key below names no key either
         let url = format!("https://api.e-stat.go.jp/rest/3.0/app/json/getStatsData?appId={enc}&statsDataId=0004052037&cdCat01=0178&cdTab=3&cdArea=00000&lang=E");
         let rep = net::fetch(net::Request::get(u(deep, &url)).ttl(24 * 3600).timeout_ms(60_000).cache_key("e-stat 0004052037 0178 tab3")).await;
         let o: J = serde_json::from_slice(&rep.body).unwrap_or(J::Null);

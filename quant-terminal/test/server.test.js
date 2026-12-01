@@ -7,7 +7,7 @@ import vm from 'node:vm';
 
 process.env.QT_OFFLINE = '1';
 process.env.QT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-test-'));
-const { start } = await import('../server.js');
+const { start, lanAccess } = await import('../server.js');
 let server, base;
 const H = { 'x-qt': '1', 'Content-Type': 'application/json' };
 
@@ -237,4 +237,19 @@ test('multi-condition alerts: all must hold, or any, and five at most', async ()
   const six = await mk({ conditions: Array.from({ length: 6 }, () => ({ left: 'close', op: '>', right: 1 })) });
   assert.equal(six.status, 400);
   for (const a of [all, any, line]) await fetch(`${base}/api/alerts/${a.id}`, { method: 'DELETE', headers: H });
+});
+
+test('on the network, other devices need the printed key; this computer does not', () => {
+  const key = 'k'.repeat(24);
+  assert.equal(lanAccess('127.0.0.1', 'POST', '/api/custom', undefined, key).ok, true);
+  assert.equal(lanAccess('::1', 'GET', '/', undefined, key).ok, true);
+  assert.equal(lanAccess('::ffff:127.0.0.1', 'GET', '/', undefined, key).ok, true);
+  assert.equal(lanAccess('192.168.1.20', 'GET', '/', undefined, key).ok, false);
+  assert.equal(lanAccess('192.168.1.20', 'POST', '/api/custom', 'wrong', key).ok, false);
+  assert.equal(lanAccess('192.168.1.20', 'GET', '/?key=nope', undefined, key).ok, false);
+  const first = lanAccess('192.168.1.20', 'GET', `/?key=${key}&x=1`, undefined, key);
+  assert.deepEqual(first, { ok: true, setCookie: key, redirect: '/?x=1' });
+  assert.equal(lanAccess('192.168.1.20', 'POST', '/api/custom', key, key).ok, true);
+  // the key in the address only sets the cookie on a page load, never on a write
+  assert.equal(lanAccess('192.168.1.20', 'POST', `/api/custom?key=${key}`, undefined, key).ok, false);
 });

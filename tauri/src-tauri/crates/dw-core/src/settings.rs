@@ -29,7 +29,8 @@ impl Store {
     fn save(&self) {
         // the map itself (the same text as the Value::Object of it), not a copy of every preference per write
         let bytes = serde_json::to_vec_pretty(&self.values).unwrap_or_default();
-        if let Err(e) = crate::paths::write_atomic(&self.file, &bytes) {
+        // the API keys are in it: owner only (0600 on Unix) from the file's creation
+        if let Err(e) = crate::paths::write_atomic_private(&self.file, &bytes) {
             log::warn!("[settings] cannot write {}: {e}", self.file.display());
         }
     }
@@ -43,10 +44,14 @@ fn store() -> &'static Mutex<Store> {
     static S: OnceLock<Mutex<Store>> = OnceLock::new();
     S.get_or_init(|| {
         if let Some(p) = crate::paths::profile_dir() {
-            let _ = std::fs::create_dir_all(&p);
-            return Mutex::new(Store::load(p.join("settings.json")));
+            let _ = crate::paths::create_private_dir_all(&p);
+            let file = p.join("settings.json");
+            crate::paths::make_private(&file);
+            return Mutex::new(Store::load(file));
         }
         let file = user_file();
+        // a file an older version wrote readable by others (0644): owner only from now on
+        crate::paths::make_private(&file);
         let fresh = !file.exists();
         let mut s = Store::load(file);
         if fresh {
@@ -161,10 +166,21 @@ pub fn contains(key: &str) -> bool {
     value(key).is_some()
 }
 
+/// The preferences that are credentials, the one list of them: API keys (`keys.*`), secrets (`secret.*`) and the
+/// Myfxbook sign-in (address and session, written with [`set_secret_value`] by dw-positioning). They are never read
+/// back by the interface (`settings.get`, `settings.snapshot`), never changed through its generic `settings.set` /
+/// `settings.remove` (each has its own method: `sources.setKey`, the Myfxbook sign-in and sign-out), and never copied
+/// into a backup.
+pub fn is_secret(key: &str) -> bool {
+    const EXACT: [&str; 2] = ["positioning.myfxbookEmail", "positioning.myfxbookSession"];
+    let key = key.strip_prefix(REMOVED).unwrap_or(key);
+    key.starts_with("keys.") || key.starts_with("secret.") || EXACT.contains(&key)
+}
+
 /// Every preference except keys and secrets (the interface's startup snapshot).
 pub fn snapshot() -> Map<String, Value> {
     let mut m = store().lock().values.clone();
-    m.retain(|k, _| !k.starts_with("keys.") && !k.starts_with("secret.") && !k.starts_with(REMOVED));
+    m.retain(|k, _| !is_secret(k) && !k.starts_with(REMOVED));
     m
 }
 
@@ -318,5 +334,48 @@ mod tests {
         assert!(!super::snapshot().keys().any(|k| k.starts_with("__removed.")));
         super::set_value("keys.dwtestremoved", serde_json::json!("def"));
         assert_eq!(super::api_key("dwtestremoved"), "def");
+    }
+
+    // The credentials are one list: API keys, secrets and the Myfxbook sign-in; nothing else (a page's own setting).
+    #[test]
+    fn secrets_are_left_out_of_the_snapshot() {
+        for k in ["keys.fred", "secret.x", "positioning.myfxbookEmail", "positioning.myfxbookSession", "__removed.keys.fred"] {
+            assert!(super::is_secret(k), "{k}");
+        }
+        for k in ["ui.theme", "positioning.myfxbookLastRequest", "sessions.day", "ai.maxTokens", "liquidity.sessions", "keysets"] {
+            assert!(!super::is_secret(k), "{k}");
+        }
+        super::set_value("positioning.myfxbookSession", serde_json::json!("dwtest-session"));
+        super::set_value("dwtest.visible", serde_json::json!(1));
+        let snap = super::snapshot();
+        assert!(snap.contains_key("dwtest.visible"));
+        assert!(!snap.keys().any(|k| super::is_secret(k)));
+    }
+
+    // settings.json holds the keys: owner only (0600) from its creation, and an older file readable by others is tightened.
+    #[cfg(unix)]
+    #[test]
+    fn settings_file_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        super::set_value("keys.dwtestmode", serde_json::json!("k"));
+        let file = super::store().lock().file.clone();
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        let dir = std::env::temp_dir().join(format!("dw-settings-mode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::paths::create_private_dir_all(&dir.join("a/b")).unwrap();
+        assert_eq!(std::fs::metadata(dir.join("a/b")).unwrap().permissions().mode() & 0o777, 0o700);
+        let f = dir.join("old.json");
+        std::fs::write(&f, b"{}").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        crate::paths::make_private(&f);
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        // a leftover temporary file readable by others does not pass its mode on
+        let tmp = dir.join(format!("new.json.tmp{}", std::process::id()));
+        std::fs::write(&tmp, b"old").unwrap();
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
+        crate::paths::write_atomic_private(&dir.join("new.json"), b"{}").unwrap();
+        assert_eq!(std::fs::metadata(dir.join("new.json")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(!tmp.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,6 +1,7 @@
 //! Runs the model of one AI › Agents environment (the Qt app's ai::Engine): one deepwater-llm process per lit cube
-//! (dw-llm-helper, the Tauri sidecar found next to the app's executable), started inside a sandbox (sandbox.rs). No
-//! network, no other file, no other process, nothing of another environment.
+//! (dw-llm-helper, the Tauri sidecar found next to the app's executable), started inside a sandbox (sandbox.rs: macOS's
+//! sandbox-exec, Landlock and seccomp on Linux, an AppContainer and a job on Windows). No network, no other file, no
+//! other process, nothing of another environment.
 //!
 //! The conversation belongs to the environment: <data>/ai/env-N/conversation.json (the Qt app's file), sent whole at each
 //! turn (the runner reuses its cache for the part it has already read). The model is told it is offline and sees no data.
@@ -517,31 +518,10 @@ impl Engine {
         s.ctx = 0;
         let ctx = (settings::f64("ai.ctx", 16384.0) as i64).clamp(1024, 131072);
         let args = vec!["--model".to_string(), model.clone(), "--ctx".into(), ctx.to_string()];
-        let mut cmd = if sandbox::SANDBOXED {
-            let mut c = tokio::process::Command::new("/usr/bin/sandbox-exec");
-            c.arg("-p").arg(sandbox::profile(&helper, std::path::Path::new(&model))).arg(&helper).args(&args);
-            c
-        } else {
-            let mut c = tokio::process::Command::new(&helper);
-            c.args(&args);
-            c
-        };
-        // a clean environment, as the ML trainer gets: the app's own may hold tokens or settings a model has no use for
-        cmd.env_clear().env("PATH", "/usr/bin:/bin").env("HOME", &folder).env("LANG", "en_US.UTF-8").current_dir(&folder)
-            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
-        // Windows: no console window for the runner (the Qt app's QProcess: CREATE_NO_WINDOW), and SystemRoot kept in
-        // the clean environment, as QProcess adds it (Windows' own DLLs need it)
-        #[cfg(windows)]
-        {
-            cmd.creation_flags(CREATE_NO_WINDOW);
-            if let Some(root) = std::env::var_os("SystemRoot") {
-                cmd.env("SystemRoot", root);
-            }
-        }
-        let child = match cmd.spawn() {
+        let child = match sandbox::spawn_runner(&helper, std::path::Path::new(&model), &args, &folder) {
             Ok(c) => c,
-            Err(_) => {
-                let ch = self.set_state(&mut s, State::Failed, &tr("ai", "The model runner could not start."));
+            Err(why) => {
+                let ch = self.set_state(&mut s, State::Failed, &why);
                 drop(s);
                 if ch { self.emit("engine"); }
                 return;
@@ -1360,7 +1340,7 @@ fn terminate(pid: Option<u32>) {
 
 /// The runner process: its stdin from the channel (closed when the engine drops the sender), its stdout lines to the
 /// engine, its stderr kept (8 KB) for errors; killed 1.5 s after a retire if it is still there.
-async fn run_runner(e: Arc<Engine>, id: u64, mut child: tokio::process::Child, mut rx: mpsc::UnboundedReceiver<String>, retire: oneshot::Receiver<()>) {
+async fn run_runner(e: Arc<Engine>, id: u64, mut child: sandbox::Runner, mut rx: mpsc::UnboundedReceiver<String>, retire: oneshot::Receiver<()>) {
     let mut stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();

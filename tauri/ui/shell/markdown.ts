@@ -12,7 +12,9 @@ function inline(src: string): string {
   return parts.map((p) => {
     if (p.startsWith('`') && p.endsWith('`') && p.length >= 2) return `<code>${esc(p.slice(1, -1))}</code>`
     let s = esc(p)
-    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) => `<a href="${url}" data-href="${url}">${text}</a>`)
+    // links: the web (http, https, mailto) and the other chapters (help:<id>[#section]); any other scheme (javascript:,
+    // file:, data:…) or a relative path stays plain text
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) => /^(https?:\/\/|mailto:|help:)/i.test(url) ? `<a href="${url}" data-href="${url}">${text}</a>` : text)
     s = s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     s = s.replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<i>$2</i>')
     s = s.replace(/(^|[^_\w])_([^_\s][^_]*)_(?!\w)/g, '$1<i>$2</i>')

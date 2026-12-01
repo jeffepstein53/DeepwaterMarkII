@@ -36,11 +36,11 @@ export function operandHtml(o: Operand): string {
     `<optgroup label="${esc(tr('Indicators'))}">${ruleDefs().map((d) => `<option value="i:${esc(d.id)}" ${val === `i:${d.id}` ? 'selected' : ''}>${esc(tx(d.name))}</option>`).join('')}</optgroup>`,
   ].join('')
   let extra = ''
-  if (o.kind === 'value') extra = `<input class="num" data-v type="number" step="any" value="${o.v ?? 0}">`
+  if (o.kind === 'value') extra = `<input class="num" data-v type="number" step="any" value="${esc(o.v ?? 0)}">`
   if (o.kind === 'ind') {
     const def = BY_ID[o.id]
     const mi = def && mainInput(def)
-    if (mi) extra += `<input class="num" data-p="${mi.key}" type="number" step="any" title="${esc(tx(mi.label || mi.key))}" value="${o.params?.[mi.key] ?? mi.default}">`
+    if (mi) extra += `<input class="num" data-p="${esc(mi.key)}" type="number" step="any" title="${esc(tx(mi.label || mi.key))}" value="${esc(o.params?.[mi.key] ?? mi.default)}">`
     const outs = def ? outputsOf(def) : []
     if (outs.length > 1) extra += `<select data-out>${outs.map((k) => `<option value="${esc(k)}" ${k === o.output ? 'selected' : ''}>${esc(outputLabel(def!, k))}</option>`).join('')}</select>`
   }
@@ -61,7 +61,7 @@ export function readOperand(span: HTMLElement): Operand {
 }
 
 export const ruleHtml = (r: UiRule) =>
-  `<div class="rule">${operandHtml(r.left)}<select data-op>${OPS.map((o) => `<option value="${o}" ${o === r.op ? 'selected' : ''}>${esc(tr(OP_LABEL[o]))}</option>`).join('')}</select>${operandHtml(r.right)}<button class="x" title="${esc(tr('Remove'))}">&times;</button></div>`
+  `<div class="rule">${operandHtml(r.left)}<select data-op>${OPS.map((o) => `<option value="${esc(o)}" ${o === r.op ? 'selected' : ''}>${esc(tr(OP_LABEL[o]))}</option>`).join('')}</select>${operandHtml(r.right)}<button class="x" title="${esc(tr('Remove'))}">&times;</button></div>`
 
 export function bindRules(container: HTMLElement, onChange = () => {}) {
   container.addEventListener('change', (e) => {

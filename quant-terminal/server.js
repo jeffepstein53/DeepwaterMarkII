@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as data from "./lib/providers.js";
 import * as feeds from "./lib/feeds.js";
@@ -113,6 +114,38 @@ function allowed(req) {
   return true;
 }
 
+// On the network (HOST other than this computer), anyone on the same Wi-Fi could otherwise reach the terminal, and
+// saving a custom indicator runs JavaScript on this computer. So other devices need the key printed at start: opening
+// the printed address once stores it in a cookie for this port. This computer's own browser needs nothing.
+const LAN_KEY = randomBytes(18).toString("base64url");
+// one cookie per port: cookies are kept per host, so two terminals on one computer would otherwise overwrite each other
+const cookieName = (req) => `qt_key_${req.socket.localPort}`;
+const isLoopback = (addr) =>
+  /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ""));
+const cookieKey = (req) =>
+  (req.headers.cookie || "")
+    .split(";")
+    .map((c) => c.trim().split("="))
+    .find(([n]) => n === cookieName(req))?.[1];
+
+// Whether a request from `remote` may go on; with `redirect`, the key was in the address: it goes into a cookie and the
+// browser goes back to the same page without it.
+export function lanAccess(remote, method, url, cookie, key = LAN_KEY) {
+  if (isLoopback(remote)) return { ok: true };
+  const same = (k) => {
+    const a = Buffer.from(String(k || ""));
+    const b = Buffer.from(key);
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
+  const u = new URL(url, "http://localhost");
+  if ((method === "GET" || method === "HEAD") && u.searchParams.has("key")) {
+    if (!same(u.searchParams.get("key"))) return { ok: false };
+    u.searchParams.delete("key");
+    return { ok: true, setCookie: key, redirect: u.pathname + u.search };
+  }
+  return { ok: same(cookie) };
+}
+
 function lanAddresses() {
   if (HOST === "127.0.0.1" || HOST === "localhost") return [];
   return Object.values(os.networkInterfaces())
@@ -201,6 +234,18 @@ async function mapLimit(items, n, fn) {
 
 // ---------- routes ----------
 async function handle(req, res) {
+  const lan = lanAccess(req.socket.remoteAddress, req.method, req.url, cookieKey(req));
+  if (!lan.ok)
+    return send(
+      res,
+      403,
+      "Forbidden: open the address with the key Quant Terminal printed when it started.",
+    );
+  if (lan.redirect)
+    return send(res, 302, "", {
+      Location: lan.redirect,
+      "Set-Cookie": `${cookieName(req)}=${lan.setCookie}; Path=/; HttpOnly; SameSite=Strict`,
+    });
   if (!allowed(req))
     return send(
       res,
@@ -553,7 +598,7 @@ if (isMain) {
     console.log(
       `  Also on your network: ${lanAddresses()
         .filter((a) => a.includes(".") && a !== "127.0.0.1")
-        .map((a) => `http://${a}:${port}`)
+        .map((a) => `http://${a}:${port}/?key=${LAN_KEY}`)
         .join("  ")}\n`,
     );
   if (process.argv.includes("--open") || process.env.QT_OPEN === "1")

@@ -81,6 +81,8 @@ pub fn feed_config() -> Map<String, Value> {
     let mtime = meta.modified().ok();
     let mut m = memo().lock();
     if m.mtime != mtime || m.mtime.is_none() {
+        // the user writes this file (an editor's default: readable by others); it holds keys: owner only (0600 on Unix)
+        dw_core::paths::make_private(&f);
         let value = match std::fs::read(&f).map(|b| serde_json::from_slice::<Value>(&b)) {
             Ok(Ok(Value::Object(o))) => o,
             Ok(Err(e)) => {
@@ -478,4 +480,22 @@ pub fn probes() -> Vec<(String, futures::future::BoxFuture<'static, DResult<Valu
         out.push(("OANDA (your key)".to_string(), async move { get_feed("OANDA", &url, h).await }.boxed()));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    // feeds.json holds the user's keys: once read, it is owner only (0600), whatever mode the editor gave it
+    #[cfg(unix)]
+    #[test]
+    fn feeds_file_is_made_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = super::feeds_file();
+        // no usable key in it: the other tests of this process keep the public sources
+        std::fs::write(&f, br#"{"polygon":{"note":"k"}}"#).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        *super::memo().lock() = super::Memo { mtime: None, value: Default::default() };
+        assert!(super::feed_config().contains_key("polygon"));
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = std::fs::remove_file(&f);
+    }
 }

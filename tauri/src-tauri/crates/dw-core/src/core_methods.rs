@@ -54,18 +54,20 @@ struct SourceRow {
 }
 
 pub fn register(r: &mut Registry) {
-    // settings: keys.* and secret.* are never read back by the interface (has / set only)
+    // settings: the credentials (settings::is_secret: keys.*, secret.*, the Myfxbook sign-in) are never read back by the
+    // interface, nor changed or erased through these generic methods (sources.setKey, the Myfxbook sign-in / sign-out)
     r.method("settings.snapshot", |_: Value| async { Ok(settings::snapshot()) });
     r.method("settings.get", |a: Key| async move {
-        anyhow::ensure!(!a.key.starts_with("keys.") && !a.key.starts_with("secret."), "keys are not read by the interface");
+        anyhow::ensure!(!settings::is_secret(&a.key), "keys are not read by the interface");
         Ok(settings::value(&a.key))
     });
     r.method("settings.set", |a: KeyValue| async move {
-        anyhow::ensure!(!a.key.starts_with("keys.") && !a.key.starts_with("secret."), "use sources.setKey");
+        anyhow::ensure!(!settings::is_secret(&a.key), "use sources.setKey");
         if a.value.is_null() { settings::remove(&a.key) } else { settings::set_value(&a.key, a.value) }
         Ok(())
     });
     r.method("settings.remove", |a: Key| async move {
+        anyhow::ensure!(!settings::is_secret(&a.key), "use sources.setKey");
         settings::remove(&a.key);
         Ok(())
     });
