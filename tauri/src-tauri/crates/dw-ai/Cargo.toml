@@ -28,3 +28,7 @@ regex = "1"
 fancy-regex = "0.14"
 uuid = { version = "1", features = ["v4"] }
 libc = "0.2"
+
+# the model runner's sandbox on Windows (src/sandbox/windows.rs: AppContainer, job object, ACL)
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading"] }

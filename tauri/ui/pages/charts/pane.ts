@@ -854,7 +854,7 @@ export class ChartPane {
     const name = `${ticker(this.cfg.symbol)} · ${this.cfg.tf} · ${this.provider ? tx(this.provider) : exchange(this.cfg.symbol)}`
     let html = `<div class="row"><span class="title" data-act="symbol">${esc(name)}</span>`
     if (b)
-      html += `<span class="ohlc" style="color:${col}"><span><b>O</b>${fmtPrice(b.open)}</span><span><b>H</b>${fmtPrice(b.high)}</span><span><b>L</b>${fmtPrice(b.low)}</span><span><b>C</b>${fmtPrice(b.close)}</span><span>${fmtPct(chg)}</span></span>`
+      html += `<span class="ohlc" style="color:${esc(col)}"><span><b>O</b>${fmtPrice(b.open)}</span><span><b>H</b>${fmtPrice(b.high)}</span><span><b>L</b>${fmtPrice(b.low)}</span><span><b>C</b>${fmtPrice(b.close)}</span><span>${fmtPct(chg)}</span></span>`
     html += '</div>'
     for (const sym of this.cfg.compare)
       html += `<div class="row ind" data-compare="${esc(sym)}"><span class="name">${esc(tr('%1 (compare)', ticker(sym)))}</span><span class="acts"><button data-act="rmcompare" title="${esc(tr('Remove'))}">${svg(ICON.close)}</button></span></div>`
@@ -869,9 +869,9 @@ export class ChartPane {
         : fl != null ? `<span class="muted">${esc(fl)}</span>`
         : def.outputs.map((o) => {
           const val = res[o.key]?.[i]
-          return Number.isFinite(val) ? `<span style="color:${ind.colors?.[o.key] || o.color}">${fmtPrice(val)}</span>` : ''
+          return Number.isFinite(val) ? `<span style="color:${esc(ind.colors?.[o.key] || o.color)}">${fmtPrice(val)}</span>` : ''
         }).join(' ')
-      html += `<div class="row ind" data-uid="${ind.uid}" style="${ind.hidden ? 'opacity:.45' : ''}"><span class="name">${esc(shortName(tr(def.name)))} ${esc(params)}</span><span class="vals">${vals}</span><span class="acts"><button data-act="settings" title="${esc(tr('Settings'))}">${svg(ICON.legendGear)}</button><button data-act="hide" title="${esc(tr('Show/hide'))}">${svg(ICON.eye)}</button><button data-act="remove" title="${esc(tr('Remove'))}">${svg(ICON.close)}</button></span></div>`
+      html += `<div class="row ind" data-uid="${esc(ind.uid)}" style="${ind.hidden ? 'opacity:.45' : ''}"><span class="name">${esc(shortName(tr(def.name)))} ${esc(params)}</span><span class="vals">${vals}</span><span class="acts"><button data-act="settings" title="${esc(tr('Settings'))}">${svg(ICON.legendGear)}</button><button data-act="hide" title="${esc(tr('Show/hide'))}">${svg(ICON.eye)}</button><button data-act="remove" title="${esc(tr('Remove'))}">${svg(ICON.close)}</button></span></div>`
     }
     for (const note of [...(this.notes || []), ...this.flow.notes()]) html += `<div class="row note">${esc(tx(note))}</div>`
     if (html !== this.legendHtml) { this.legendHtml = html; this.legendEl.innerHTML = html }   // the same text: no new DOM

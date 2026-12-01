@@ -1290,6 +1290,7 @@ dependencies = [
  "tokio",
  "url",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1346,6 +1347,7 @@ dependencies = [
  "tokio-tungstenite",
  "tower",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -1544,9 +1546,11 @@ dependencies = [
  "parking_lot",
  "quick-xml 0.37.5",
  "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",
+ "url",
 ]
 
 [[package]]

@@ -85,9 +85,10 @@ export async function openWebLink(link: string, base?: string): Promise<boolean>
   return true
 }
 
-/** Opens a local file or folder with the system (Finder / Explorer). No-op in a browser. */
+/** Opens one of Deepwater's folders in Finder / Explorer, or a bank-research PDF in the default viewer. No-op in a
+ *  browser. Through the app's `open_path` command (src-tauri/src/lib.rs), not plugin-opener: it opens only Deepwater's
+ *  own folders and cached PDFs, and only reveals anything else (the page cannot launch a program). */
 export async function openPath(path: string): Promise<void> {
   if (!inTauri) { console.info('[openPath]', path); return }
-  const { openPath } = await import('@tauri-apps/plugin-opener')
-  await openPath(path)
+  await invoke('open_path', { path })
 }

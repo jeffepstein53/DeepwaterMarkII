@@ -50,7 +50,7 @@ Unknown flags are ignored. Use the test-only ones with `DW_PROFILE`.
 | `--options`, `--updates`, `--help-page chapter[#section]`, `--help-search text` | Opens that window at launch |
 | `--goto tab/sub [--goto-at ms]` | Opens that page later (default 5000 ms), after the background preloads |
 | `--quit-after ms` | Normal exit after that long (profiling) |
-| `--selftest file.json` | The window's plumbing and this platform's engines (rpc, events, plugins, menu, pdf.js, OCR, translator, child killed at exit), report to the file, exit code 1 on a failed check (`ui/shell/selftest.ts`) |
+| `--selftest file.json` | The window's plumbing and this platform's engines (rpc, events, plugins, menu, pdf.js, OCR, translator, child killed at exit), report to the file, exit code 1 on a failed check (`ui/shell/selftest.ts`). Its `csp` check fails if the CSP (`tauri.conf.json`) is not applied or blocked anything, and its `fs` check if the page can write a file no dialog picked; the CSP only applies to built apps, not `tauri dev`. `DW_SELFTEST_DELAY=<ms>` lets a page load before the checks |
 | `--layout-audit dir [--audit-sizes WxH,…] [--audit-pages a/b,…] [--audit-load ms]` | Every page alone at each size; `<dir>/report.txt` lists MIN, CUT, TEXT, HSCROLL (`ui/shell/audit.ts`) |
 | `--perf-audit dir [--perf-load ms] [--perf-idle ms] [--audit-pages …]` | Every page in turn; `<dir>/perf.tsv` + `report.txt` (build, paint, CPU, memory) |
 | `--complete-ml-references` | No window: adds the references to older ML runs, then quits |

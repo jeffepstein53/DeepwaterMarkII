@@ -1,22 +1,19 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: the rpc command, events, and the plugins pages use (links, file and folder dialogs, notifications, files the user picked, the interface zoom, opening a folder Deepwater wrote: backups, bridge sources).",
+  "description": "The main window: the rpc command, events, and the plugins pages use (web links, file and folder dialogs, notifications, writing the file the user picked in a save dialog, the interface zoom). No opener:allow-open-path and no fs scope of its own: a script in the page must not be able to write a program and start it. Deepwater's folders and cached PDFs open through the app's own open_path command (src/lib.rs), which opens only those and reveals anything else; plugin-fs reaches only the paths a dialog gave (the dialog plugin adds each picked path to the fs scope).",
   "platforms": ["macOS", "windows", "linux"],
   "windows": ["main"],
   "permissions": [
     "core:default",
     "core:webview:allow-set-webview-zoom",
     "core:window:allow-set-size",
-    "opener:default",
-    { "identifier": "opener:allow-open-path", "allow": [{ "path": "**" }] },
-    "opener:allow-reveal-item-in-dir",
+    "opener:allow-open-url",
+    "opener:allow-default-urls",
     "dialog:default",
     "notification:default",
-    "fs:default",
-    "fs:allow-read-file",
+    "fs:deny-default",
     "fs:allow-write-file",
-    "fs:allow-read-text-file",
     "fs:allow-write-text-file"
   ]
 }

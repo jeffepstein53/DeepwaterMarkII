@@ -916,6 +916,59 @@ pub async fn build(spec: DatasetSpec) -> Dataset {
     }
 }
 
+/// The CSV source of ml.build is a path the webview names (the file the user chose with the CSV button, kept in the
+/// settings across launches), so it is held to what that picker offers: an absolute path to a regular .csv or .txt file
+/// that, links resolved, lies in none of the folders where programs keep their own files: no hidden folder (~/.ssh,
+/// ~/.aws, ~/.config…), not Deepwater's data folder (its ML data sets excepted), not the system's folders, and on macOS
+/// not ~/Library (iCloud Drive and the cloud storage folders excepted), on Windows not AppData, ProgramData, Program
+/// Files or Windows. The path the copy is made from: the resolved one.
+pub fn user_csv_path(src: &str) -> Result<PathBuf, String> {
+    let p = Path::new(src);
+    if src.is_empty() || !p.is_absolute() {
+        return Err(t("Choose the file with the CSV button."));
+    }
+    let real = p.canonicalize().map_err(|_| t("The file cannot be read."))?;
+    if !std::fs::metadata(&real).map(|m| m.is_file()).unwrap_or(false) {
+        return Err(t("The file cannot be read."));
+    }
+    let ext = real.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if ext != "csv" && ext != "txt" {
+        return Err(t("Only a .csv or .txt file can be read."));
+    }
+    let private = || Err(t("This file is in a system or application folder: copy it to your documents first."));
+    if real.components().any(|c| matches!(c, std::path::Component::Normal(n) if n.to_string_lossy().starts_with('.'))) {
+        return private();
+    }
+    let canon = |p: PathBuf| p.canonicalize().unwrap_or(p);
+    let under = |root: &Path| real.starts_with(root);
+    // Deepwater's own data, its ML data sets excepted (a data set copied before can be chosen again)
+    if under(&canon(paths::data(""))) && !under(&canon(datasets_dir())) {
+        return private();
+    }
+    let mut denied: Vec<PathBuf> = ["/etc", "/private/etc", "/System", "/Library", "/usr", "/bin", "/sbin", "/dev", "/proc", "/sys", "/boot", "/root"].iter().map(PathBuf::from).collect();
+    let mut allowed: Vec<PathBuf> = vec![];
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    if cfg!(target_os = "macos") {
+        if let Some(h) = &home {
+            denied.push(h.join("Library"));
+            allowed.push(h.join("Library").join("Mobile Documents")); // iCloud Drive
+            allowed.push(h.join("Library").join("CloudStorage")); // Dropbox, OneDrive, Google Drive…
+        }
+    }
+    for v in ["APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "SystemRoot"] {
+        if let Some(d) = std::env::var_os(v).filter(|d| !d.is_empty()) {
+            if cfg!(windows) {
+                denied.push(PathBuf::from(d));
+            }
+        }
+    }
+    let denied = denied.into_iter().map(canon).any(|d| under(&d));
+    if denied && !allowed.into_iter().map(canon).any(|a| under(&a)) {
+        return private();
+    }
+    Ok(real)
+}
+
 async fn build_inner(spec: &DatasetSpec, path: &Path) -> Dataset {
     let path = path.to_path_buf();
     match spec.kind {
@@ -926,6 +979,10 @@ async fn build_inner(spec: &DatasetSpec, path: &Path) -> Dataset {
         SourceKind::Csv => {
             let src = spec.key.clone();
             tokio::task::spawn_blocking(move || {
+                let src = match user_csv_path(&src) {
+                    Ok(p) => p.to_string_lossy().to_string(),
+                    Err(e) => return fail(e),
+                };
                 let mut d = describe(&src, "", "");
                 if d.ok() {
                     paths::drop_link(&path);

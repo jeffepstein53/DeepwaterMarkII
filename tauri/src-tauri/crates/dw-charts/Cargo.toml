@@ -19,6 +19,8 @@ futures.workspace = true
 url.workspace = true
 sha2.workspace = true
 hex.workspace = true
+# the local API's key (data/api.rs token): random v4 UUIDs, as dw-ai's MCP keys
+uuid = { version = "1", features = ["v4"] }
 regex = "1"
 rquickjs-sys = "0.14"
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }

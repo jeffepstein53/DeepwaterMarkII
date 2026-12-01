@@ -1,8 +1,9 @@
 // The real window's self-test (DW_SELFTEST=1 with a test profile, or `Deepwater --selftest file.json`, started by the
 // shell): what the browser bridge cannot check, then this platform's engines (the Qt app's app/SelfTest).
 //   - the rpc command and a dw-event coming back, each plugin the pages use answering within the capabilities
-//     (notification permission, webview zoom, file system, a link opened in the browser with DW_SELFTEST_OPEN=<url>),
-//     the macOS menu and the window as Rust saw them, the page asked for (--page) built without an error;
+//     (notification permission, webview zoom, the file system refusing a file nobody picked, a link opened in the
+//     browser with DW_SELFTEST_OPEN=<url>), the macOS menu and the window as Rust saw them, the page asked for (--page)
+//     built without an error, nothing blocked by the Content-Security-Policy;
 //   - a two-page PDF written here (title "Deepwater selftest"), read back by Bank Research's PDF reader (pdf.js: pages,
 //     title, page 1 rendered, its text), then the rendered page read by the on-device OCR the RBA / RBNZ pictures use
 //     (Apple Vision on macOS, Windows' own OCR on Windows; none on Linux: reported as skipped).
@@ -20,7 +21,28 @@ async function check(name: string, f: () => Promise<unknown>): Promise<Check> {
   checks.push(c)
   return c
 }
+/** The policy is in force: a picture from a host img-src does not list is blocked (an .invalid host: no request). */
+function cspInForce(): Promise<boolean> {
+  return new Promise((res) => {
+    const done = (ok: boolean) => { clearTimeout(t); document.removeEventListener('securitypolicyviolation', f); res(ok) }
+    const f = (e: SecurityPolicyViolationEvent) => { if (e.blockedURI.startsWith(CSP_PROBE)) done(true) }
+    const t = setTimeout(() => done(false), 3000)
+    document.addEventListener('securitypolicyviolation', f)
+    new Image().src = CSP_PROBE + 'deepwater.png'
+  })
+}
 function add(name: string, ok: boolean, detail: unknown, skipped = false) { checks.push(skipped ? { name, ok, detail, skipped } : { name, ok, detail }) }
+
+// What the Content-Security-Policy (tauri.conf.json app.security.csp) blocked since the window opened (this module loads
+// with the shell): logged as it happens, and the self-test's "csp" check fails on any of it.
+const cspBlocked: string[] = []
+const CSP_PROBE = 'https://csp-probe.invalid/'
+if (typeof document !== 'undefined') document.addEventListener('securitypolicyviolation', (e) => {
+  if (e.blockedURI.startsWith(CSP_PROBE)) return
+  const what = `${e.effectiveDirective || e.violatedDirective} ${e.blockedURI || 'inline'}${e.sourceFile ? ` (${e.sourceFile}:${e.lineNumber})` : ''}`
+  console.warn('[csp] blocked', what)
+  if (cspBlocked.length < 20) cspBlocked.push(what)
+})
 
 /** A two-page A4 PDF (Helvetica-Bold 40 pt) written by hand: the test needs no file of its own. */
 export function selftestPdf(): Uint8Array {
@@ -90,6 +112,9 @@ async function engines(os: string) {
 
 export async function runSelfTest() {
   if (!inTauri || !hook('DW_SELFTEST')) return
+  // DW_SELFTEST_DELAY=<ms>: the page left to load longer first (its pictures, players and workers meet the CSP)
+  const delay = Number(hook('DW_SELFTEST_DELAY'))
+  if (delay > 0) await new Promise((res) => setTimeout(res, delay))
   checks.length = 0
   const r: Record<string, unknown> = { at: new Date().toISOString(), userAgent: navigator.userAgent }
   const rpc = await check('rpc', () => call<Record<string, string>>('app.env'))
@@ -105,9 +130,15 @@ export async function runSelfTest() {
   }))
   await check('notification', async () => (await import('@tauri-apps/plugin-notification')).isPermissionGranted())
   await check('zoom', async () => { const { getCurrentWebview } = await import('@tauri-apps/api/webview'); await getCurrentWebview().setZoom(1); return 1 })
-  // the file system plugin reads only what the user picked (a dialog): DW_SELFTEST_FILE stands for such a file
-  if (env.DW_SELFTEST_FILE) await check('fs', async () => (await import('@tauri-apps/plugin-fs')).exists(env.DW_SELFTEST_FILE))
-  else add('fs', true, 'no DW_SELFTEST_FILE: not checked', true)
+  // the file system plugin reaches only the files the user picked in a dialog (no scope of its own in the capabilities):
+  // a file nobody picked is refused
+  await check('fs', async () => {
+    const { tempDir, join } = await import('@tauri-apps/api/path')
+    const f = await join(await tempDir(), `deepwater-selftest-${Date.now()}.txt`)
+    const wrote = await (await import('@tauri-apps/plugin-fs')).writeTextFile(f, 'x').then(() => true, () => false)
+    if (wrote) throw new Error(`${f} written: the page can write a file nobody picked`)
+    return `refused ${f}`
+  })
   const url = hook('DW_SELFTEST_OPEN')
   if (url) await check('openWebLink', () => openWebLink(url))
   await check('methods', async () => { const n = (await call<string[]>('rpc.methods')).length; if (n < 50) throw new Error(`${n} methods`); return n })
@@ -119,6 +150,8 @@ export async function runSelfTest() {
     return `${el.dataset.page} ${el.clientWidth}x${el.clientHeight}, ${el.querySelectorAll('*').length} elements`
   })
   await engines(info.os)
+  const enforced = await cspInForce()
+  add('csp', enforced && cspBlocked.length === 0, !enforced ? 'no Content-Security-Policy in force' : cspBlocked.length ? cspBlocked.join(' | ') : 'in force, nothing blocked')
   r.menuItems = env.DW_SELFTEST_MENU ?? null
   r.window = env.DW_SELFTEST_WINDOW ?? null
   r.childPid = env.DW_SELFTEST_CHILD ?? null

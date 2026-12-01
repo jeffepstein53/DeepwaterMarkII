@@ -11,9 +11,9 @@
 //! Outside Deepwater (Claude Code and Claude Desktop started by the user, not by a cube): off by default (ai.mcp.external).
 //! When on, /mcp/ext answers with its own key, written with the port to <data>/mcp/connection.json (mode 0600, new at each
 //! launch); the clients do not hold the key: they start `Deepwater --mcp-stdio` (mcp_bridge.rs), which reads that file and
-//! relays each JSON-RPC line here. Only the read_data skill, at most 30 calls a minute, each written to
-//! <data>/mcp/journal.jsonl (which tool, its arguments, whether it answered: not the data). ML and backtests stay with the
-//! cubes (they are named after an environment).
+//! relays each JSON-RPC line here. Only the read_data skill, less the user's own data (EXT_PERSONAL: the trading journal), at
+//! most 30 calls a minute, each written to <data>/mcp/journal.jsonl (which tool, its arguments, whether it answered: not
+//! the data). ML and backtests stay with the cubes (they are named after an environment).
 use crate::clock::{self, EXTERNAL_RULE};
 use crate::{engine, slots};
 use dw_core::tools::ToolDef;
@@ -28,6 +28,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub const EXT_PER_MINUTE: usize = 30;
 pub const EXT_SKILLS: [&str; 1] = ["read_data"];
+/// Tools of those skills that read the user's own data (the trading journal and its account): kept for Deepwater's own
+/// assistant, never offered outside. An outside client reads third parties' text (news headlines, research notes) in the
+/// same conversation, and a prompt hidden there could otherwise have it send the journal somewhere.
+pub const EXT_PERSONAL: [&str; 1] = ["get_track_record"];
+
+/// Whether an outside client (/mcp/ext, the stdio bridge) may see and call this tool.
+pub fn external_tool(t: &ToolDef) -> bool {
+    EXT_SKILLS.contains(&t.skill.as_str()) && !EXT_PERSONAL.contains(&t.name.as_str())
+}
 const MAX_REQUEST: usize = 1 << 20; // a JSON-RPC request is a few hundred bytes
 
 struct Server {
@@ -84,19 +93,12 @@ pub fn tool_list_of(tools: &[&ToolDef]) -> Value {
     Value::Array(tools.iter().map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": t.parameters })).collect())
 }
 fn ext_tools() -> Vec<&'static ToolDef> {
-    clock::for_skills(&EXT_SKILLS.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    clock::for_skills(&EXT_SKILLS.iter().map(|s| s.to_string()).collect::<Vec<_>>()).into_iter().filter(|t| external_tool(t)).collect()
 }
 
+/// A file holding a token: owner read/write only (0600 on Unix) from its creation, never readable in between.
 fn write_private(path: &std::path::Path, v: &Value) -> bool {
-    if paths::write_atomic(path, serde_json::to_string_pretty(v).unwrap_or_default().as_bytes()).is_err() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    }
-    true
+    paths::write_atomic_private(path, serde_json::to_string_pretty(v).unwrap_or_default().as_bytes()).is_ok()
 }
 
 fn write_connection() -> bool {
@@ -338,7 +340,7 @@ async fn env_call(env: usize, id: &Value, params: &Value) -> Vec<u8> {
 async fn external_call(id: &Value, params: &Value) -> Vec<u8> {
     let name = params["name"].as_str().unwrap_or("").to_string();
     let args = params.get("arguments").cloned().filter(|a| a.is_object()).unwrap_or(json!({}));
-    let tool = clock::find(&name).filter(|t| EXT_SKILLS.contains(&t.skill.as_str()));
+    let tool = clock::find(&name).filter(|t| external_tool(t));
     let Some(tool) = tool else { return tool_text(id, false, &format!("error: there is no tool named \"{name}\"")) };
     let now = chrono::Utc::now().timestamp_millis();
     {
@@ -388,5 +390,26 @@ mod tests {
         assert_eq!(gate("/mcp/1", &r), 403, "a rebound host name");
         assert_eq!(gate("/mcp/ext", &h), 404, "off by default");
         assert!(ct_eq(b"abc", b"abc") && !ct_eq(b"abc", b"abd") && !ct_eq(b"abc", b"ab"));
+    }
+    #[test]
+    fn external_list_has_no_personal_data() {
+        // the bridge's list (built without the registry) and the server's own
+        let bridge: Vec<String> = crate::tools::read_data().into_iter().filter(external_tool).map(|t| t.name).collect();
+        assert!(!bridge.is_empty() && bridge.iter().any(|n| n == "get_news"));
+        assert!(!bridge.iter().any(|n| n == "get_track_record"), "the trading journal stays inside Deepwater");
+        // the in-app assistant keeps it
+        assert!(crate::tools::read_data().iter().any(|t| t.name == "get_track_record"));
+    }
+    // a file with a token is never readable by others, not even for a moment (no chmod after the write)
+    #[cfg(unix)]
+    #[test]
+    fn token_files_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("dw-mcp-token-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let f = dir.join("connection.json");
+        assert!(write_private(&f, &json!({ "token": "t" })));
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

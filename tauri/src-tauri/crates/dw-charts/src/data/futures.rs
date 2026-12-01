@@ -233,13 +233,44 @@ fn parse_page(kind: u32, body: &[u8]) -> Option<Vec<Point>> {
 }
 
 // ------------------------------------------------------------------------------------------------ collection
+/// Symbols recorded at once (each: a polling task and a socket) and symbols remembered in all(): a caller asking for
+/// more (the webview, a script) gets nothing started.
+pub const MAX_RUNNING: usize = 8;
+pub const MAX_KNOWN: usize = 64;
+static RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A Binance USD-M symbol as the files and URLs use it: A-Z, 0-9, _ and -, 1 to 32 characters (it names a folder of
+/// <data>/charts/futures and goes into Binance URLs).
+pub fn valid_symbol(symbol: &str) -> bool {
+    (1..=32).contains(&symbol.len()) && symbol.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
+}
+
+/// Statistics that are not recorded (a refused symbol): empty, with why.
+fn refused(why: &str) -> Arc<Mutex<Stats>> {
+    Arc::new(Mutex::new(Stats { error: why.into(), live: "closed", ..Default::default() }))
+}
+
 /// The statistics of a symbol (started on first use).
 fn acquire(symbol: &str) -> Arc<Mutex<Stats>> {
-    let s = all().lock().entry(symbol.to_string()).or_default().clone();
+    if !valid_symbol(symbol) {
+        return refused("not a Binance futures symbol");
+    }
+    let s = {
+        let mut m = all().lock();
+        if !m.contains_key(symbol) && m.len() >= MAX_KNOWN {
+            return refused("too many futures symbols followed in this session");
+        }
+        m.entry(symbol.to_string()).or_default().clone()
+    };
     {
         let mut st = s.lock();
         st.used = now_ms();
         if !st.started {
+            if RUNNING.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= MAX_RUNNING {
+                RUNNING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                st.error = format!("at most {MAX_RUNNING} futures symbols are recorded at once");
+                return s.clone();
+            }
             st.started = true;
             st.oi = load_points(&file(symbol, OI), OI);
             st.ratio = load_points(&file(symbol, RATIO), RATIO);
@@ -406,6 +437,7 @@ async fn collect(symbol: String, s: Arc<Mutex<Stats>>) {
         let mut st = s.lock();
         if !st.pinned && now_ms() - st.used > 3_600_000 {
             st.started = false;
+            RUNNING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             return;
         }
     }
@@ -615,7 +647,7 @@ fn calibrations() -> &'static Mutex<HashMap<String, CalibMemo>> {
 pub fn frame(a: &Value) -> Result<Value, String> {
     let chart = a["symbol"].as_str().unwrap_or("");
     let symbol = chart.strip_prefix("BINANCE:").unwrap_or(chart).trim_end_matches(".P").to_string();
-    if symbol.is_empty() || !chart.starts_with("BINANCE:") {
+    if !valid_symbol(&symbol) || !chart.starts_with("BINANCE:") {
         return Err("The liquidation heatmap needs a Binance crypto chart (it reads Binance USD-M statistics)".into());
     }
     let bars: Vec<Bar> = serde_json::from_value(a["bars"].clone()).unwrap_or_default();
@@ -832,8 +864,11 @@ pub fn stats(symbol: &str) -> Value {
         "lastOpenInterest": st.oi.last().map(|p| json!({ "timeMs": p.0, "oi": p.1, "value": p.2 })),
     })
 }
-/// Funding rates of a symbol from since_ms on: [timeMs, rate, markPrice].
+/// Funding rates of a symbol from since_ms on: [timeMs, rate, markPrice]. Nothing for a name that is not a symbol.
 pub fn funding(symbol: &str, since_ms: i64) -> Vec<Point> {
+    if !valid_symbol(symbol) {
+        return vec![];
+    }
     let s = acquire(symbol);
     let st = s.lock();
     let a = st.funding.partition_point(|p| p.0 < since_ms);
@@ -843,6 +878,19 @@ pub fn funding(symbol: &str, since_ms: i64) -> Vec<Point> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn symbols_are_checked_before_naming_a_folder() {
+        for ok in ["BTCUSDT", "1000PEPEUSDT", "BTCUSDT_250328", "ETH-PERP"] {
+            assert!(valid_symbol(ok), "{ok}");
+        }
+        for bad in ["", "../../etc", "..", "btcusdt", "BTC/USDT", "BTC\\USDT", "/tmp", "C:X", "BTC USDT", &"A".repeat(33), "BTC\0"] {
+            assert!(!valid_symbol(bad), "{bad}");
+            assert!(funding(bad, 0).is_empty());
+            assert!(!all().lock().contains_key(bad), "nothing kept for {bad}");
+        }
+        assert!(frame(&json!({ "symbol": "BINANCE:../../x" })).is_err());
+    }
 
     #[test]
     fn merge_appends_or_rewrites() {

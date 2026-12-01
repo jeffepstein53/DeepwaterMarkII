@@ -678,17 +678,224 @@ pub fn find(id: &str) -> Option<Story> {
     s.index.get(id).map(|&i| s.stories[i].clone())
 }
 
-/// A story image (cached 7 days) as a data URL, or None.
+// ------------------------------------------------------------------------------------------------ story images
+// feed.image takes any URL from the webview, so it is fetched as an untrusted address: http(s) only, the public internet
+// only (a name is resolved by PublicDns, which keeps its public addresses and fails without one, so a DNS answer that
+// changes between a check and the connection cannot reach the local network; an address written in the URL is checked
+// here), every redirect checked the same way, no proxy, an image only, IMAGE_MAX_BYTES at most once decoded.
+
+/// The largest story image (decoded bytes).
+pub const IMAGE_MAX_BYTES: usize = 8 << 20;
+const IMAGE_REDIRECTS: usize = 5;
+const IMAGE_CACHE_BYTES: usize = 48 << 20;
+
+/// False for this computer, the local network and the addresses no public server has: loopback, private (10/8,
+/// 172.16/12, 192.168/16), shared CGNAT (100.64/10), link-local (169.254/16: the cloud metadata service, fe80::/10),
+/// unique-local (fc00::/7), unspecified, broadcast, multicast, documentation, benchmarking and reserved ranges, and an
+/// IPv4 address carried inside IPv6 (mapped, compatible, NAT64, 6to4) when that IPv4 address is not public.
+pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::{IpAddr, Ipv4Addr};
+    fn v4(a: Ipv4Addr) -> bool {
+        let o = a.octets();
+        !(o[0] == 0
+            || o[0] == 10
+            || o[0] == 127
+            || (o[0] == 100 && (64..128).contains(&o[1]))
+            || (o[0] == 169 && o[1] == 254)
+            || (o[0] == 172 && (16..32).contains(&o[1]))
+            || (o[0] == 192 && o[1] == 0 && (o[2] == 0 || o[2] == 2))
+            || (o[0] == 192 && o[1] == 88 && o[2] == 99)
+            || (o[0] == 192 && o[1] == 168)
+            || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+            || (o[0] == 198 && o[1] == 51 && o[2] == 100)
+            || (o[0] == 203 && o[1] == 0 && o[2] == 113)
+            || o[0] >= 224)
+    }
+    let v4_of = |hi: u16, lo: u16| Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8);
+    match ip {
+        IpAddr::V4(a) => v4(a),
+        IpAddr::V6(a) => {
+            let s = a.segments();
+            if a.is_unspecified() || a.is_loopback() || a.is_multicast() {
+                return false;
+            }
+            // unique-local, link-local, the old site-local, documentation
+            if (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xffc0) == 0xfec0 || (s[0] == 0x2001 && s[1] == 0x0db8) {
+                return false;
+            }
+            if s[..5].iter().all(|x| *x == 0) && (s[5] == 0xffff || s[5] == 0) {
+                return v4(v4_of(s[6], s[7])); // IPv4-mapped, IPv4-compatible
+            }
+            if s[0] == 0x64 && s[1] == 0xff9b {
+                return v4(v4_of(s[6], s[7])); // NAT64
+            }
+            if s[0] == 0x2002 {
+                return v4(v4_of(s[1], s[2])); // 6to4
+            }
+            true
+        }
+    }
+}
+
+const NOT_PUBLIC: &str = "is not a public internet address";
+
+/// The resolver of the image client: the public addresses of a name, an error when it has none.
+struct PublicDns(fn(std::net::IpAddr) -> bool);
+impl reqwest::dns::Resolve for PublicDns {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        let allow = self.0;
+        Box::pin(async move {
+            let ok: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.filter(|a| allow(a.ip())).collect();
+            if ok.is_empty() {
+                let e = std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("{host} {NOT_PUBLIC}"));
+                return Err(Box::new(e) as Box<dyn std::error::Error + Send + Sync>);
+            }
+            Ok(Box::new(ok.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+fn image_client_with(allow: fn(std::net::IpAddr) -> bool) -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent(net::USER_AGENT)
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .dns_resolver(PublicDns(allow))
+        .build()
+        .expect("http client")
+}
+fn image_client() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| image_client_with(is_public_ip))
+}
+
+/// Why this hop may not be requested: not http(s), no host, an address in the URL that is not public, a host switched
+/// off in the Sources tab.
+fn image_url_refusal(u: &reqwest::Url, allow: fn(std::net::IpAddr) -> bool) -> Option<String> {
+    if !matches!(u.scheme(), "http" | "https") {
+        return Some("only http and https addresses are requested".into());
+    }
+    let ip = match u.host() {
+        None => return Some("no host".into()),
+        Some(url::Host::Ipv4(a)) => Some(std::net::IpAddr::V4(a)),
+        Some(url::Host::Ipv6(a)) => Some(std::net::IpAddr::V6(a)),
+        Some(url::Host::Domain(_)) => None,
+    };
+    if let Some(ip) = ip.filter(|ip| !allow(*ip)) {
+        return Some(format!("{ip} {NOT_PUBLIC}"));
+    }
+    let why = net::refusal(&u.host_str().unwrap_or("").to_lowercase());
+    (!why.is_empty()).then_some(why)
+}
+
+/// The image's media type: an image/* Content-Type, else (none, octet-stream) what its first bytes say; None = not one.
+fn image_type(content_type: &str, body: &[u8]) -> Option<String> {
+    let ct = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    if ct.starts_with("image/") && ct.len() > 6 && ct.bytes().all(|c| c.is_ascii_alphanumeric() || b"/.+-".contains(&c)) {
+        return Some(ct);
+    }
+    if !(ct.is_empty() || ct == "application/octet-stream" || ct == "binary/octet-stream") {
+        return None;
+    }
+    let sniff: [(&[u8], &str); 5] = [(b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG", "image/png"), (b"GIF8", "image/gif"), (b"BM", "image/bmp"), (b"\0\0\x01\0", "image/x-icon")];
+    if body.len() >= 12 && &body[..4] == b"RIFF" && &body[8..12] == b"WEBP" {
+        return Some("image/webp".into());
+    }
+    sniff.iter().find(|(m, _)| body.starts_with(m)).map(|(_, t)| t.to_string())
+}
+
+/// Fetches an untrusted image URL as described above: (media type, bytes) or why not.
+async fn fetch_image(client: &reqwest::Client, url: &str, allow: fn(std::net::IpAddr) -> bool) -> Result<(String, Vec<u8>), String> {
+    let mut u = reqwest::Url::parse(url).map_err(|_| "bad URL".to_string())?;
+    for _ in 0..=IMAGE_REDIRECTS {
+        if let Some(why) = image_url_refusal(&u, allow) {
+            return Err(why);
+        }
+        let mut resp = match client.get(u.clone()).header("Accept", "image/*").send().await {
+            Ok(r) => r,
+            Err(e) => {
+                let mut src: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(&e);
+                while let Some(x) = src {
+                    if x.to_string().ends_with(NOT_PUBLIC) {
+                        return Err(x.to_string());
+                    }
+                    src = x.source();
+                }
+                return Err(if e.is_timeout() { "timeout".into() } else { e.to_string() });
+            }
+        };
+        let status = resp.status();
+        if status.is_redirection() {
+            let to = resp.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).and_then(|l| u.join(l).ok()).ok_or("redirect without a target")?;
+            if u.scheme() == "https" && to.scheme() != "https" {
+                return Err("redirect to a less safe URL refused".into());
+            }
+            u = to;
+            continue;
+        }
+        if !status.is_success() {
+            return Err(format!("HTTP {}", status.as_u16()));
+        }
+        let ct = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        if !ct.is_empty() && image_type(&ct, &[]).is_none() && !ct.to_ascii_lowercase().contains("octet-stream") {
+            return Err(format!("not an image ({})", ct.chars().take(60).collect::<String>()));
+        }
+        if resp.content_length().map(|n| n > IMAGE_MAX_BYTES as u64).unwrap_or(false) {
+            return Err("image too large".into());
+        }
+        let mut body = Vec::new();
+        while let Some(c) = resp.chunk().await.map_err(|e| e.to_string())? {
+            if body.len() + c.len() > IMAGE_MAX_BYTES {
+                return Err("image too large".into());
+            }
+            body.extend_from_slice(&c);
+        }
+        let ty = image_type(&ct, &body).ok_or("not an image")?;
+        return Ok((ty, body));
+    }
+    Err("too many redirects".into())
+}
+
+/// Story images of this run, as data URLs (at most IMAGE_CACHE_BYTES, the oldest dropped first).
+/// (URLs oldest first, URL → data URL, total size of the data URLs)
+type ImageCache = (std::collections::VecDeque<String>, HashMap<String, String>, usize);
+fn image_cache() -> &'static Mutex<ImageCache> {
+    static C: OnceLock<Mutex<ImageCache>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// A story image as a data URL, or None (not an image, too large, not on the public internet, unreachable).
 pub async fn image(url: &str) -> Option<String> {
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return None;
+    if let Some(d) = image_cache().lock().1.get(url) {
+        return Some(d.clone());
     }
-    let rep = net::fetch(net::Request::get(url).ttl(7 * 86400)).await;
-    if !rep.ok() || rep.body.is_empty() {
-        return None;
+    // a page of stories asks for many at once: a few at a time
+    static GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
+    let _turn = GATE.acquire().await.ok()?;
+    let (ty, body) = match fetch_image(image_client(), url, is_public_ip).await {
+        Ok(x) => x,
+        Err(e) => {
+            log::debug!("[news] image not loaded: {e}");
+            return None;
+        }
+    };
+    let data = format!("data:{ty};base64,{}", crate::util::base64(&body));
+    let mut c = image_cache().lock();
+    let (order, map, size) = &mut *c;
+    if map.insert(url.to_string(), data.clone()).is_none() {
+        order.push_back(url.to_string());
+        *size += data.len();
     }
-    let ct = if rep.content_type.starts_with("image/") { rep.content_type.split(';').next().unwrap_or("image/jpeg").to_string() } else { "image/jpeg".into() };
-    Some(format!("data:{ct};base64,{}", crate::util::base64(&rep.body)))
+    while *size > IMAGE_CACHE_BYTES {
+        let Some(old) = order.pop_front() else { break };
+        if let Some(d) = map.remove(&old) {
+            *size -= d.len();
+        }
+    }
+    Some(data)
 }
 
 #[cfg(test)]
@@ -706,5 +913,94 @@ mod tests {
         let mut f = Story { title: "Fed up with tariffs, shoppers stay home".into(), ..Default::default() };
         classify(&mut f);
         assert_eq!(f.topics & CENTRAL_BANK, 0);
+    }
+
+    #[test]
+    fn public_addresses() {
+        let p = |s: &str| is_public_ip(s.parse().unwrap());
+        for a in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "255.255.255.255",
+            "224.0.0.1", "::1", "::", "fe80::1", "fd00:ec2::254", "fc00::1", "::ffff:127.0.0.1", "::ffff:169.254.169.254", "64:ff9b::a00:1", "2002:c0a8:101::1", "2001:db8::1"] {
+            assert!(!p(a), "{a} must be refused");
+        }
+        for a in ["8.8.8.8", "1.1.1.1", "172.32.0.1", "100.128.0.1", "2606:4700:4700::1111", "::ffff:8.8.8.8"] {
+            assert!(p(a), "{a} is public");
+        }
+    }
+
+    #[test]
+    fn image_types() {
+        assert_eq!(image_type("image/png; charset=x", b"").as_deref(), Some("image/png"));
+        assert_eq!(image_type("text/html", b"\x89PNG...."), None);
+        assert_eq!(image_type("", b"\xff\xd8\xff\xe0").as_deref(), Some("image/jpeg"));
+        assert_eq!(image_type("application/octet-stream", b"RIFF\0\0\0\0WEBPVP8 ").as_deref(), Some("image/webp"));
+        assert_eq!(image_type("application/octet-stream", b"<html>"), None);
+        assert_eq!(image_type("image/\"><script>", b""), None);
+    }
+
+    /// A local server: /png answers an image, /html a page, /big an image over the cap, /to-private redirects to [::1],
+    /// /to-metadata to 169.254.169.254. Counts the requests that reached it.
+    async fn image_server() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h = hits.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let head = |extra: &str| format!("HTTP/1.1 200 OK\r\nConnection: close\r\n{extra}\r\n");
+                    if req.starts_with("GET /png") {
+                        let _ = s.write_all(head("Content-Type: image/png\r\nContent-Length: 8\r\n").as_bytes()).await;
+                        let _ = s.write_all(b"\x89PNG\r\n\x1a\n").await;
+                    } else if req.starts_with("GET /html") {
+                        let _ = s.write_all(head("Content-Type: text/html\r\nContent-Length: 6\r\n").as_bytes()).await;
+                        let _ = s.write_all(b"secret").await;
+                    } else if req.starts_with("GET /big") {
+                        let _ = s.write_all(head("Content-Type: image/png\r\nTransfer-Encoding: chunked\r\n").as_bytes()).await;
+                        let chunk = vec![b'z'; 65536];
+                        loop {
+                            if s.write_all(b"10000\r\n").await.is_err() || s.write_all(&chunk).await.is_err() || s.write_all(b"\r\n").await.is_err() {
+                                return;
+                            }
+                        }
+                    } else if req.starts_with("GET /to-private") {
+                        let _ = s.write_all(format!("HTTP/1.1 302 Found\r\nLocation: http://[::1]:{port}/png\r\nContent-Length: 0\r\n\r\n").as_bytes()).await;
+                    } else if req.starts_with("GET /to-metadata") {
+                        let _ = s.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest/meta-data/\r\nContent-Length: 0\r\n\r\n").await;
+                    }
+                });
+            }
+        });
+        (port, hits)
+    }
+
+    #[tokio::test]
+    async fn image_refuses_private_addresses_and_non_images() {
+        let (port, hits) = image_server().await;
+        // the real rules: this computer is refused before anything is sent, by address and by name (the resolver)
+        let c = image_client_with(is_public_ip);
+        for u in [format!("http://127.0.0.1:{port}/png"), format!("http://[::1]:{port}/png"), format!("http://localhost:{port}/png"), "http://169.254.169.254/latest/meta-data/".to_string(), "http://10.0.0.1/".to_string()] {
+            let e = fetch_image(&c, &u, is_public_ip).await.unwrap_err();
+            assert!(e.ends_with(NOT_PUBLIC), "{u}: {e}");
+        }
+        assert_eq!(fetch_image(&c, "file:///etc/passwd", is_public_ip).await.unwrap_err(), "only http and https addresses are requested");
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0, "nothing reached the local server");
+        assert_eq!(image("http://127.0.0.1:1/x.png").await, None);
+        // the local server standing in for a public one (127.0.0.1 allowed, nothing else private): content and redirects
+        fn only_test_server(ip: std::net::IpAddr) -> bool {
+            is_public_ip(ip) || ip == std::net::IpAddr::from([127, 0, 0, 1])
+        }
+        let c = image_client_with(only_test_server);
+        let base = format!("http://127.0.0.1:{port}");
+        let (ty, body) = fetch_image(&c, &format!("{base}/png"), only_test_server).await.unwrap();
+        assert_eq!((ty.as_str(), body.len()), ("image/png", 8));
+        assert!(fetch_image(&c, &format!("{base}/html"), only_test_server).await.unwrap_err().starts_with("not an image"));
+        assert_eq!(fetch_image(&c, &format!("{base}/big"), only_test_server).await.unwrap_err(), "image too large");
+        assert_eq!(fetch_image(&c, &format!("{base}/to-private"), only_test_server).await.unwrap_err(), format!("::1 {NOT_PUBLIC}"));
+        assert_eq!(fetch_image(&c, &format!("{base}/to-metadata"), only_test_server).await.unwrap_err(), format!("169.254.169.254 {NOT_PUBLIC}"));
     }
 }

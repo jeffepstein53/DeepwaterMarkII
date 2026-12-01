@@ -1,6 +1,6 @@
 ---
 name: deepwater
-description: Read live and recorded market data from the user's Deepwater terminal (forex sessions, economic calendar, news and the live wire, central banks, COT, retail and risk sentiment, bank forecasts and research, macro data, technical reads, liquidity, seasonality, fundamental scores, the trading journal, stored technical data and order flow). Use when the user says "Deepwater", "dans Deepwater", "utilise Deepwater", or asks what the markets, the calendar, the central banks or the positioning show right now.
+description: Read live and recorded market data from the user's Deepwater terminal (forex sessions, economic calendar, news and the live wire, central banks, COT, retail and risk sentiment, bank forecasts and research, macro data, technical reads, liquidity, seasonality, fundamental scores, stored technical data and order flow). Use when the user says "Deepwater", "dans Deepwater", "utilise Deepwater", or asks what the markets, the calendar, the central banks or the positioning show right now.
 ---
 
 # Deepwater (read only)
@@ -18,7 +18,7 @@ Deepwater is a market terminal installed on the user's PC. This plugin gives you
 - **Positioning and mood**: `get_cot`, `get_retail_sentiment`, `get_risk_sentiment`.
 - **Reading a market**: `get_price_history`, `get_technical_read`, `get_liquidity_pools`, `get_seasonality`, `get_fundamental_scores`.
 - **What Deepwater records itself**: `get_macro_chains` then `get_macro_facts`; `get_technical_coverage` then `get_technical_data`; order flow with `get_footprint`, `get_order_book`, `get_open_interest`.
-- **The user's own trading journal**: `get_track_record`. Read it only when the question is about the user's trades.
+- **The user's own trading journal** is not offered outside Deepwater (its own assistant reads it): if the question is about the user's trades, say so.
 
 ## How to answer
 - Quote figures **as the tools give them, with their time**. Never invent a missing figure; say it is missing.

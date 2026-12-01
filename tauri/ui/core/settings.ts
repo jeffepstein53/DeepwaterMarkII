@@ -11,7 +11,7 @@ const notify = () => subs.forEach((f) => f())
 export async function loadSettings() {
   try { snap = await call('settings.snapshot') } catch (e) { console.error('[settings]', e); snap = {} }
   on<{ key: string }>('settings', async ({ key }) => {
-    if (key.startsWith('keys.') || key.startsWith('secret.')) return
+    if (key.startsWith('keys.') || key.startsWith('secret.') || key === 'positioning.myfxbookEmail' || key === 'positioning.myfxbookSession') return // secrets: settings.get refuses them (dw-core is_secret)
     try {
       const v = await call('settings.get', { key })
       // French changed from elsewhere: its texts (a chunk of their own, i18n.ts) are loaded before the pages re-mount

@@ -3,7 +3,9 @@
 //!     cargo run --release              # bars, a backtest with quant checks, an alert
 //!     cargo run --release -- --listen  # then print each alert as it fires
 //!
-//! Quant Terminal must be running (npm start). Set QT_URL if it isn't on http://127.0.0.1:3777.
+//! Quant Terminal must be running (npm start). Set QT_URL if it isn't on http://127.0.0.1:3777. Against Deepwater's
+//! Charts API, set QT_TOKEN to its key (the text of the file api-token in Deepwater's charts data folder): it is sent as
+//! `Authorization: Bearer`. Quant Terminal itself ignores it.
 //! The API is documented in docs/api.md. Responses are JSON; for real work, parse them with serde_json.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -12,13 +14,16 @@ use std::time::Duration;
 
 struct Api {
     host: String, // "127.0.0.1:3777"
+    auth: String, // "Authorization: Bearer <QT_TOKEN>\r\n", or empty
 }
 
 impl Api {
     fn from_env() -> Api {
         let url = std::env::var("QT_URL").unwrap_or_else(|_| "http://127.0.0.1:3777".into());
         let host = url.trim_start_matches("http://").trim_end_matches('/').to_string();
-        Api { host }
+        let token = std::env::var("QT_TOKEN").unwrap_or_default();
+        let auth = if token.trim().is_empty() { String::new() } else { format!("Authorization: Bearer {}\r\n", token.trim()) };
+        Api { host, auth }
     }
 
     fn connect(&self) -> TcpStream {
@@ -33,7 +38,7 @@ impl Api {
         let mut s = self.connect();
         s.set_read_timeout(Some(Duration::from_secs(120))).ok();
         let body = body.unwrap_or("");
-        let mut req = format!("{method} {path} HTTP/1.0\r\nHost: {}\r\nAccept: application/json\r\n", self.host);
+        let mut req = format!("{method} {path} HTTP/1.0\r\nHost: {}\r\nAccept: application/json\r\n{}", self.host, self.auth);
         if method != "GET" {
             req += &format!("x-qt: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n", body.len());
         }
@@ -61,7 +66,7 @@ impl Api {
     /// Print each alert as it fires, from the app's live event stream.
     fn listen(&self) {
         let mut s = self.connect();
-        write!(s, "GET /api/events HTTP/1.0\r\nHost: {}\r\n\r\n", self.host).expect("send request");
+        write!(s, "GET /api/events HTTP/1.0\r\nHost: {}\r\n{}\r\n", self.host, self.auth).expect("send request");
         let mut event = String::new();
         for line in BufReader::new(s).lines().map_while(Result::ok) {
             if let Some(e) = line.strip_prefix("event:") {

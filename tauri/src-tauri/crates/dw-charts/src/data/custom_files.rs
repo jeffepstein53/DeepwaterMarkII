@@ -84,10 +84,35 @@ pub fn list_custom() -> Vec<Value> {
         .collect()
 }
 
+/// The path of custom/<file> when `file` is a plain .js or .pine file name of the custom folder: no folder separator, no
+/// "..", no drive or absolute path, and once links are resolved still inside the folder (a link to elsewhere is
+/// refused). What is loaded is run by the script engine, so nothing outside the folder may be.
+pub fn custom_file_path(file: &str) -> Result<PathBuf, String> {
+    let bad = || Err(format!("not a file of the custom indicators folder: {}", file.chars().take(80).collect::<String>()));
+    if file.is_empty() || file.len() > 255 || file.contains(['/', '\\', ':', '\0']) || file.contains("..") || !(file.ends_with(".js") || is_pine(file)) {
+        return bad();
+    }
+    let base = dir();
+    let path = base.join(file);
+    if Path::new(file).file_name().map(|f| f != std::ffi::OsStr::new(file)).unwrap_or(true) {
+        return bad();
+    }
+    if std::fs::symlink_metadata(&path).is_ok() {
+        let inside = path.canonicalize().ok().zip(base.canonicalize().ok()).map(|(f, b)| f.starts_with(b)).unwrap_or(false);
+        if !inside {
+            return bad();
+        }
+    }
+    Ok(path)
+}
+
 /// server.js loadCustom(file): loads and registers custom/<file> (.js or .pine); remembers or clears customErrors[file].
 /// Returns the error message (empty = registered). Runs scripts: call from a blocking thread.
 pub fn load_custom(file: &str) -> String {
-    let path = dir().join(file);
+    let path = match custom_file_path(file) {
+        Ok(p) => p,
+        Err(e) => return e, // nothing remembered under a name that is not one of the folder's files
+    };
     let error = if is_pine(file) { pine_ind::load_file(&path).error } else { custom_js::load_file(&path).error };
     let mut e = custom_errors().lock();
     if error.is_empty() {
@@ -242,4 +267,37 @@ pub fn import_signal_parsed(raw_name: &str, sig: &Signals) -> Result<Value, Impo
         return Err(ImportError { message: error, status: 400 });
     }
     Ok(imports::signal_import_result(&name, &f, sig))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_files_of_the_custom_folder_are_loaded() {
+        let d = dir();
+        std::fs::create_dir_all(&d).unwrap();
+        // outside the folder: a script the engine must never run
+        let outside = d.parent().unwrap().join("outside-custom.js");
+        std::fs::write(&outside, "export default { name: 'Out', calc: () => ({}) };").unwrap();
+        for bad in ["../outside-custom.js", "..\\outside-custom.js", "sub/../../outside-custom.js", outside.to_str().unwrap(), "/etc/passwd.js", "C:x.js", "x.txt", "x", "", "a\0.js", "..js"] {
+            assert!(custom_file_path(bad).is_err(), "{bad}");
+            let e = load_custom(bad);
+            assert!(e.starts_with("not a file of the custom indicators folder"), "{bad}: {e}");
+            assert!(custom_error(bad).is_empty(), "nothing remembered for {bad}");
+        }
+        // a link inside the folder to a file outside
+        #[cfg(unix)]
+        {
+            let link = d.join("link-out.js");
+            let _ = std::fs::remove_file(&link);
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            assert!(custom_file_path("link-out.js").is_err());
+            let _ = std::fs::remove_file(&link);
+        }
+        // the folder's own files (a missing one too: the loader reports it)
+        assert_eq!(custom_file_path("good.js").unwrap(), d.join("good.js"));
+        assert_eq!(custom_file_path("signal-x.pine").unwrap(), d.join("signal-x.pine"));
+        let _ = std::fs::remove_file(&outside);
+    }
 }

@@ -99,8 +99,8 @@ TypeScript: `await call<CotReport>('cot.report', { market: 'EUR' })`, or in a co
 - `Deepwater --mcp-stdio`: a second, windowless process that Claude Code or Claude Desktop starts. It relays tool calls
   to the open app's MCP server (127.0.0.1, port and key in `<data>/mcp/connection.json`, removed at quit). Off by
   default (AI › LLM › Integration).
-- The Charts local API on `127.0.0.1:3777` (or the next free port, up to 20 more): see
-  [`charts/api.md`](charts/api.md).
+- The Charts local API on `127.0.0.1:3777` (or the next free port, up to 20 more), every request with the key of
+  `<data>/charts/api-token` (mode 0600) as `Authorization: Bearer`: see [`charts/api.md`](charts/api.md).
 - The Squawk TV player page on `127.0.0.1:<port the system picks>/squawk-tv` (YouTube refuses an embed whose page is
   not http(s); `dw-news/src/tvpage.rs`). Not on Android.
 

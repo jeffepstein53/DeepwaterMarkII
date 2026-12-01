@@ -1,7 +1,8 @@
 //! Port of tests/charts/data/server_tests.cpp (quant-terminal test/server.test.js): the local HTTP API started inside
 //! the test on a free port of 127.0.0.1, requests over a raw socket, the fixture bars served as Binance klines by the
 //! fake network (dw_core::net::testing), every other outside host "not found". Nothing leaves the machine, and the
-//! port is never 3777 (a running Deepwater's).
+//! port is never 3777 (a running Deepwater's). Every request carries the API key (Srv::raw adds it) unless a test
+//! sends one without it on purpose (Srv::unkeyed).
 mod common;
 use common::*;
 use dw_charts::core::{ind, Bars};
@@ -81,8 +82,20 @@ impl Http {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 }
+/// The request with the API key's header after its first line (as every client must send it).
+fn keyed(req: &[u8]) -> Vec<u8> {
+    let Some(i) = req.windows(2).position(|w| w == b"\r\n") else { return req.to_vec() };
+    let mut out = req[..i + 2].to_vec();
+    out.extend_from_slice(format!("Authorization: Bearer {}\r\n", api::token()).as_bytes());
+    out.extend_from_slice(&req[i + 2..]);
+    out
+}
 impl Srv {
     async fn raw(&self, req: &[u8], wait: Duration, until: &[u8]) -> Vec<u8> {
+        self.unkeyed(&keyed(req), wait, until).await
+    }
+    /// The request as it is: no key added.
+    async fn unkeyed(&self, req: &[u8], wait: Duration, until: &[u8]) -> Vec<u8> {
         let mut s = tokio::net::TcpStream::connect(("127.0.0.1", self.port)).await.unwrap();
         let _ = s.write_all(req).await; // a refusal from the head may close the socket before the body is sent
         let mut out = vec![];
@@ -515,7 +528,7 @@ async fn server_api_events_streams_alerts_as_server_sent_events() {
     let port = s.port;
     let stream = tokio::spawn(async move {
         let mut c = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-        c.write_all(format!("GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes()).await.unwrap();
+        c.write_all(&keyed(format!("GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes())).await.unwrap();
         let mut got = vec![];
         let mut buf = vec![0u8; 8192];
         let end = Instant::now() + Duration::from_secs(10);
@@ -666,4 +679,46 @@ async fn server_percent_escapes_in_paths_are_decoded_a_bad_escape_is_a_bad_url()
     assert_eq!(s.raw_status(&s.raw_get("/custom/100%.js")).await, 400); // decodeURIComponent throws
     assert_eq!(s.raw_status(&s.raw_get("/custom/%zz.js")).await, 400);
     let _ = std::fs::remove_file(dir.join("100%.js"));
+}
+
+#[tokio::test]
+async fn server_every_request_needs_the_api_key() {
+    let s = set_up().await;
+    let key = api::token().to_string();
+    assert_eq!(key.len(), 64);
+    // the key file: the same key, readable by this user account only
+    let file = api::token_file();
+    assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), key);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let req = |method: &str, path: &str, auth: Option<&str>, extra: &str| {
+        let a = auth.map(|a| format!("Authorization: {a}\r\n")).unwrap_or_default();
+        format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n{a}{extra}\r\n", s.port)
+    };
+    let status = |r: Vec<u8>| parse(&r).status;
+    let wait = Duration::from_secs(5);
+    // reads too (the alerts carry webhook URLs), writes, the event stream, the custom files
+    for (m, p, extra) in [("GET", "/api/health", ""), ("GET", "/api/alerts", ""), ("GET", "/api/state", ""), ("GET", "/custom/x.js", ""), ("GET", "/api/events", ""),
+        ("POST", "/api/alerts", "x-qt: 1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n"), ("DELETE", "/api/custom/x.js", "x-qt: 1\r\n")] {
+        let r = s.unkeyed(req(m, p, None, extra).as_bytes(), wait, b"}").await;
+        assert_eq!(status(r.clone()), 401, "{m} {p} without the key");
+        let text = String::from_utf8_lossy(&r).to_lowercase();
+        assert!(text.contains("www-authenticate: bearer") && text.contains("api-token"), "{text}");
+        let bads = ["Bearer nope".to_string(), "Basic abc".to_string(), format!("Bearer {}", &key[..63]), format!("Bearer {key}0"), format!("Token {key}"), key.clone()];
+        for bad in &bads {
+            assert_eq!(status(s.unkeyed(req(m, p, Some(bad), extra).as_bytes(), wait, b"}").await), 401, "{m} {p} with {bad}");
+        }
+    }
+    // the right key, the scheme in any case
+    assert_eq!(status(s.unkeyed(req("GET", "/api/health", Some(&format!("Bearer {key}")), "").as_bytes(), wait, b"").await), 200);
+    assert_eq!(status(s.unkeyed(req("GET", "/api/health", Some(&format!("bearer  {key} ")), "").as_bytes(), wait, b"").await), 200);
+    // "/" says what the port is, with no key
+    assert_eq!(status(s.unkeyed(req("GET", "/", None, "").as_bytes(), wait, b"").await), 200);
+    // the Host and Origin checks still come first
+    assert_eq!(status(s.unkeyed(b"GET /api/health HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n", wait, b"").await), 403);
+    // the API's own unit helper
+    assert!(api::token_ok(&format!("Bearer {key}")) && !api::token_ok("") && !api::token_ok("Bearer "));
 }

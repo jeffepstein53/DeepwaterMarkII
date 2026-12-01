@@ -5,6 +5,9 @@ Everything the app does goes through a small HTTP API on your own computer, so y
 - **Address:** `http://127.0.0.1:3777` (or the port `npm start` printed). `PORT=4000 npm start` picks one.
 - **This computer only.** The server answers requests addressed to `localhost` or `127.0.0.1`.
 - **Writes need one header.** Every `POST`, `PUT`, `PATCH` and `DELETE` carries `x-qt: 1`. Reads need nothing.
+- **Deepwater's copy of this API** (its Charts tab serves the same routes) also needs `Authorization: Bearer <key>` on
+  every request, reads included, the key being the text of `api-token` in Deepwater's `charts/` data folder (see
+  Deepwater's `docs/charts/api.md`). The examples send it when the environment variable `QT_TOKEN` is set.
 - **JSON in and out.** Errors come back as `{ "error": "..." }` with a 4xx or 5xx status.
 - **Times** are Unix seconds (UTC). Symbols are `EXCHANGE:TICKER` like the app's search (`BINANCE:BTCUSDT`, `US:AAPL`, `FX:EURUSD`, `CME:NQ1!`), and plain tickers (`btc`, `aapl`) are resolved for you.
 - **Timeframes:** `1m`, `5m`, `15m`, `1h`, `4h`, `1D`, `1W`, `1M`, and custom ones like `7m`, `2h`, `3D`.

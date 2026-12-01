@@ -78,7 +78,7 @@ fn slots_view() -> Value {
                 "error": e.view(usize::MAX)["error"], "skills": slots::skills(s.index), "asOf": slots::as_of(s.index), "blind": slots::blind_seed(s.index) != 0,
                 "ramPct": if total > 0 && size > 0 { Some(100.0 * size as f64 / total as f64) } else { None } })
     }).collect();
-    json!({ "slots": list, "memoryTotal": total, "memoryLoaded": slots::memory_loaded(), "installed": inst, "sandboxed": sandbox::SANDBOXED,
+    json!({ "slots": list, "memoryTotal": total, "memoryLoaded": slots::memory_loaded(), "installed": inst, "sandboxed": sandbox::sandboxed(),
             "runner": dw_llm_helper::path().is_some(), "testProfile": dw_core::settings::is_test_profile() })
 }
 
@@ -405,5 +405,5 @@ pub fn register(r: &mut Registry) {
 
 /// `Deepwater --mcp-stdio`: the read_data tools listed without the app's registry, then the stdio loop. The exit code.
 pub fn mcp_stdio() -> i32 {
-    mcp_bridge::run(tools::read_data())
+    mcp_bridge::run(tools::read_data().into_iter().filter(mcp_server::external_tool).collect())
 }

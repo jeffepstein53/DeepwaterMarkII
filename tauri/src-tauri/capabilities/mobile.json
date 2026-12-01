@@ -1,18 +1,18 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "The main window on iOS and Android: the rpc command, events, and the plugins pages use there (links, the file picker and the save sheet, notifications, reading the file the user picked: a statement to import, a PDF to share). No interface zoom and no folders to open: the Qt app's iOS build had neither.",
+  "description": "The main window on iOS and Android: the rpc command, events, and the plugins pages use there (web links, the file picker and the save sheet, notifications, reading the file the user picked: a statement to import, writing the one picked in the save sheet: a PDF, a chart export). No interface zoom and no folders to open: the Qt app's iOS build had neither. plugin-fs has no scope of its own: it reaches only what the picker or the save sheet gave (Android content:// URIs, or the paths the dialog plugin adds to the fs scope).",
   "platforms": ["iOS", "android"],
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "opener:default",
+    "opener:allow-open-url",
+    "opener:allow-default-urls",
     "dialog:default",
     "notification:default",
-    "fs:default",
+    "fs:deny-default",
     "fs:allow-read-file",
     "fs:allow-write-file",
-    "fs:allow-read-text-file",
     "fs:allow-write-text-file"
   ]
 }

@@ -173,7 +173,7 @@ Quant Terminal never sees your PTQ licence key or your exchange keys, never plac
 | `PTQ_URL=http://127.0.0.1:8787 npm start` | Point the PTQ connector somewhere else |
 | `npm run compare -- BTCUSDT 1D 2026-10-10` | Print indicator values for one bar, to check against another charting tool |
 
-`PORT=4000 npm start` picks a port. `HOST=0.0.0.0 npm start` lets a phone on your home network open it (only do that on a network you trust).
+`PORT=4000 npm start` picks a port. `HOST=0.0.0.0 npm start` lets a phone on your home network open it: open the network address printed at start, which carries a key (`?key=…`, new at each start); the phone keeps it in a cookie. Without the key, other devices get nothing. Anyone with that address can run a custom indicator, which is JavaScript running on your computer: only share it with your own devices, on a network you trust.
 
 ## Limits
 

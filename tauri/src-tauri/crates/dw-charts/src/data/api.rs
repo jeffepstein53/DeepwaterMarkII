@@ -5,7 +5,10 @@
 //!
 //! Same routes, status codes, error JSON ({ "error": "..." }), body limits and security check as the JS (this computer
 //! only: Host must be localhost / 127.0.0.1 / ::1; writes need the header x-qt: 1 and a same-host Origin; a browser's
-//! cross-site request is refused), no CORS headers. Left out: the PTQ routes and the web UI's static files ("/" answers
+//! cross-site request is refused), no CORS headers. Deepwater adds a key Quant Terminal does not have: every request but "/"
+//! carries `Authorization: Bearer <key>`, the key being the text of <data>/charts/api-token (made at the first start,
+//! readable by this user account only), so another program or another user account of the computer that does not hold it
+//! cannot read the webhooks or drive the app (401). Left out: the PTQ routes and the web UI's static files ("/" answers
 //! a short JSON saying so). POST /api/shutdown is refused (403). The routes are checked in the JS order, in one handler,
 //! so a method a route doesn't take falls through to the next routes and finally to 404 "Unknown endpoint".
 use super::fetch::*;
@@ -64,6 +67,97 @@ fn take_checker_lock() -> bool {
         Some(f)
     })
     .is_some()
+}
+
+// ------------------------------------------------------------------------------------------------ the key
+/// The file holding the API's key (64 hex characters): <data>/charts/api-token, mode 0600 on macOS and Linux. Made at the
+/// first start, kept across launches so scripts can read it once; deleting it makes a new key at the next launch.
+pub fn token_file() -> std::path::PathBuf {
+    store::data_dir().join("api-token")
+}
+fn valid_token(t: &str) -> bool {
+    t.len() == 64 && t.bytes().all(|c| c.is_ascii_hexdigit())
+}
+fn new_token() -> String {
+    let a = uuid::Uuid::new_v4();
+    let b = uuid::Uuid::new_v4();
+    hex::encode([a.as_bytes().as_slice(), b.as_bytes().as_slice()].concat())
+}
+#[cfg(unix)]
+fn private(path: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+}
+#[cfg(not(unix))]
+fn private(_: &std::path::Path) {}
+/// Reads the key from its file, or makes it: created exclusively (another Deepwater of the same data folder starting at the
+/// same time reads the one that won), never through a link, owner-only.
+fn load_or_make_token(path: &std::path::Path) -> String {
+    use std::io::Write;
+    dw_core::paths::drop_link(path);
+    for _ in 0..20 {
+        if let Ok(t) = std::fs::read_to_string(path) {
+            let t = t.trim().to_string();
+            if valid_token(&t) {
+                private(path);
+                return t;
+            }
+            if !t.is_empty() {
+                break; // not a key: replaced below
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25)); // another start is writing it
+            continue;
+        }
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        match o.open(path) {
+            Ok(mut f) => {
+                let t = new_token();
+                if f.write_all(t.as_bytes()).is_ok() {
+                    private(path);
+                    return t;
+                }
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => break,
+        }
+    }
+    let t = new_token();
+    if dw_core::paths::write_atomic(path, t.as_bytes()).is_err() {
+        log::warn!("[charts] the local API key could not be written to {}", path.display());
+    }
+    private(path);
+    t
+}
+/// The API's key (read or made once per run).
+pub fn token() -> &'static str {
+    static T: OnceLock<String> = OnceLock::new();
+    T.get_or_init(|| load_or_make_token(&token_file()))
+}
+fn ct_eq(want: &[u8], got: &[u8]) -> bool {
+    // compared in constant time: how long a wrong key takes to refuse must not tell how much of it was right
+    let mut diff: u8 = if got.len() == want.len() { 0 } else { 1 };
+    for (i, w) in want.iter().enumerate() {
+        diff |= w ^ got.get(i).copied().unwrap_or(0);
+    }
+    diff == 0
+}
+/// Whether the Authorization header carries the key ("Bearer <key>", the scheme in any case).
+pub fn token_ok(authorization: &str) -> bool {
+    let a = authorization.trim();
+    let got = if a.len() > 7 && a[..7].eq_ignore_ascii_case("bearer ") { a[7..].trim() } else { "" };
+    ct_eq(token().as_bytes(), got.as_bytes())
+}
+/// Requests answered without the key: "/" (says what the port is) and the pages the app itself registers (set_page),
+/// which an <iframe> of the app loads and which hold nothing of the user's.
+fn open_without_token(method: &str, path: &str) -> bool {
+    matches!(method, "GET" | "HEAD") && (path == "/" || path == "/index.html" || pages().lock().contains_key(path))
 }
 
 /// The JS allowed(req): Host header, method, x-qt header, Origin header, plus Sec-Fetch-Site: a request a web page
@@ -598,6 +692,12 @@ async fn handle(req: Request<Body>) -> Response<Body> {
     if !allowed(&host, &method, &get("x-qt"), origin.as_deref(), &get("sec-fetch-site")) {
         return send_json(403, &json!({ "error": "Forbidden" }));
     }
+    // the key, from the head: a request without it is refused before its body is read
+    if !open_without_token(&method, &path) && !token_ok(&get("authorization")) {
+        let mut r = send_json(401, &json!({ "error": format!("Missing or wrong API key: send the header Authorization: Bearer <key>, the key being the text of {}", token_file().display()) }));
+        r.headers_mut().insert("www-authenticate", axum::http::HeaderValue::from_static("Bearer"));
+        return r;
+    }
     let head = req.method() == Method::HEAD;
     let reads = reads_body(&method, &path);
     let (limit, msg) = body_limit(&method, &path);
@@ -648,6 +748,7 @@ pub async fn start(tries: u16) -> Result<u16, String> {
         }
     };
     let app = axum::Router::new().fallback(handle);
+    token(); // the key file exists before the port answers
     PORT.store(port, Ordering::Relaxed);
     tokio::spawn(async move {
         loop {
