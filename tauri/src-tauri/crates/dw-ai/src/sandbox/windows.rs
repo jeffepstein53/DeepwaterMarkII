@@ -288,7 +288,7 @@ impl Contained {
 }
 
 /// Starts `program` with `args` in the AppContainer and a new job, `readable` files granted read access, `env` its
-/// whole environment, its stdio piped. The error says what failed.
+/// environment (with the profile's folder variables added), its stdio piped. The error says what failed.
 pub fn spawn(program: &Path, args: &[String], readable: &[&Path], env: &[(String, String)]) -> Result<Runner, String> {
     let sid = container_sid()?;
     // the runner: Program Files grants ALL APPLICATION PACKAGES already (a per-machine install, where the grant fails:
@@ -331,6 +331,17 @@ pub fn spawn(program: &Path, args: &[String], readable: &[&Path], env: &[(String
 
     let app = wide(program.as_os_str());
     let mut cl = command_line(program, args);
+    // the profile's variables, from this process unless given: Windows rewrites LOCALAPPDATA, TEMP and TMP of an
+    // AppContainer's environment to the container's own folder and refuses to start it without them (ERROR_ENVVAR_NOT_FOUND,
+    // 203). They name folders only; the container still may not read the user's.
+    let mut env: Vec<(String, String)> = env.to_vec();
+    for k in ["SystemRoot", "SystemDrive", "windir", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "USERNAME"] {
+        if !env.iter().any(|(e, _)| e.eq_ignore_ascii_case(k)) {
+            if let Some(v) = std::env::var_os(k).filter(|v| !v.is_empty()) {
+                env.push((k.to_string(), v.to_string_lossy().into_owned()));
+            }
+        }
+    }
     let mut vars: Vec<&(String, String)> = env.iter().collect();
     vars.sort_by_key(|(k, _)| k.to_uppercase());
     let mut block: Vec<u16> = vec![];
