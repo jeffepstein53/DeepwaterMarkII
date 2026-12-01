@@ -20,7 +20,7 @@ sha2.workspace = true
 hex.workspace = true
 regex = "1"
 fancy-regex = "0.14"
-quick-xml = "0.37"
+quick-xml = "0.42"
 flate2 = "1"
 # Polymarket probe: the certificate a blocked address answers with (handshake only, as the Qt app's QSslSocket)
 rustls = "0.23"

@@ -21,6 +21,6 @@ reqwest.workspace = true
 url.workspace = true
 regex = "1"
 fancy-regex = "0.14"
-quick-xml = "0.37"
+quick-xml = "0.42"
 # the dw-translate helper (Apple Translation, macOS sidecar)
 dw-translate-helper = { path = "../dw-translate-helper" }
