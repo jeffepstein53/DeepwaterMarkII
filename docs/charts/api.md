@@ -23,14 +23,14 @@ be running (npm start)" reads "Deepwater must be running".
   at its first start, readable by your user account only (mode 0600 on macOS and Linux), and keeps it across launches;
   delete the file and restart Deepwater for a new one. Without the key, or with a wrong one, every route answers `401`
   `{ "error": "Missing or wrong API key: ..." }` with `WWW-Authenticate: Bearer`, reads included (alerts carry your
-  webhook URLs), `/api/events` too; only `GET /` answers without it. So another program, or another user account of
+  webhook URLs), `/api/events` too; only `GET /`, `/index.html` and the pages Deepwater opens itself answer without it. So another program, or another user account of
   the computer, can't read or change your alerts and webhooks unless it can read that file. In a shell:
   `curl -H "Authorization: Bearer $(cat "$HOME/Library/Application Support/deepwater-terminal/Deepwater/charts/api-token")" http://127.0.0.1:3777/api/health`.
   The examples send it from the environment variable `QT_TOKEN`. The RPC `charts.apiInfo` gives the file's path
   (`tokenFile`).
 - **Writes need one header.** Every `POST`, `PUT`, `PATCH` and `DELETE` carries `x-qt: 1`, and if it carries an
   `Origin` it must be this same host. A web page in your browser can't add that header to a cross-site request, so
-  other pages can't drive your terminal. Reads need nothing. No CORS headers are sent.
+  other pages can't drive your terminal. Reads need no `x-qt` header (they still need the key). No CORS headers are sent.
 - **JSON in and out.** Errors come back as `{ "error": "..." }` with a 4xx or 5xx status: `400` for a mistake in the
   request, `404` for an unknown route or alert, `413` for a body over the limit (2 MB of JSON, 20 MB for `/api/state`,
   300 MB for a bar CSV, 100 MB for a signal CSV; answered from the `Content-Length` before the body is read, or at the

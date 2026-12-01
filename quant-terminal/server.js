@@ -118,14 +118,15 @@ function allowed(req) {
 // saving a custom indicator runs JavaScript on this computer. So other devices need the key printed at start: opening
 // the printed address once stores it in a cookie for this port. This computer's own browser needs nothing.
 const LAN_KEY = randomBytes(18).toString("base64url");
-const COOKIE = "qt_key";
+// one cookie per port: cookies are kept per host, so two terminals on one computer would otherwise overwrite each other
+const cookieName = (req) => `qt_key_${req.socket.localPort}`;
 const isLoopback = (addr) =>
   /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ""));
 const cookieKey = (req) =>
   (req.headers.cookie || "")
     .split(";")
     .map((c) => c.trim().split("="))
-    .find(([n]) => n === COOKIE)?.[1];
+    .find(([n]) => n === cookieName(req))?.[1];
 
 // Whether a request from `remote` may go on; with `redirect`, the key was in the address: it goes into a cookie and the
 // browser goes back to the same page without it.
@@ -243,7 +244,7 @@ async function handle(req, res) {
   if (lan.redirect)
     return send(res, 302, "", {
       Location: lan.redirect,
-      "Set-Cookie": `${COOKIE}=${lan.setCookie}; Path=/; HttpOnly; SameSite=Strict`,
+      "Set-Cookie": `${cookieName(req)}=${lan.setCookie}; Path=/; HttpOnly; SameSite=Strict`,
     });
   if (!allowed(req))
     return send(

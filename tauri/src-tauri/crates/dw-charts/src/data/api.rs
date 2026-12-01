@@ -128,12 +128,16 @@ fn load_or_make_token(path: &std::path::Path) -> String {
             Err(_) => break,
         }
     }
+    // not a key, or still empty after half a second: replaced (owner only from creation); what the file then holds is
+    // the key, should another start have written it meanwhile
     let t = new_token();
-    if dw_core::paths::write_atomic(path, t.as_bytes()).is_err() {
+    if dw_core::paths::write_atomic_private(path, t.as_bytes()).is_err() {
         log::warn!("[charts] the local API key could not be written to {}", path.display());
     }
-    private(path);
-    t
+    match std::fs::read_to_string(path).map(|s| s.trim().to_string()) {
+        Ok(f) if valid_token(&f) => f,
+        _ => t,
+    }
 }
 /// The API's key (read or made once per run).
 pub fn token() -> &'static str {

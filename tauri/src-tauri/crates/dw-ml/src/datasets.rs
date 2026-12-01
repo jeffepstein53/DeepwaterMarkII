@@ -936,13 +936,17 @@ pub fn user_csv_path(src: &str) -> Result<PathBuf, String> {
         return Err(t("Only a .csv or .txt file can be read."));
     }
     let private = || Err(t("This file is in a system or application folder: copy it to your documents first."));
+    let canon = |p: PathBuf| p.canonicalize().unwrap_or(p);
+    let under = |root: &Path| real.starts_with(root);
+    // a data set copied before can be chosen again: Deepwater's data folder is itself in ~/Library, AppData or ~/.local
+    if under(&canon(datasets_dir())) {
+        return Ok(real);
+    }
     if real.components().any(|c| matches!(c, std::path::Component::Normal(n) if n.to_string_lossy().starts_with('.'))) {
         return private();
     }
-    let canon = |p: PathBuf| p.canonicalize().unwrap_or(p);
-    let under = |root: &Path| real.starts_with(root);
-    // Deepwater's own data, its ML data sets excepted (a data set copied before can be chosen again)
-    if under(&canon(paths::data(""))) && !under(&canon(datasets_dir())) {
+    // Deepwater's own data
+    if under(&canon(paths::data(""))) {
         return private();
     }
     let mut denied: Vec<PathBuf> = ["/etc", "/private/etc", "/System", "/Library", "/usr", "/bin", "/sbin", "/dev", "/proc", "/sys", "/boot", "/root"].iter().map(PathBuf::from).collect();

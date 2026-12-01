@@ -233,9 +233,10 @@ fn parse_page(kind: u32, body: &[u8]) -> Option<Vec<Point>> {
 }
 
 // ------------------------------------------------------------------------------------------------ collection
-/// Symbols recorded at once (each: a polling task and a socket) and symbols remembered in all(): a caller asking for
-/// more (the webview, a script) gets nothing started.
-pub const MAX_RUNNING: usize = 8;
+/// Symbols recorded at once (each: a polling task and a socket; one stops an hour after its last use) and symbols
+/// remembered in all() (stopped ones are forgotten to make room): a caller asking for more (the webview, a script) gets
+/// nothing started. Far above what a person browses in an hour.
+pub const MAX_RUNNING: usize = 32;
 pub const MAX_KNOWN: usize = 64;
 static RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -257,6 +258,9 @@ fn acquire(symbol: &str) -> Arc<Mutex<Stats>> {
     }
     let s = {
         let mut m = all().lock();
+        if !m.contains_key(symbol) && m.len() >= MAX_KNOWN {
+            m.retain(|_, st| st.try_lock().map(|st| st.started || st.pinned).unwrap_or(true));
+        }
         if !m.contains_key(symbol) && m.len() >= MAX_KNOWN {
             return refused("too many futures symbols followed in this session");
         }

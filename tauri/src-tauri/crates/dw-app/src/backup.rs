@@ -20,10 +20,10 @@ use std::sync::OnceLock;
 const LEFT_OUT: [&str; 4] = ["cache", "technical-data", "macro-data", "mcp"];
 const MODELS: &str = "models";
 const MODELS_COPY: &str = "modeles";
-/// Files of the data folder holding credentials, never copied: your own data feed keys, and the AI environments' MCP
-/// configuration (a bearer token; written again at each use).
+/// Files of the data folder holding credentials, never copied: your own data feed keys, the local charts API's key (made
+/// again when missing), and the AI environments' MCP configuration (a bearer token; written again at each use).
 fn holds_credentials(rel: &str) -> bool {
-    rel == "charts/feeds.json" || (rel.starts_with("ai/env-") && rel.ends_with("/mcp.json"))
+    rel == "charts/feeds.json" || rel == "charts/api-token" || (rel.starts_with("ai/env-") && rel.ends_with("/mcp.json"))
 }
 
 /// Folders of the copy: owner only on Unix (0700), created so (no moment where others could list them).
@@ -329,6 +329,7 @@ mod tests {
         std::fs::create_dir_all(data.join("charts")).unwrap();
         std::fs::write(data.join("charts/feeds.json"), br#"{"polygon":{"apiKey":"secret"}}"#).unwrap();
         std::fs::write(data.join("charts/alerts.json"), b"[]").unwrap();
+        std::fs::write(data.join("charts/api-token"), b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef").unwrap();
         std::fs::create_dir_all(data.join("ai/env-1")).unwrap();
         std::fs::write(data.join("ai/env-1/mcp.json"), b"{\"token\":\"secret\"}").unwrap();
         for d in 1..=16 {
@@ -345,6 +346,7 @@ mod tests {
         // no file holding credentials, the user's records still there
         assert!(last.join("donnees/charts/alerts.json").exists());
         assert!(!last.join("donnees/charts/feeds.json").exists());
+        assert!(!last.join("donnees/charts/api-token").exists());
         assert!(!last.join("donnees/ai/env-1/mcp.json").exists());
         #[cfg(unix)]
         {
