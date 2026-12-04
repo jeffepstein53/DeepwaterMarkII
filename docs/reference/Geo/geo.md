@@ -32,6 +32,9 @@ of container ships and tankers, with the live AIS positions of large merchant sh
 
 ## 4. Behaviour
 
+- COMMODITIES: a row shows or hides one commodity's sites; a group's header (checkbox full / half / empty, "n/m" when
+  partly on) shows or hides all of its sites; its ▾ / ▸ folds or unfolds its rows. Settings `geo.geo.commodities`,
+  `geo.geo.folded`.
 - Drag rotates (1:1 at the surface), wheel zooms, a click without movement picks the nearest item (chokepoint, then
   site, then ship). Hover outlines the item and labels it.
 - ▶ spins at 4°/s and moves the lanes' dashes, at 20 fps, only while the page is active. Stopped, the globe repaints

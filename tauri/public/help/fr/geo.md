@@ -10,7 +10,7 @@ Faites glisser le globe pour le tourner, utilisez la molette (ou **+** et **−*
 
 Le panneau **MATIÈRES PREMIÈRES** liste les seize matières premières qui ont un prix en direct dans Marché › Markets Watch, en cinq groupes : énergie, métaux précieux, métaux industriels, céréales et bétail, matières tropicales. Chaque ligne donne le nombre de sites dessinés, le prix de son contrat à terme le plus proche (Yahoo Finance, la même cotation que Markets Watch) et sa variation du jour. Le pétrole brut affiche le Brent ; les produits raffinés, l'essence RBOB ; le détail d'un site montre tous les prix liés à sa matière (Brent et WTI, essence et fioul domestique).
 
-Cliquez sur une ligne pour afficher ou masquer les sites de cette matière ; **TOUS** et **AUCUN** les basculent tous à la fois. Les points prennent la couleur de leur groupe.
+Cliquez sur une ligne pour afficher ou masquer les sites de cette matière ; **TOUS** et **AUCUN** les basculent tous à la fois. Cliquez sur le nom d'un groupe (ÉNERGIE, MÉTAUX PRÉCIEUX…) pour masquer ou afficher tous les sites de ce groupe : sa case est pleine quand tous sont affichés, à moitié quand seuls certains le sont, avec leur nombre. Le ▾ au bout du nom d'un groupe replie ses lignes, pour raccourcir la liste ; ▸ les déplie. Ces deux choix sont conservés. Les points prennent la couleur de leur groupe.
 
 Les sites sont les plus grands gisements de pétrole et de gaz, raffineries, mines et régions de culture de chaque matière. Chacun a une courte note et un lien vers la source qui a servi à le vérifier ; la liste et ses sources sont dans le fichier `geo/SOURCES.txt` de l'application. Deepwater n'affiche aucun chiffre de production que sa source ne donne pas.
 

@@ -81,7 +81,7 @@
   "TANKERS": "PÉTROLIERS",
   "The main sea lanes of container ships and tankers (drawn by Deepwater from their usual waypoints, not a count of ships), the chokepoints they go through, and the live positions of large cargo ships and tankers from AISStream.io.": "Les grandes routes maritimes des porte-conteneurs et des pétroliers (tracées par Deepwater d'après leurs points de passage habituels, sans compter les navires), les détroits par lesquels elles passent, et les positions en direct des grands cargos et pétroliers via AISStream.io.",
   "TRAFFIC": "TRAFIC",
-  "Where the raw materials come from: the largest producing sites of each commodity, with its live price (Yahoo Finance futures, as in Markets Watch). Click a row to show or hide its sites.": "D'où viennent les matières premières : les plus grands sites de production de chacune, avec son prix en direct (contrats à terme Yahoo Finance, comme dans Markets Watch). Cliquez sur une ligne pour afficher ou masquer ses sites.",
+  "Where the raw materials come from: the largest producing sites of each commodity, with its live price (Yahoo Finance futures, as in Markets Watch). Click a row to show or hide its sites, a category's name to show or hide all of its sites, ▾ to fold its rows.": "D'où viennent les matières premières : les plus grands sites de production de chacune, avec son prix en direct (contrats à terme Yahoo Finance, comme dans Markets Watch). Cliquez sur une ligne pour afficher ou masquer ses sites, sur le nom d'une catégorie pour afficher ou masquer tous ses sites, sur ▾ pour replier ses lignes.",
   "Zoom in": "Zoom avant",
   "Zoom out": "Zoom arrière",
   "Crude oil": "Pétrole brut",
@@ -116,7 +116,11 @@
   "Oil field": "Gisement de pétrole",
   "Ranching region": "Région d'élevage",
   "Refinery": "Raffinerie",
-  "Close": "Fermer"
+  "Close": "Fermer",
+  "Hide the sites of this category": "Masquer les sites de cette catégorie",
+  "Show the sites of this category": "Afficher les sites de cette catégorie",
+  "Show the rows of this category": "Déplier les lignes de cette catégorie",
+  "Fold the rows of this category": "Replier les lignes de cette catégorie"
  },
  "nav": {
   "Geo": "Géo",

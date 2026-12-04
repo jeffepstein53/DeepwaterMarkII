@@ -3722,7 +3722,12 @@
   "Oil field": "Gisement de pétrole",
   "Ranching region": "Région d'élevage",
   "Refinery": "Raffinerie",
-  "Close": "Fermer"
+  "Close": "Fermer",
+  "Where the raw materials come from: the largest producing sites of each commodity, with its live price (Yahoo Finance futures, as in Markets Watch). Click a row to show or hide its sites, a category's name to show or hide all of its sites, ▾ to fold its rows.": "D'où viennent les matières premières : les plus grands sites de production de chacune, avec son prix en direct (contrats à terme Yahoo Finance, comme dans Markets Watch). Cliquez sur une ligne pour afficher ou masquer ses sites, sur le nom d'une catégorie pour afficher ou masquer tous ses sites, sur ▾ pour replier ses lignes.",
+  "Hide the sites of this category": "Masquer les sites de cette catégorie",
+  "Show the sites of this category": "Afficher les sites de cette catégorie",
+  "Show the rows of this category": "Déplier les lignes de cette catégorie",
+  "Fold the rows of this category": "Replier les lignes de cette catégorie"
 },
 "global": {
   "Computed by Deepwater from %1 Yahoo Finance pairs · %2 bars": "Calculé par Deepwater à partir de %1 paires Yahoo Finance · barres %2",

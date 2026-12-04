@@ -1,7 +1,7 @@
 // Geo › Geo: the globe of raw materials. Left, the sidebar: COMMODITIES (each with its live price; a row turns its
-// production sites on or off) and SHIPPING (container and tanker lanes, chokepoints, live AIS ships); the DETAIL of what
+// production sites on or off; a category's header turns all of its sites on or off, its ▾ folds its rows) and SHIPPING (container and tanker lanes, chokepoints, live AIS ships); the DETAIL of what
 // was clicked, in a card over the globe. Centre, the globe (GeoGlobe.tsx). Phones (width < 760): the globe on top, the sidebar under it.
-// Settings: geo.geo.commodities, geo.geo.lanes, geo.geo.chokepoints, geo.geo.ais, geo.geo.shipKinds, geo.geo.minLength.
+// Settings: geo.geo.commodities, geo.geo.folded (categories whose rows are folded), geo.geo.lanes, geo.geo.chokepoints, geo.geo.ais, geo.geo.shipKinds, geo.geo.minLength.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './geo.css'
 import { t } from '../../../core/i18n'
@@ -53,6 +53,7 @@ export default function GeoPage() {
   useEffect(() => { instruments().then((l) => setNames(new Map(l.map((i) => [i.symbol, i])))).catch(() => {}) }, [])
 
   const [onKeys, setOnKeys] = useSetting<string[]>('geo.geo.commodities', COMMODITIES.map((c) => c.key))
+  const [folded, setFolded] = useSetting<string[]>('geo.geo.folded', [])
   const [laneKinds, setLaneKinds] = useSetting<string[]>('geo.geo.lanes', ['container', 'tanker'])
   const [showChokes, setShowChokes] = useSetting<boolean>('geo.geo.chokepoints', true)
   const [ais, setAis] = useSetting<boolean>('geo.geo.ais', true)
@@ -89,16 +90,30 @@ export default function GeoPage() {
   return (
     <div className="geo">
       <aside className="geo-side">
-        <Panel title={t('geo', 'COMMODITIES')} info={t('geo', 'Where the raw materials come from: the largest producing sites of each commodity, with its live price (Yahoo Finance futures, as in Markets Watch). Click a row to show or hide its sites.')}
+        <Panel title={t('geo', 'COMMODITIES')} info={t('geo', "Where the raw materials come from: the largest producing sites of each commodity, with its live price (Yahoo Finance futures, as in Markets Watch). Click a row to show or hide its sites, a category's name to show or hide all of its sites, ▾ to fold its rows.")}
           right={<>
             <button className="geo-mini" onClick={() => setOnKeys(COMMODITIES.map((c) => c.key))}>{t('geo', 'ALL')}</button>
             <button className="geo-mini" onClick={() => setOnKeys([])}>{t('geo', 'NONE')}</button>
           </>}>
           <div className="geo-list">
-            {GROUPS.map((g) => (
+            {GROUPS.map((g) => {
+              const members = COMMODITIES.filter((c) => c.group === g.id)
+              const nOn = members.filter((c) => on.has(c.key)).length
+              const isFolded = folded.includes(g.id)
+              const keys = members.map((c) => c.key)
+              return (
               <div key={g.id}>
-                <div className="dw-micro geo-group">{t('geo', g.label)}</div>
-                {COMMODITIES.filter((c) => c.group === g.id).map((c) => {
+                <div className="geo-group">
+                  <button className={`geo-group-toggle${nOn ? ' on' : ''}`} onClick={() => setOnKeys(nOn ? onKeys.filter((k) => !keys.includes(k)) : [...onKeys.filter((k) => !keys.includes(k)), ...keys])}
+                    title={nOn ? t('geo', 'Hide the sites of this category') : t('geo', 'Show the sites of this category')}>
+                    <i className={`geo-check${nOn === members.length ? ' on' : nOn ? ' part' : ''}`} />
+                    <span className="dw-micro">{t('geo', g.label)}</span>
+                    {nOn && nOn < members.length ? <span className="geo-n">{nOn}/{members.length}</span> : null}
+                  </button>
+                  <button className="geo-fold" onClick={() => setFolded(toggle(folded, g.id))} aria-expanded={!isFolded}
+                    title={isFolded ? t('geo', 'Show the rows of this category') : t('geo', 'Fold the rows of this category')}><i className={`geo-chev${isFolded ? ' folded' : ''}`} /></button>
+                </div>
+                {isFolded ? null : members.map((c) => {
                   const q = quotes.get(c.symbols[0])
                   const isOn = on.has(c.key)
                   return (
@@ -112,7 +127,8 @@ export default function GeoPage() {
                   )
                 })}
               </div>
-            ))}
+              )
+            })}
           </div>
         </Panel>
 

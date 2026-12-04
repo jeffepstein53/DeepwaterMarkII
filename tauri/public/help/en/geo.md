@@ -10,7 +10,7 @@ Drag the globe to turn it, use the mouse wheel (or **+** and **−**) to zoom, a
 
 The **COMMODITIES** panel lists the sixteen commodities that have a live price in Market › Markets Watch, in five groups: energy, precious metals, industrial metals, grains and livestock, softs. Each row gives the number of sites drawn for it, the price of its front-month future (Yahoo Finance, the same quote as Markets Watch) and its change on the day. Crude oil shows Brent; refined products show RBOB gasoline; the detail of a site shows every price tied to its commodity (Brent and WTI, gasoline and heating oil).
 
-Click a row to show or hide that commodity's sites; **ALL** and **NONE** switch them all at once. The dots take the colour of their group.
+Click a row to show or hide that commodity's sites; **ALL** and **NONE** switch them all at once. Click a group's name (ENERGY, PRECIOUS METALS…) to hide or show every site of that group: its box is full when all of them are shown, half when only some are, with the count shown. The ▾ at the end of a group's name folds its rows, to shorten the list; ▸ unfolds them. Both choices are kept. The dots take the colour of their group.
 
 The sites are the largest oil and gas fields, refineries, mines and growing regions of each commodity. Each one comes with a short note and a link to the source it was checked against; the list and its sources are in the app's `geo/SOURCES.txt`. Deepwater shows no production figure that its source does not give.
 
