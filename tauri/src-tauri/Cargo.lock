@@ -1446,6 +1446,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dw-geo"
+version = "2.6.3"
+dependencies = [
+ "anyhow",
+ "dw-core",
+ "futures",
+ "log",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "dw-global"
 version = "2.6.3"
 dependencies = [
@@ -1588,6 +1603,7 @@ dependencies = [
  "dw-core",
  "dw-data",
  "dw-economy",
+ "dw-geo",
  "dw-global",
  "dw-market",
  "dw-market-tab",

@@ -11,6 +11,7 @@ dw-market.workspace = true
 dw-global = { path = "../dw-global" }
 dw-news = { path = "../dw-news" }
 dw-economy = { path = "../dw-economy" }
+dw-geo = { path = "../dw-geo" }
 dw-positioning = { path = "../dw-positioning" }
 dw-market-tab = { path = "../dw-market-tab" }
 dw-charts = { path = "../dw-charts" }

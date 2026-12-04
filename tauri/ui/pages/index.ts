@@ -2,6 +2,7 @@
 import './global'
 import './news'
 import './economy'
+import './geo'
 import './positioning'
 import './market'
 import './charts'

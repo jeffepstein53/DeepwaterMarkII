@@ -1,0 +1,36 @@
+sites.json — major production sites of commodities (oil and gas fields, an LNG terminal, refineries, mines, mining
+  districts, growing and ranching regions), compiled by hand, checked 2026-12-04. One public source URL per entry
+  (field "source"); the "note" sentence and any number in it come from that page, with the year the page gives.
+  Mostly English Wikipedia articles (facts used under CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/);
+  also U.S. EIA Today in Energy (https://www.eia.gov/todayinenergy/detail.php?id=57080, US government work, public
+  domain) and China Daily (https://regional.chinadaily.com.cn/guangxi/2025-05/08/c_1102971.htm, a single cited fact).
+  Coordinates: the Wikipedia coordinates of the site article, rounded to 0.01°. Exceptions, all from Wikipedia
+  coordinates of a nearby or containing place: Permian Basin (the article's basin point), Marcellus (Susquehanna
+  County, PA), Mogalakwena (the town of Mokopane, the mine lies just outside it), Great Dyke (midpoint of the two
+  ends the article gives), Bushveld western limb (Rustenburg), Carlin Trend (Goldstrike mine), Norilsk (the city),
+  Lihir (Lihir Island). Growing and ranching regions are marked at a point well inside the region: the region or
+  state article's coordinates, or a central town named in the entry (Varginha, Colatina, Ribeirão Preto, Kolhapur,
+  Aksu, Lubbock, Amarillo, Longreach, Lucas do Rio Verde, Sapezal, Campo Verde, Harbin, Regina, Zhengzhou...).
+  Some region notes are country- or state-level facts (e.g. Côte d'Ivoire's share of world cocoa), as the note says.
+  Values age: production and capacity figures should be re-checked yearly.
+
+chokepoints.json — maritime chokepoints, checked 2026-12-04. Oil flows ("oil") and most notes come from U.S. EIA,
+  "World Oil Transit Chokepoints" (https://www.eia.gov/international/analysis/special-topics/World_Oil_Transit_Chokepoints,
+  last updated March 3, 2026, data to the first half of 2025 (1H 2025); US government work, public domain).
+  "traffic" figures name their source; when it differs from "source", its URL is in "traffic_source": Panama Canal
+  Authority news release on fiscal year 2025 (pancanal.com, facts cited), Wikipedia (CC BY-SA 4.0) for the Strait
+  of Malacca, Suez Canal and Strait of Dover vessel counts (with the year the article gives). Gibraltar, Taiwan
+  Strait and Dover are not covered by the EIA analysis, so they have no "oil" field; their notes come from
+  Wikipedia. Coordinates: Wikipedia coordinates of the strait or canal (in the water, rounded to 0.01°); Malacca
+  is marked in the Singapore Strait near the Phillip Channel, its narrowest point (2.8 km); Bosporus between
+  Rumelihisarı and Anadoluhisarı; Danish Straits at the Øresund narrows (Helsingør–Helsingborg); Cape of Good Hope
+  offshore south of Cape Point. EIA updates the analysis every year or two: re-check the "oil" figures.
+
+routes.json — the main sea lanes of container ships ("container") and crude tankers ("tanker"), drawn by Deepwater
+  from their usual waypoints ([longitude, latitude], joined by great-circle segments), following the routes the EIA
+  chokepoint analysis above describes (Persian Gulf to Asia through Hormuz and Malacca, to Europe through
+  Bab el-Mandeb and Suez / SUMED or round the Cape, West Africa to Europe and Asia, the Black Sea through the Turkish
+  Straits) and the main container trades (Asia – Europe, transpacific, Asia – US East Coast through Panama,
+  transatlantic). Schematic: they show where the trade goes, not traffic volumes. Every segment was checked not to
+  cross the land of public/macro/countries.json (Natural Earth 1:110m), except the Suez and Panama canals and the
+  Dardanelles, which the 1:110m land fills in. "via" lists the chokepoint ids of chokepoints.json on the way.

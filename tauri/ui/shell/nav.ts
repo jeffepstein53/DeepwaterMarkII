@@ -18,6 +18,9 @@ export const TABS: MainTab[] = [
       { id: 'macro', label: 'Macro', description: "The macro globe: rates, inflation, growth and unemployment for each economy with history back to 2001." },
       { id: 'rates', label: 'Rates', description: "Central bank rate probabilities, meeting by meeting, and the implied path." },
   ] },
+  { id: 'geo', label: 'Geo', subs: [
+      { id: 'geo', label: 'Geo', description: "The world of raw materials: where commodities come from, their live prices, and the sea lanes of container ships and tankers." },
+  ] },
   { id: 'positioning', label: 'Positioning', subs: [
       { id: 'retail-sentiment', label: 'Retail Sentiment', description: "Retail traders' long / short positioning on every pair, and how it moves." },
       { id: 'cot', label: 'COT', description: "The Commitment of Traders report by trader category, as charts and tables." },

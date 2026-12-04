@@ -8,6 +8,7 @@ pub fn build() -> Registry {
     dw_global::register(&mut r);
     dw_news::register(&mut r);
     dw_economy::register(&mut r);
+    dw_geo::register(&mut r);
     dw_positioning::register(&mut r);
     dw_market_tab::register(&mut r);
     dw_charts::register(&mut r);

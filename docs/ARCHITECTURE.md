@@ -18,6 +18,7 @@ tauri/
     crates/dw-global         sessions, FX strength
     crates/dw-news           wire and its archive, calendar and actuals, news feed, EN→FR translation, Squawk TV page
     crates/dw-economy        macro store, central banks and implied odds, yield curves, fundamental scores, OCR
+    crates/dw-geo            Geo tab: live AIS ships (AISStream.io websocket, on demand)
     crates/dw-positioning    retail sentiment (Myfxbook), COT, bank forecasts, risk sentiment
     crates/dw-market-tab     Market tab analytics (seasonality, technical heatmap, liquidity)
     crates/dw-charts         Charts tab: indicators, backtests, quant checks, custom JS, Pine, local API, alerts
@@ -52,8 +53,8 @@ tauri/
   helpers/llm/main.cpp       the deepwater-llm runner
 ```
 
-Pages: Global (3), News (4), Economy (2), Positioning (4), Market (5), Charts (1), Account (2), Data (2), AI (3),
-Sources (2): 28 in `ui/shell/nav.ts`. Page ids are `<tab>/<sub>`, e.g. `positioning/cot`.
+Pages: Global (3), News (4), Economy (2), Geo (1), Positioning (4), Market (5), Charts (1), Account (2), Data (2), AI (3),
+Sources (2): 29 in `ui/shell/nav.ts`. Page ids are `<tab>/<sub>`, e.g. `positioning/cot`.
 
 ## How the interface talks to Rust
 
