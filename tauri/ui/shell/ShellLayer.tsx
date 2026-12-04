@@ -8,6 +8,7 @@ import { inTauri } from '../core/ipc'
 import { hook, useEvent } from '../core/page'
 import { shellHooks } from './hooks'
 import { TABS } from './nav'
+import { hiddenNow, visibleMains, visibleSubs } from './hidden'
 import { HelpWindow } from './HelpWindow'
 import { UpdateDialog } from './UpdateDialog'
 import { notify } from './notify'
@@ -86,7 +87,7 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
     window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop) }
   }, [])
-  // keyboard: Cmd/Ctrl+1..9 the main tabs, Cmd+[ / Cmd+] the sub-tabs, F1 / Cmd+? the documentation, Cmd+, the options,
+  // keyboard: Cmd/Ctrl+1..9 the main tabs shown, Cmd+[ / Cmd+] the sub-tabs shown (hidden ones are skipped, shell/hidden.ts), F1 / Cmd+? the documentation, Cmd+, the options,
   // Cmd+= / Cmd+- / Cmd+0 the zoom (on macOS inside Tauri the menu's accelerators do the last ones). iOS (a keyboard on
   // an iPad) has no zoom keys: Cmd+0 opens the 10th tab there, as in the Qt app.
   useEffect(() => {
@@ -96,14 +97,18 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
       if (e.key === 'F1' && !menuDoes) { e.preventDefault(); openHelp(); return }
       if (!mod || e.altKey) return
       if ((/^[1-9]$/.test(e.key) || (isIOS && e.key === '0')) && !e.shiftKey) {
-        const i = e.key === '0' ? 9 : Number(e.key) - 1
-        if (i < TABS.length) { e.preventDefault(); onNavigate(i, 0) }
+        const n = e.key === '0' ? 9 : Number(e.key) - 1
+        const h = hiddenNow(), mains = visibleMains(h)
+        if (n < mains.length) { e.preventDefault(); onNavigate(mains[n], visibleSubs(h, mains[n])[0] ?? 0) }
         return
       }
       if (e.key === ']' || e.key === '[') {
         e.preventDefault()
-        const n = TABS[pos.current.main].subs.length
-        onNavigate(pos.current.main, (pos.current.sub + (e.key === ']' ? 1 : -1) + n) % n)
+        const { main: m, sub: s } = pos.current
+        const vis = visibleSubs(hiddenNow(), m)
+        const l = vis.includes(s) ? vis : [...vis, s].sort((a, b) => a - b)   // the current one even when hidden
+        const n = l.length
+        onNavigate(m, l[(l.indexOf(s) + (e.key === ']' ? 1 : -1) + n) % n])
         return
       }
       // Cmd+? (QKeySequence::HelpContents): the menu's Help item has F1 only

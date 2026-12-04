@@ -1,14 +1,21 @@
 // The phone menu (the Qt app's app/NavDrawer): the ☰ of the compact header opens this drawer over the page, from the left.
 // Every main tab with its sub-tabs (the current one marked); a tap on a sub-tab opens it and closes the drawer, a tap
-// beside the drawer closes it.
+// beside the drawer closes it. Hidden tabs and sub-tabs (shell/hidden.ts) are left out, but for the current page; EDIT
+// at the top is the header's edit mode: a ✕ on each row hides it, + lists what is hidden and brings it back.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../core/i18n'
 import { map, pal } from '../core/theme'
 import { TABS, pageId } from './nav'
+import { visibleMains, visibleSubs, canHideMain, canHideSub, mainKey, subKey, show, showAll, restorable } from './hidden'
 import { preloadPage } from './registry'
 import './help.css'
 
-export function NavDrawer({ open, main, sub, onPick, onClose }: { open: boolean; main: number; sub: number; onPick: (m: number, s: number) => void; onClose: () => void }) {
+export function NavDrawer({ open, main, sub, onPick, onClose, editing, setEditing, hidden, onHide }: {
+  open: boolean; main: number; sub: number; onPick: (m: number, s: number) => void; onClose: () => void
+  editing: boolean; setEditing: (on: boolean) => void; hidden: string[]; onHide: (key: string) => void
+}) {
+  const [plus, setPlus] = useState(false)
+  useEffect(() => { if (!editing) setPlus(false) }, [editing])
   const [t0, setT0] = useState(0)          // 0 hidden … 1 open (180 ms, ease-out)
   const [shown, setShown] = useState(open)
   const panel = useRef<HTMLDivElement>(null)
@@ -34,18 +41,51 @@ export function NavDrawer({ open, main, sub, onPick, onClose }: { open: boolean;
   if (!shown) return null
   const c = pal()
   const pw = Math.min(340, Math.max(220, window.innerWidth - 64))
+  const mains = visibleMains(hidden)
+  const back = restorable(hidden)
+  const x = (label: string, f: () => void) => (
+    <button className="drawer-x" aria-label={label} onClick={(e) => { e.stopPropagation(); f() }}>
+      <svg width="10" height="10" viewBox="-5 -5 10 10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M-3.2 -3.2L3.2 3.2M3.2 -3.2L-3.2 3.2" /></svg>
+    </button>
+  )
   return (
     <div className="drawer-back" style={{ background: `rgba(0,0,0,${(150 / 255) * t0})` }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div ref={panel} className="drawer-panel" style={{ width: pw, left: -pw + pw * t0, background: map('#090603') }}>
-        <div style={{ height: 8 }} />
-        {TABS.map((tb, i) => (
-          <div key={tb.id} style={{ marginBottom: 6 }}>
-            <div className="drawer-main" style={{ color: i === main ? c.accent : c.text }}>{t('nav', tb.label).toUpperCase()}</div>
-            {tb.subs.map((s, j) => (
-              <div key={s.id} className={`drawer-sub${i === main && j === sub ? ' on' : ''}`} onPointerDown={() => preloadPage(pageId(tb.id, s.id))} onClick={() => { onPick(i, j); onClose() }}>{t('nav', s.label).toUpperCase()}</div>
-            ))}
+        <div className="drawer-tools">
+          <button className={editing ? 'on' : ''} onClick={() => setEditing(!editing)}>{editing ? t('header', 'DONE') : t('header', 'EDIT')}</button>
+          {editing ? <button className={plus ? 'on' : ''} onClick={() => setPlus(!plus)}>+ {t('header', 'HIDDEN TABS')} {back.length}</button> : null}
+        </div>
+        {editing && plus ? (
+          <div className="drawer-back-list">
+            {back.length ? back.map((it) => (
+              <div key={it.key} className="drawer-sub" onClick={() => show(it.key)}>
+                + {it.sub == null ? t('nav', TABS[it.main].label).toUpperCase() : `${t('nav', TABS[it.main].label).toUpperCase()} › ${t('nav', TABS[it.main].subs[it.sub].label).toUpperCase()}`}
+              </div>
+            )) : <div className="drawer-none">{t('header', 'Nothing is hidden.')}</div>}
+            {back.length > 1 ? <div className="drawer-sub" onClick={() => showAll()}>{t('header', 'SHOW ALL')}</div> : null}
           </div>
-        ))}
+        ) : null}
+        {TABS.map((tb, i) => {
+          if (!mains.includes(i) && i !== main) return null
+          const vis = visibleSubs(hidden, i)
+          return (
+            <div key={tb.id} style={{ marginBottom: 6 }}>
+              <div className="drawer-main" style={{ color: i === main ? c.accent : c.text }}>
+                <span>{t('nav', tb.label).toUpperCase()}</span>
+                {editing && mains.includes(i) && canHideMain(hidden, i) ? x(t('header', 'Hide this tab'), () => onHide(mainKey(i))) : null}
+              </div>
+              {tb.subs.map((s, j) => {
+                if (!vis.includes(j) && !(i === main && j === sub)) return null
+                return (
+                  <div key={s.id} className={`drawer-sub${i === main && j === sub ? ' on' : ''}`} onPointerDown={() => preloadPage(pageId(tb.id, s.id))} onClick={() => { onPick(i, j); onClose() }}>
+                    <span>{t('nav', s.label).toUpperCase()}</span>
+                    {editing && vis.includes(j) && mains.includes(i) && canHideSub(hidden, i, j) ? x(t('header', 'Hide this sub-tab'), () => onHide(subKey(i, j))) : null}
+                  </div>
+                )
+              })}
+            </div>
+          )
+        })}
         <div style={{ height: 8 }} />
       </div>
     </div>

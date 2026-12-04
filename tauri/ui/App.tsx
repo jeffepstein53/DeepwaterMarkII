@@ -4,6 +4,7 @@ import { Header } from './shell/Header'
 import { PageHost } from './shell/PageHost'
 import { OptionsDialog } from './shell/OptionsDialog'
 import { TABS, findPage, pageId } from './shell/nav'
+import { hiddenNow, fallback, isHidden } from './shell/hidden'
 import { get, set, useSetting } from './core/settings'
 import { useThemeRevision } from './core/theme'
 import { shellHooks } from './shell/hooks'
@@ -19,7 +20,12 @@ export function initialPage(): string {
   const first = pageId(TABS[0].id, TABS[0].subs[0].id)
   const saved = get<string>('ui.page', first)
   const id = RENAMED[saved] ?? saved
-  return findPage(id) ? id : first
+  const p = findPage(id) ?? findPage(first)!
+  // a page the user hid since (an edited setting): the first shown one instead
+  const h = hiddenNow()
+  if (!isHidden(h, p.main, p.sub)) return pageId(TABS[p.main].id, TABS[p.main].subs[p.sub].id)
+  const f = fallback(h, p.main, p.sub)
+  return pageId(TABS[f.main].id, TABS[f.main].subs[f.sub].id)
 }
 
 export function App() {

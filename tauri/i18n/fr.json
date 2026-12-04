@@ -3923,6 +3923,19 @@
   "Remove from the watchlist": "Retirer de la liste de suivi",
   "Add to the watchlist": "Ajouter à la liste de suivi"
 },
+"header": {
+  "Edit the tabs: hide tabs and sub-tabs": "Modifier les onglets : masquer des onglets et des sous-onglets",
+  "Leave the edit mode": "Quitter le mode édition",
+  "Bring back hidden tabs": "Remettre des onglets masqués",
+  "Hide this tab": "Masquer cet onglet",
+  "Hide this sub-tab": "Masquer ce sous-onglet",
+  "Hidden: shown while you are on it": "Masqué : affiché tant que vous y êtes",
+  "HIDDEN TABS": "ONGLETS MASQUÉS",
+  "Nothing is hidden.": "Rien n'est masqué.",
+  "SHOW ALL": "TOUT AFFICHER",
+  "EDIT": "MODIFIER",
+  "DONE": "TERMINÉ"
+},
 "help": {
   "Deepwater documentation": "Documentation de Deepwater",
   "Help": "Aide",

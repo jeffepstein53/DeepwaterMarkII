@@ -32,3 +32,24 @@
 .dw-header .ctime { font: 500 12px var(--mono); letter-spacing: .5px; color: var(--text-dim); margin-right: 4px; }
 .dw-header.compact .right { position: static; height: 48px; gap: 4px; }
 .dw-placeholder { height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; padding: 40px; font: 12px var(--mono); color: var(--text-mute); }
+/* the edit mode (Header.tsx): the pencil lit, a ✕ at the top right of each tab and sub-tab that can be hidden, the + list */
+.dw-header .icon.on { background: var(--accent-dim); color: var(--accent); }
+.dw-header .tab.hid, .dw-header .sub.hid { font-style: italic !important; opacity: .65; }
+.dw-header .tab.hid.on::after { background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 7px); }
+.dw-header .sub.hid.on { border-style: dashed !important; }
+.dw-header .dw-x { position: absolute; top: 3px; right: 1px; width: 14px; height: 14px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  color: var(--text-dim); background: var(--panel-alt); box-shadow: 0 0 0 1px var(--border-hi); cursor: pointer; }
+.dw-header .dw-x:hover { color: var(--on-accent); background: var(--down); box-shadow: none; }
+.dw-header .sub { position: relative; }
+.dw-header .sub .dw-x { top: -5px; right: -5px; z-index: 1; }
+.dw-header.editing .tab:not(.hid), .dw-header.editing .sub:not(.hid) { outline: 1px dashed var(--border-hi); outline-offset: -4px; border-radius: 3px; }
+.dw-hidden-menu { position: fixed; z-index: 3000; min-width: 240px; max-height: 70vh; overflow-y: auto; padding: 6px; background: var(--menu-bg); border: 1px solid var(--border-hi);
+  border-radius: 4px; box-shadow: 0 8px 28px rgba(0,0,0,.4); display: flex; flex-direction: column; gap: 1px; }
+.dw-hidden-menu .head { padding: 4px 8px 6px; }
+.dw-hidden-menu button { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px 0 2px; background: none; border: 0; border-radius: 3px; text-align: left;
+  font: 600 11px var(--mono); letter-spacing: 1.2px; color: var(--text); cursor: pointer; }
+.dw-hidden-menu button svg { flex: none; color: var(--accent); }
+.dw-hidden-menu button em { font-style: normal; color: var(--text-mute); }
+.dw-hidden-menu button:hover { background: var(--row-hover); }
+.dw-hidden-menu .all { justify-content: center; margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0; color: var(--accent); padding: 0 8px; }
+.dw-hidden-menu .none { padding: 6px 8px 8px; font: 12px var(--sans); color: var(--text-mute); }

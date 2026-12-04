@@ -13,6 +13,7 @@ import { t } from '../core/i18n'
 import { call, withBackground } from '../core/ipc'
 import { pageComponent, hasPage, preloadPage, pageSettled } from './registry'
 import { TABS, findPage } from './nav'
+import { pageHidden } from './hidden'
 
 class Boundary extends Component<{ id: string; children: ReactNode }, { error: string | null }> {
   state = { error: null as string | null }
@@ -46,7 +47,7 @@ export function schedulePreloads(delayMs: number) {
     if (!appVisible()) { const off = onAppVisible(() => { if (appVisible()) { off(); setTimeout(next, 1500) } }); return }
     while (i < PRELOAD_PAGES.length) {
       const id = PRELOAD_PAGES[i++]
-      if (!hasPage(id) || mounted.has(id)) continue   // already built (visited): it loaded when shown
+      if (!hasPage(id) || mounted.has(id) || pageHidden(id)) continue   // already built (visited): it loaded when shown; hidden by the user
       preloadPage(id).then(() => {
         if (gen !== preloadGen) return
         if (!mounted.has(id)) withBackground(id, () => flushSync(() => mountHidden?.(id)))

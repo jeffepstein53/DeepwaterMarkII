@@ -3,6 +3,9 @@
 // description on the second (76 px in all). Narrow windows drop UTC, the date, then the wordmark, and tighten the tabs.
 // Compact (a phone: width < 760, tabs that do not fit even tightened, or a window under 500 px high): one 48 px row with
 // ☰ (the NavDrawer), the current TAB › SUB-TAB, the time, ⚠, update, ? and the gear.
+// The pencil left of the icons enters the edit mode: a ✕ on each tab and sub-tab hides it, the + beside the pencil lists
+// what is hidden and brings it back (shell/hidden.ts, setting `ui.hidden`); Esc or the pencil leaves it. On a phone the
+// same edit mode is in the ☰ menu.
 // It also hosts the shell's services (ShellLayer: documentation, updates, shortcuts, menu, notifications, preloads).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import logoSvg from '../../public/icon/deepwater.svg?raw'
@@ -11,7 +14,8 @@ import { FONT, map, isDefault, useThemeRevision, pal, alpha } from '../core/them
 import { useAppVisible, useEvent, useRpc } from '../core/page'
 import { TipBox } from '../kit'
 import { createPortal } from 'react-dom'
-import { TABS, pageId } from './nav'
+import { TABS, pageId, type MainTab } from './nav'
+import { useHidden, hiddenNow, visibleMains, visibleSubs, fallback, canHideMain, canHideSub, mainKey, subKey, hide, show, showAll, restorable } from './hidden'
 import { preloadPage } from './registry'
 import { shellHooks } from './hooks'
 import { NavDrawer } from './NavDrawer'
@@ -21,7 +25,7 @@ import type { Issue, UpdateStatus } from '../api/app'
 export const HEADER_HEIGHT = 76
 export const COMPACT_HEIGHT = 48
 const ROW1 = 44
-const GEAR_W = 34, HELP_W = 30, UPDATE_W = 30
+const GEAR_W = 34, HELP_W = 30, UPDATE_W = 30, EDIT_W = 30, PLUS_W = 30
 
 type Fit = { word: boolean; clock: 0 | 1 | 2; pad: number; sp: number }
 const FITS: Fit[] = [{ word: true, clock: 2, pad: 30, sp: 2.4 }, { word: true, clock: 1, pad: 30, sp: 2.4 }, { word: true, clock: 1, pad: 20, sp: 1.6 },
@@ -43,17 +47,19 @@ function clockWidth(mode: number) {
   return mode === 1 ? local : local + 16 + measure('UTC 00:00', `400 11px ${FONT.mono}`)
 }
 const tabsStart = (word: boolean) => (word ? 54 + measure('DEEPWATER', wordFont, 4.5) + 30 : 58)
-function tabsWidth(pad: number, sp: number) {
-  return TABS.reduce((w, tb) => w + measure(t('nav', tb.label).toUpperCase(), mainFont, sp) + pad + 4, 0)
+function tabsWidth(tabs: MainTab[], pad: number, sp: number) {
+  return tabs.reduce((w, tb) => w + measure(t('nav', tb.label).toUpperCase(), mainFont, sp) + pad + 4, 0)
 }
-const fits = (f: Fit, width: number, checkW: number) => tabsStart(f.word) + tabsWidth(f.pad, f.sp) + 24 <= width - 16 - GEAR_W - HELP_W - UPDATE_W - checkW - clockWidth(f.clock)
-function fitFor(width: number, checkW: number): Fit {
-  for (const f of FITS) if (fits(f, width, checkW)) return f
+// the pencil and the + are counted whether the edit mode is on or not: entering it does not move the tabs
+const fits = (f: Fit, width: number, checkW: number, tabs: MainTab[]) =>
+  tabsStart(f.word) + tabsWidth(tabs, f.pad, f.sp) + 24 <= width - 16 - GEAR_W - HELP_W - UPDATE_W - EDIT_W - PLUS_W - checkW - clockWidth(f.clock)
+function fitFor(width: number, checkW: number, tabs: MainTab[]): Fit {
+  for (const f of FITS) if (fits(f, width, checkW, tabs)) return f
   return FITS[FITS.length - 1]
 }
 /** A phone upright (narrow), or turned (low), or tabs that do not fit even in the tightest fit (a narrow window in French). */
-export function isCompact(width: number, height: number, checkW = 0) {
-  return (width > 0 && width < 760) || !fits(FITS[FITS.length - 1], width, checkW) || height < 500
+export function isCompact(width: number, height: number, checkW = 0, tabs: MainTab[] = visibleMains(hiddenNow()).map((i) => TABS[i])) {
+  return (width > 0 && width < 760) || !fits(FITS[FITS.length - 1], width, checkW, tabs) || height < 500
 }
 
 function Logo() {
@@ -88,6 +94,53 @@ function UpdateIcon({ u }: { u?: UpdateStatus }) {
         <circle r="11" stroke={c.accent} strokeWidth="2" strokeDasharray={`${2 * Math.PI * 11 * u.progress} 1000`} transform="rotate(-90)" />
       </> : avail ? <circle cx="7.5" cy="-7" r="3.6" fill={c.accent} stroke={map('#050301')} strokeWidth="1.5" /> : null}
     </svg>
+  )
+}
+
+/** The edit mode's pencil. */
+function Pencil() {
+  return (
+    <svg width="26" height="26" viewBox="-13 -13 26 26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M-6 6L-5.2 2.2L3.4 -6.4A1.6 1.6 0 0 1 5.7 -6.4L6.4 -5.7A1.6 1.6 0 0 1 6.4 -3.4L-2.2 5.2Z" /><path d="M1.6 -4.6L4.6 -1.6" />
+    </svg>
+  )
+}
+function Plus() {
+  return <svg width="26" height="26" viewBox="-13 -13 26 26" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M0 -6.5V6.5M-6.5 0H6.5" /></svg>
+}
+
+/** The list under the +: what is hidden, a click brings one back; SHOW ALL brings back everything. */
+function HiddenMenu({ at, hidden, onClose }: { at: DOMRect; hidden: string[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest?.('.dw-plus')) onClose() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('keydown', key, true)
+    return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true) }
+  }, [onClose])
+  const items = restorable(hidden)
+  return createPortal(
+    <div ref={ref} className="dw-hidden-menu" style={{ top: at.bottom + 4, right: Math.max(8, window.innerWidth - at.right) }}>
+      <div className="dw-micro head">{t('header', 'HIDDEN TABS')}</div>
+      {items.length ? items.map((it) => (
+        <button key={it.key} onClick={() => show(it.key)}>
+          <Plus />
+          {it.sub == null ? <span>{t('nav', TABS[it.main].label).toUpperCase()}</span>
+            : <span><em>{t('nav', TABS[it.main].label).toUpperCase()} › </em>{t('nav', TABS[it.main].subs[it.sub].label).toUpperCase()}</span>}
+        </button>
+      )) : <div className="none">{t('header', 'Nothing is hidden.')}</div>}
+      {items.length > 1 ? <button className="all" onClick={() => showAll()}>{t('header', 'SHOW ALL')}</button> : null}
+    </div>, document.body)
+}
+
+/** The ✕ of a tab in the edit mode (inside the tab's button: a span, it must not open the tab). */
+function XMark({ onHide, tip }: { onHide: () => void; tip: Record<string, unknown> }) {
+  return (
+    <span className="dw-x" role="button" {...tip}
+      onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onHide() }}>
+      <svg width="8" height="8" viewBox="-4 -4 8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M-2.6 -2.6L2.6 2.6M2.6 -2.6L-2.6 2.6" /></svg>
+    </span>
   )
 }
 
@@ -147,6 +200,34 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   const [drawer, setDrawer] = useState(false)
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
   const lastSub = useRef<number[]>(TABS.map(() => 0))
+  const hidden = useHidden()
+  const [editing, setEditing] = useState(false)
+  const [plusAt, setPlusAt] = useState<DOMRect | null>(null)
+  useEffect(() => {   // Esc leaves the edit mode (the + list closes first)
+    if (!editing) { setPlusAt(null); return }
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setEditing(false) }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [editing])
+  // the tabs shown: the ones not hidden, and the current page's even when hidden (a link opened it), marked
+  const mainsIdx = useMemo(() => { const l = visibleMains(hidden); return l.includes(main) ? l : [...l, main].sort((a, b) => a - b) }, [hidden, main])
+  const subsIdx = useMemo(() => { const l = visibleSubs(hidden, main); return l.includes(sub) ? l : [...l, sub].sort((a, b) => a - b) }, [hidden, main, sub])
+  const shownTabs = mainsIdx.map((i) => TABS[i])
+  /** Hides a tab or sub-tab; the current page leaves for a shown one when it was the one hidden. */
+  const hideIt = (key: string) => {
+    setTip(null)
+    hide(key)
+    if (key === mainKey(main) || key === subKey(main, sub)) {
+      const f = fallback(hiddenNow(), main, sub)
+      onNavigate(f.main, f.sub)
+    }
+  }
+  /** A main tab's click: its last sub-tab, or its first shown one when that is hidden. */
+  const openMain = (i: number) => {
+    const last = lastSub.current[i] ?? 0
+    const vis = visibleSubs(hidden, i)
+    return vis.includes(last) || !vis.length ? last : vis[0]
+  }
   useThemeRevision()
   // a face that loads later changes the measured widths (the sub-tabs, the description beside them)
   const [, fontsLoaded] = useState(0)
@@ -167,16 +248,17 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     return () => { ro.disconnect(); window.removeEventListener('resize', r) }
   }, [])
   lastSub.current[main] = sub
-  const compact = isCompact(width, winH, checkW)
-  const fit = useMemo(() => fitFor(width, checkW), [width, lang(), checkW])
-  const subs = TABS[main].subs
+  const compact = isCompact(width, winH, checkW, shownTabs)
+  const fit = useMemo(() => fitFor(width, checkW, shownTabs), [width, lang(), checkW, mainsIdx.join()])
+  const allSubs = TABS[main].subs
+  const subs = subsIdx.map((j) => allSubs[j])
   const sfit = useMemo(() => {
     for (const f of SUBFITS) {
       const w = subs.reduce((a, s) => a + measure(t('nav', s.label).toUpperCase(), subFont(f.px), f.sp) + f.pad + 4, 16)
       if (w <= width - 16) return f
     }
     return SUBFITS[2]
-  }, [width, main, lang()])
+  }, [width, main, lang(), subsIdx.join()])
   const subsRight = subs.reduce((a, s) => a + measure(t('nav', s.label).toUpperCase(), subFont(sfit.px), sfit.sp) + sfit.pad + 4, 16) - 4
   const tabX = tabsStart(fit.word)
   const tipOn = (text: string) => ({
@@ -187,6 +269,14 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   const issuesTip = [...issues.slice(0, 8).map((i) => `${i.title}: ${i.detail}`), ...(issues.length > 8 ? ['…'] : [])].join('\n')
   // the Qt rectangles: 26 px squares 4 px apart (36 px on a phone: a finger's size), the ⚠ with its count left of them
   const box = compact ? { width: 36, height: 36 } : { width: 26, height: 26 }
+  const editIcons = compact ? null : (
+    <>
+      <button className={`icon dw-edit${editing ? ' on' : ''}`} style={box} onClick={() => setEditing(!editing)} aria-pressed={editing}
+        {...tipOn(editing ? t('header', 'Leave the edit mode') : t('header', 'Edit the tabs: hide tabs and sub-tabs'))}><Pencil /></button>
+      {editing ? <button className={`icon dw-plus${plusAt ? ' on' : ''}`} style={box} onClick={(e) => { setTip(null); setPlusAt(plusAt ? null : e.currentTarget.getBoundingClientRect()) }}
+        {...tipOn(t('header', 'Bring back hidden tabs'))}><Plus /></button> : <span style={{ width: PLUS_W - 4 }} />}
+    </>
+  )
   const icons = (
     <>
       {issues.length ? <button className="icon" style={{ width: checkW - 4, height: box.height, justifyContent: 'flex-start', paddingLeft: 3 }} onClick={() => shellHooks.navigate('sources/sources')} {...tipOn(issuesTip)}><CheckIcon issues={issues} /></button> : null}
@@ -199,7 +289,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   const tipEl = tip ? createPortal(<TipBox x={tip.x} y={tip.y}>{tip.text}</TipBox>, document.body) : null
   if (compact) {
     const mainLabel = t('nav', TABS[main].label).toUpperCase()
-    const subLabel = subs.length > 1 ? t('nav', subs[sub].label).toUpperCase() : ''
+    const subLabel = subs.length > 1 ? t('nav', allSubs[sub].label).toUpperCase() : ''
     const c = pal()
     // the Qt layout: ☰ 4..48, the label from 56; the icons from the right (gear, ?, update 40 px apart, then ⚠); the time
     // when the label keeps more than 140 px beside it
@@ -225,43 +315,56 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
           {showTime ? <span className="ctime"><Clock mode="hm" /></span> : null}
           <div className="right">{extra}{icons}</div>
         </div>
-        <NavDrawer open={drawer} main={main} sub={sub} onPick={onNavigate} onClose={() => setDrawer(false)} />
+        <NavDrawer open={drawer} main={main} sub={sub} onPick={onNavigate} onClose={() => { setDrawer(false); setEditing(false) }}
+          editing={editing} setEditing={setEditing} hidden={hidden} onHide={hideIt} />
         {layer}{tipEl}
       </div>
     )
   }
   return (
-    <div ref={ref} className="dw-header" style={{ height: HEADER_HEIGHT }}>
+    <div ref={ref} className={`dw-header${editing ? ' editing' : ''}`} style={{ height: HEADER_HEIGHT }}>
       <div className="row1">
         <Logo />
         {fit.word ? <span className="word">DEEPWATER</span> : null}
         <nav className="tabs" style={{ left: tabX }}>
-          {TABS.map((tb, i) => (
-            <button key={tb.id} className={`tab${i === main ? ' on' : ''}`} style={{ padding: `0 ${fit.pad / 2}px`, letterSpacing: fit.sp }}
-              onPointerDown={() => warm(i, lastSub.current[i] ?? 0)} onClick={() => onNavigate(i, lastSub.current[i] ?? 0)}>
-              {t('nav', tb.label).toUpperCase()}
-            </button>
-          ))}
+          {mainsIdx.map((i) => {
+            const tb = TABS[i]
+            const hid = !visibleMains(hidden).includes(i)
+            return (
+              <button key={tb.id} className={`tab${i === main ? ' on' : ''}${hid ? ' hid' : ''}`} style={{ padding: `0 ${fit.pad / 2}px`, letterSpacing: fit.sp }}
+                onPointerDown={() => warm(i, openMain(i))} onClick={() => onNavigate(i, openMain(i))} {...(hid ? tipOn(t('header', 'Hidden: shown while you are on it')) : {})}>
+                {t('nav', tb.label).toUpperCase()}
+                {editing && !hid && canHideMain(hidden, i) ? <XMark onHide={() => hideIt(mainKey(i))} tip={tipOn(t('header', 'Hide this tab'))} /> : null}
+              </button>
+            )
+          })}
         </nav>
         <div className="right">
           {fit.clock === 2 ? <span className="utc"><Clock mode="utc" /></span> : null}
           <span className="clock"><Clock mode={fit.clock === 0 ? 'hms' : 'full'} /></span>
           {extra}
+          {editIcons}
           {icons}
         </div>
       </div>
       <div className="row2">
         <nav className="subs">
-          {subs.map((s, j) => (
-            <button key={s.id} className={`sub${j === sub ? ' on' : ''}`} style={{ padding: `0 ${sfit.pad / 2}px`, letterSpacing: sfit.sp, fontSize: sfit.px }}
-              onPointerDown={() => warm(main, j)} onClick={() => onNavigate(main, j)}>
-              {t('nav', s.label).toUpperCase()}
-            </button>
-          ))}
+          {subsIdx.map((j) => {
+            const s = allSubs[j]
+            const hid = !visibleSubs(hidden, main).includes(j)
+            return (
+              <button key={s.id} className={`sub${j === sub ? ' on' : ''}${hid ? ' hid' : ''}`} style={{ padding: `0 ${sfit.pad / 2}px`, letterSpacing: sfit.sp, fontSize: sfit.px }}
+                onPointerDown={() => warm(main, j)} onClick={() => onNavigate(main, j)} {...(hid ? tipOn(t('header', 'Hidden: shown while you are on it')) : {})}>
+                {t('nav', s.label).toUpperCase()}
+                {editing && !hid && canHideSub(hidden, main, j) ? <XMark onHide={() => hideIt(subKey(main, j))} tip={tipOn(t('header', 'Hide this sub-tab'))} /> : null}
+              </button>
+            )
+          })}
         </nav>
         {/* the page's description right of the sub-tabs, when it keeps more than 120 px */}
-        {width - subsRight - 24 - 16 > 120 ? <span className="desc">{t('nav', subs[sub].description)}</span> : null}
+        {width - subsRight - 24 - 16 > 120 ? <span className="desc">{t('nav', allSubs[sub].description)}</span> : null}
       </div>
+      {plusAt && editing ? <HiddenMenu at={plusAt} hidden={hidden} onClose={() => setPlusAt(null)} /> : null}
       {layer}{tipEl}
     </div>
   )

@@ -6,9 +6,15 @@ Deepwater est un terminal de marché construit entièrement sur des sources publ
 
 ### L'en-tête
 
-La première ligne porte le logo Deepwater, les onglets principaux, une horloge, l'icône de mise à jour, le **?** qui ouvre cette documentation et l'engrenage des options. La seconde liste les sous-onglets de l'onglet où vous êtes, avec à droite une description en une ligne de la page affichée.
+La première ligne porte le logo Deepwater, les onglets principaux, une horloge, le crayon qui modifie les onglets, l'icône de mise à jour, le **?** qui ouvre cette documentation et l'engrenage des options. La seconde liste les sous-onglets de l'onglet où vous êtes, avec à droite une description en une ligne de la page affichée.
 
 L'horloge donne votre jour, votre date et votre heure locales, et ajoute l'heure UTC quand la place le permet. Quand la fenêtre se resserre, l'en-tête renonce d'abord à l'heure UTC, puis à la date, puis au nom Deepwater, et rapproche les onglets pour qu'ils restent tous visibles.
+
+### Masquer des onglets
+
+Le crayon fait passer l'en-tête en mode édition : chaque onglet et sous-onglet reçoit un petit **✕** dans son coin, et un clic dessus masque cet onglet ou ce sous-onglet. Un **+** apparaît à droite du crayon ; il liste ce que vous avez masqué, et un clic sur une ligne le remet (**TOUT AFFICHER** remet tout). Cliquez de nouveau sur le crayon, ou appuyez sur Échap, pour quitter le mode édition. Votre choix est conservé d'un lancement à l'autre.
+
+Un onglet masqué n'apparaît plus dans l'en-tête ni dans le menu du téléphone, ⌘1 … ⌘9 et ⌘[ ⌘] le sautent, et Deepwater ne construit plus sa page en arrière-plan. Un onglet, et un sous-onglet dans chaque onglet, restent toujours affichés : leur ✕ manque donc. Si vous masquez la page où vous êtes, Deepwater passe à la suivante qui est affichée. Un lien depuis une autre page (Sources, une alerte) ouvre toujours une page masquée : son onglet s'affiche alors en italique, estompé, tant que vous y êtes.
 
 ### Se déplacer
 
@@ -24,7 +30,7 @@ Changer de langue ou de thème reconstruit toutes les pages, puis rouvre celle o
 
 ### Petits écrans
 
-Sur ordinateur, la fenêtre descend jusqu'à 1,024 × 600 et les pages réorganisent leurs panneaux en conséquence. Sur téléphone, l'en-tête tient sur une seule ligne : **☰** ouvre un menu avec tous les onglets et sous-onglets, suivi du nom de la page courante, de l'heure, du **?** et de l'engrenage.
+Sur ordinateur, la fenêtre descend jusqu'à 1,024 × 600 et les pages réorganisent leurs panneaux en conséquence. Sur téléphone, l'en-tête tient sur une seule ligne : **☰** ouvre un menu avec tous les onglets et sous-onglets, suivi du nom de la page courante, de l'heure, du **?** et de l'engrenage. **MODIFIER**, en haut de ce menu, est le même mode édition : un **✕** sur chaque ligne la masque, et **+ ONGLETS MASQUÉS** liste ce qui est masqué pour le remettre.
 
 ## Raccourcis clavier
 
@@ -32,8 +38,8 @@ Quelques raccourcis fonctionnent partout dans l'application ; les pages qui ont 
 
 | Touches | Effet |
 |---|---|
-| ⌘1 … ⌘9 | Ouvre l'onglet principal 1 à 9, sur son premier sous-onglet (⌘0 remet le zoom à sa taille réelle ; sur iPad, il ouvre le dixième onglet) |
-| ⌘] et ⌘[ | Sous-onglet suivant et précédent de l'onglet courant |
+| ⌘1 … ⌘9 | Ouvre le 1er au 9e onglet principal affiché, sur son premier sous-onglet affiché (⌘0 remet le zoom à sa taille réelle ; sur iPad, il ouvre le dixième onglet) |
+| ⌘] et ⌘[ | Sous-onglet affiché suivant et précédent de l'onglet courant |
 | ⌘, | Options |
 | F1 ou ⌘? | Cette documentation, ouverte au chapitre de l'onglet courant |
 
