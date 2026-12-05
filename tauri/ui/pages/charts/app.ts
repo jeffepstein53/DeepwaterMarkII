@@ -41,6 +41,8 @@ export class App {
   pendingAnchor: { pane: ChartPane; uid: string; key: string } | null = null
   panels!: Panels
   visible = true
+  /** The page is the split view's framed pane (or alone): its keys are on. */
+  focused = true
   private saveTimer = 0
   private savePending = false
   private healthTimer = 0
@@ -742,7 +744,7 @@ export class App {
   // ---------- keys ----------
   private bindKeys() {
     const onKey = (e: KeyboardEvent) => {
-      if (!this.visible || !this.root.isConnected || this.root.offsetParent === null) return
+      if (!this.visible || !this.focused || !this.root.isConnected || this.root.offsetParent === null) return
       const ae = document.activeElement as HTMLElement | null
       if (ae && ae !== document.body && !this.root.contains(ae)) return   // another page's field, a shell dialog
       const typing = /INPUT|TEXTAREA|SELECT/.test(ae?.tagName || '')

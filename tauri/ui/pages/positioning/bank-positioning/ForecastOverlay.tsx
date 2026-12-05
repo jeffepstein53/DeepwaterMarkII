@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCanvas } from '../../../core/canvas'
 import { useQuotes } from '../../../core/quotes'
 import { call } from '../../../core/ipc'
-import { hook, usePageActive } from '../../../core/page'
+import { hook, usePageFocused } from '../../../core/page'
 import { map, alpha, isDefault, onAccent } from '../../../core/theme'
 import { t, locale } from '../../../core/i18n'
 import { flagImage } from '../../../kit/Flag'
@@ -83,7 +83,7 @@ function ForecastChart({ series, lines, last, dec, progress, msg }: { series: Se
 }
 
 export function ForecastOverlay({ W, H, initialPair, banks, onClose }: { W: number; H: number; initialPair: string; banks: Map<string, Bank>; onClose: () => void }) {
-  const active = usePageActive()
+  const focused = usePageFocused()   // Escape: the split view's other pane keeps its own
   const [pairs, setPairs] = useState<string[]>([])
   const [pair, setPair] = useState(initialPair)
   const [bank, setBank] = useState('')
@@ -130,9 +130,9 @@ export function ForecastOverlay({ W, H, initialPair, banks, onClose }: { W: numb
     }).catch((e) => setMsg(String(e)))
   }, [pair, market?.spot])
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && active) onClose() }
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && focused) onClose() }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
-  }, [onClose, active])
+  }, [onClose, focused])
   const lines = useMemo(() => {
     const out: Line[] = []
     quarters.forEach((qq, i) => {

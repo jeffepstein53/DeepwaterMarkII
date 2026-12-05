@@ -92,3 +92,9 @@ export async function openPath(path: string): Promise<void> {
   if (!inTauri) { console.info('[openPath]', path); return }
   await invoke('open_path', { path })
 }
+
+/** Tells the app whether the window is split in two panes (App, Cmd+B): the macOS menu's Quit (Cmd+Q) then closes the
+ *  focused pane instead of quitting (src-tauri/src/lib.rs). No-op in a browser. */
+export function setSplitView(on: boolean) {
+  if (inTauri) invoke('split_view', { on }).catch((e) => console.error('[split]', e))
+}

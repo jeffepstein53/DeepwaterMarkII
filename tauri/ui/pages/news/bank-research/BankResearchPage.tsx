@@ -5,7 +5,7 @@
 // DW_GLOBE_LON=<deg> freezes the globe.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { openWebLink } from '../../../core/ipc'
-import { hook, useEvent, useInterval, useAnimationFrame, usePageActive } from '../../../core/page'
+import { hook, useEvent, useInterval, useAnimationFrame, usePageActive, usePageFocused } from '../../../core/page'
 import { useThemeRevision } from '../../../core/theme'
 import { banks as banksApi, research, typeLabel, type Bank, type Note, type Assets, type Filing, type ResearchInfo } from '../../../api/banks'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
@@ -135,6 +135,7 @@ function LeftColumn(p: LeftProps) {
 export default function BankResearchPage() {
   useThemeRevision()
   const active = usePageActive()
+  const focused = usePageFocused()   // Escape: the split view's other pane keeps its own
   const [root, W, H] = useSize<HTMLDivElement>()
   const strip = useWidget(() => new Strip())
   const registry = useWidget(() => new Registry())
@@ -194,11 +195,11 @@ export default function BankResearchPage() {
   }, [notes, globe])
   const closeNote = useCallback(() => { setOpen(null); globe.paused = false }, [globe])
   useEffect(() => {
-    if (!active || !open) return
+    if (!focused || !open) return
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') closeNote() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [active, open, closeNote])
+  }, [focused, open, closeNote])
 
   // hooks
   useEffect(() => {

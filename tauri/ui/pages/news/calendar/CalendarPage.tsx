@@ -4,7 +4,7 @@
 // DW_CAL_SCROLL=<px>, DW_CAL_CHART=<bars|line>,<5y|10y|20y|max>[,<hover 0..1>], DW_CAL_PANEL_CLOSE=1, DW_CAL_HOVER=x,y.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../../../core/i18n'
-import { hook, useEvent, usePageActive } from '../../../core/page'
+import { hook, useEvent, usePageActive, usePageFocused } from '../../../core/page'
 import { map, useThemeRevision, alpha } from '../../../core/theme'
 import { calendarCached, calendarWeek, type CalEvent, type CalWeek } from '../../../api/calendar'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
@@ -21,6 +21,7 @@ const outCubic = (x: number) => 1 - Math.pow(1 - x, 3)
 export default function CalendarPage() {
   useThemeRevision()
   const active = usePageActive()
+  const focused = usePageFocused()   // Escape: the split view's other pane keeps its own
   const [root, W, H] = useSize<HTMLDivElement>()
   const filters = useWidget(() => new Filters())
   const table = useWidget(() => new Table())
@@ -147,7 +148,7 @@ export default function CalendarPage() {
   panel.onClose = closePanel
 
   useEffect(() => {
-    if (!active) return
+    if (!focused) return
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') closePanel() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)

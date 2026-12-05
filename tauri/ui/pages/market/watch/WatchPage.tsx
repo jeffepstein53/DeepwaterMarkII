@@ -62,7 +62,7 @@ export default function WatchPage() {
   return (
     <div className="mk-page" style={{ background: M('#040302') }}>
       {/* the board's quotes are polled only while the list is on screen (the sheet open = inactive, as the Qt page) */}
-      <PageContext.Provider value={{ id: page.id, active: page.active && !sheet }}>
+      <PageContext.Provider value={{ id: page.id, active: page.active && !sheet, focused: page.focused && !sheet }}>
         <Board hidden={!!sheet} onOpen={setSheet} />
       </PageContext.Provider>
       {sheet ? <InstrumentSheet symbol={sheet} onClose={() => setSheet(null)} /> : null}
@@ -112,14 +112,14 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
 
   // "/" focuses the search while the list is shown
   useEffect(() => {
-    if (!page.active || sheet) return
+    if (!page.focused || sheet) return
     const f = (e: KeyboardEvent) => {
       const a = document.activeElement
       if (e.key === '/' && !(a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement)) { e.preventDefault(); inputRef.current?.focus(); inputRef.current?.select() }
     }
     window.addEventListener('keydown', f)
     return () => window.removeEventListener('keydown', f)
-  }, [page.active, sheet])
+  }, [page.focused, sheet])
 
   // ------------------------------------------------------------------ rows, counts, cards
   const changeOf = (s: string): [number | null, string] => {

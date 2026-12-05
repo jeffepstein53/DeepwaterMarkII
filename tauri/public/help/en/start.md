@@ -40,8 +40,14 @@ A few shortcuts work everywhere in the application; the pages that have their ow
 |---|---|
 | ⌘1 … ⌘9 | Opens the 1st to 9th main tab shown, on its first shown sub-tab (⌘0 is the zoom's actual size; on an iPad it opens the tenth tab) |
 | ⌘] and ⌘[ | Next and previous shown sub-tab of the current tab |
+| ⌘B | Splits the window in two: a second page opens on the right half (see below) |
+| ⌘Q | While the window is split, closes the framed half; otherwise quits Deepwater |
 | ⌘, | Options |
 | F1 or ⌘? | This documentation, open at the chapter of the current tab |
+
+### Split view
+
+⌘B (**View › Split view** in the macOS menu bar) shows two pages side by side: the one you are on stays on the left, and the right half opens on the page you left last, or else the next one in the header. A thin line frames the half you are working in: the header, the tabs, ⌘1 … ⌘9, ⌘[ ⌘] and the links from a page change that half only, and a click in the other half moves the frame there. Choosing the page already shown in the other half swaps the two. ⌘Q closes the framed half and the other one takes the whole window; with a single page, ⌘Q quits as usual. A window under 1,280 points wide shows the framed half alone until it is widened again, and the split is not kept from one launch to the next.
 
 ## Options
 

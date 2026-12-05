@@ -289,11 +289,11 @@ export function InstrumentSheet({ symbol, onClose }: { symbol: string; onClose: 
     return () => { retail.setActive(owner, false).catch(() => {}) }
   }, [page.active])
   useEffect(() => {
-    if (!page.active) return
+    if (!page.focused) return
     const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(document.activeElement instanceof HTMLInputElement)) onClose() }
     window.addEventListener('keydown', f)
     return () => window.removeEventListener('keydown', f)
-  }, [page.active, onClose])
+  }, [page.focused, onClose])
   // hooks
   useEffect(() => {
     const y = Number(hook('DW_WATCH_SCROLL') ?? 0)

@@ -4312,7 +4312,9 @@
   "Last copy: %1.": "Dernière copie : %1.",
   "No copy yet.": "Pas encore de copie.",
   "A system notification when a figure is published or when something is wrong with the data. Never on prices.": "Une notification système quand un chiffre est publié ou quand un problème touche les données. Jamais sur les prix.",
-  "Size of the whole interface (Cmd+= / Cmd+- / Cmd+0).": "Taille de toute l'interface (Cmd+= / Cmd+- / Cmd+0)."
+  "Size of the whole interface (Cmd+= / Cmd+- / Cmd+0).": "Taille de toute l'interface (Cmd+= / Cmd+- / Cmd+0).",
+  "Split view": "Diviser la vue",
+  "Quit Deepwater": "Quitter Deepwater"
 },
 "positioning": {
   "Commercials": "Commerciaux",

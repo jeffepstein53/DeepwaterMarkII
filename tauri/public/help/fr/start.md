@@ -40,8 +40,14 @@ Quelques raccourcis fonctionnent partout dans l'application ; les pages qui ont 
 |---|---|
 | ⌘1 … ⌘9 | Ouvre le 1er au 9e onglet principal affiché, sur son premier sous-onglet affiché (⌘0 remet le zoom à sa taille réelle ; sur iPad, il ouvre le dixième onglet) |
 | ⌘] et ⌘[ | Sous-onglet affiché suivant et précédent de l'onglet courant |
+| ⌘B | Divise la fenêtre en deux : une deuxième page s'ouvre sur la moitié droite (voir plus bas) |
+| ⌘Q | Quand la fenêtre est divisée, ferme la moitié encadrée ; sinon, quitte Deepwater |
 | ⌘, | Options |
 | F1 ou ⌘? | Cette documentation, ouverte au chapitre de l'onglet courant |
+
+### Vue divisée
+
+⌘B (**Présentation › Diviser la vue** dans la barre de menus de macOS) affiche deux pages côte à côte : celle où vous êtes reste à gauche, et la moitié droite s'ouvre sur la dernière page que vous avez quittée, ou sinon sur la suivante dans l'en-tête. Un fin liseré encadre la moitié où vous travaillez : l'en-tête, les onglets, ⌘1 … ⌘9, ⌘[ ⌘] et les liens d'une page ne changent que cette moitié, et un clic dans l'autre moitié y déplace le cadre. Choisir la page déjà affichée dans l'autre moitié échange les deux. ⌘Q ferme la moitié encadrée et l'autre prend toute la fenêtre ; avec une seule page, ⌘Q quitte comme d'habitude. Une fenêtre de moins de 1 280 points de large n'affiche que la moitié encadrée jusqu'à ce qu'elle soit élargie, et la division n'est pas gardée d'un lancement à l'autre.
 
 ## Options
 

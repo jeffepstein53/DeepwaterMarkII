@@ -4,12 +4,15 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { call, on } from './ipc'
 
-export interface PageInfo { id: string; active: boolean }
-export const PageContext = createContext<PageInfo>({ id: '', active: true })
+/** `active`: on screen; `focused`: on screen and the one the keyboard works on (in the split view two pages are on
+ *  screen, only the framed one is focused: a page's own window-wide keys, such as Escape, wait for it). */
+export interface PageInfo { id: string; active: boolean; focused: boolean }
+export const PageContext = createContext<PageInfo>({ id: '', active: true, focused: true })
 
 /** The page id ("global/overview") and whether it is on screen. */
 export function usePage(): PageInfo { return useContext(PageContext) }
 export function usePageActive(): boolean { return useContext(PageContext).active }
+export function usePageFocused(): boolean { return useContext(PageContext).focused }
 
 // The window on screen: false while it is minimised or hidden, or while the app is in the background (iOS, Android),
 // from the webview's own visibility. Rust hears it too (`app.visibility` {visible}: dw_core::lifecycle).

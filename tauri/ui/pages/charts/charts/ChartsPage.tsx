@@ -6,7 +6,7 @@
 // Charts drawn with TradingView Lightweight Charts™ 5.2.1 (Apache-2.0; attribution logo on the charts and in the settings).
 // Hooks: DW_CHARTS_STEPS="step;step" (UI steps for screenshots, see ../steps.ts).
 import { useEffect, useRef } from 'react'
-import { usePageActive, hook } from '../../../core/page'
+import { usePageActive, usePageFocused, hook } from '../../../core/page'
 import { useThemeRevision } from '../../../core/theme'
 import { App } from '../app'
 import { runSteps } from '../steps'
@@ -16,14 +16,18 @@ export default function ChartsPage() {
   const ref = useRef<HTMLDivElement>(null)
   const appRef = useRef<App | null>(null)
   const active = usePageActive()
+  const focused = usePageFocused()
   const rev = useThemeRevision()
   const activeRef = useRef(active)
   activeRef.current = active
+  const focusedRef = useRef(focused)
+  focusedRef.current = focused
   useEffect(() => {
     const el = ref.current
     if (!el) return
     const app = new App(el)
     appRef.current = app
+    app.focused = focusedRef.current
     ;(window as any).__charts = app   // checks and screenshots (playwright scripts)
     let dead = false
     app.init().then(() => {
@@ -38,6 +42,8 @@ export default function ChartsPage() {
     return () => { dead = true; app.destroy(); appRef.current = null }
   }, [])
   useEffect(() => { appRef.current?.setVisible(active) }, [active])
+  // the split view: typed letters open the symbol search only in the framed pane
+  useEffect(() => { if (appRef.current) appRef.current.focused = focused }, [focused])
   useEffect(() => { if (rev) appRef.current?.restyle() }, [rev])
   return <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}><div ref={ref} /></div>
 }

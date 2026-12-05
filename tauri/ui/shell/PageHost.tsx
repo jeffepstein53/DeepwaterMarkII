@@ -1,5 +1,7 @@
 // Pages: created on first visit and kept mounted (hidden) afterwards, like the Qt app's stacked widget, so a page keeps
-// its selection, filters, zoom and scroll. PageContext tells each page whether it is on screen.
+// its selection, filters, zoom and scroll. PageContext tells each page whether it is on screen, and whether it is the one
+// the keyboard works on (`focused`). The split view (App, Cmd+B) shows two pages side by side, one per pane: the same
+// mounted pages, placed in a grid column, so a page keeps its state as it goes in or out of a pane.
 // Background preload (the Qt app's MainWindow::preloadNext): the pages that load dozens of requests when first shown are
 // built hidden one by one a few seconds after launch (1.5 s apart), so their first visit finds the data there. A hidden
 // page's timers and polls stay paused (usePageActive); only its first loads run. Those loads are background requests
@@ -71,43 +73,55 @@ async function keepPaperOrdersWatched() {
   } catch { /* no Charts state yet */ }
 }
 
-export function PageHost({ current }: { current: string }) {
+/** `panes`: the page of each pane, left to right (one, or two in the split view: App, Cmd+B); `focus`: the pane the
+ *  header and the keyboard work on, framed by a thin line while split; a press in a pane focuses it (`onFocus`). */
+export function PageHost({ panes, focus, onFocus }: { panes: string[]; focus: number; onFocus: (i: number) => void }) {
   const [visited, setVisited] = useState<string[]>([])
-  // the page shown: `current` once its code is here. A first visit loads the page's code first (a few ms) while the
-  // previous page stays up, then the page mounts in one go: a lazy component would suspend, and React 19 holds the
-  // revealed content of a Suspense boundary for up to 300 ms.
+  // the page shown in each pane: its asked page once that page's code is here. A first visit loads the page's code first
+  // (a few ms) while the pane's previous page stays up, then the page mounts in one go: a lazy component would suspend,
+  // and React 19 holds the revealed content of a Suspense boundary for up to 300 ms.
   const [, codeArrived] = useState(0)
-  const shownRef = useRef(current)
-  if (pageSettled(current)) shownRef.current = current
-  const shown = shownRef.current
+  const shownRef = useRef<(string | null)[]>(panes.slice())   // the first page at launch: at once (Suspense)
+  const shown = panes.map((id, i) => {
+    if (pageSettled(id)) shownRef.current[i] = id
+    const s = shownRef.current[i] ?? null
+    return s && !panes.some((p, j) => j !== i && p === s) ? s : null   // a page is never in two panes
+  })
+  shownRef.current.length = panes.length
+  const key = panes.join('|')
   useEffect(() => {
-    if (pageSettled(current)) return
     let live = true
-    preloadPage(current).then(() => { if (live) codeArrived((n) => n + 1) })
+    for (const id of panes) if (!pageSettled(id)) preloadPage(id).then(() => { if (live) codeArrived((n) => n + 1) })
     return () => { live = false }
-  }, [current])
+  }, [key])
+  const split = panes.length > 1
   // finger input (core/touch): DW_TOUCH_SIM, the webview's mouse events after a handled touch, the touch focus rule
   // (MainWindow::open: nothing takes the focus as a page shows, so no keyboard opens over it until the user taps a field)
   useEffect(() => { installTouch() }, [])
-  useEffect(() => { touchPageShown() }, [shown])
+  useEffect(() => { touchPageShown() }, [shown[focus]])
   useEffect(() => {
     mountHidden = (id) => setVisited((v) => (v.includes(id) ? v : [...v, id]))
     const h = setTimeout(keepPaperOrdersWatched, 3000)
     return () => { mountHidden = null; mounted.clear(); clearTimeout(h) }
   }, [])
-  const list = useMemo(() => (visited.includes(shown) ? visited : [...visited, shown]), [visited, shown])
+  const missing = shown.filter((id): id is string => !!id && !visited.includes(id))
+  const list = useMemo(() => (missing.length ? [...visited, ...missing] : visited), [visited, missing.join()])
   if (list !== visited) queueMicrotask(() => setVisited(list))
   for (const id of list) mounted.add(id)
-  // what was being preloaded for this page goes ahead of the other pages' preloads now
-  useEffect(() => { call('net.promote', { tag: current }).catch(() => {}) }, [current])
+  // what was being preloaded for the pages on screen goes ahead of the other pages' preloads now
+  useEffect(() => { for (const id of panes) call('net.promote', { tag: id }).catch(() => {}) }, [key])
   return (
-    <div className="dw-pages">
+    <div className={`dw-pages${split ? ' split' : ''}`} style={split ? { gridTemplateColumns: `repeat(${panes.length}, minmax(0, 1fr))` } : undefined}>
       {list.map((id) => {
         const C = pageComponent(id)
-        const active = id === shown
+        const pane = shown.indexOf(id)
+        const active = pane >= 0
+        const focused = active && (!split || pane === focus)
         return (
-          <div key={id} className="dw-page" hidden={!active} data-page={id}>
-            <PageContext.Provider value={{ id, active }}>
+          <div key={id} className={`dw-page${split && focused ? ' focus' : ''}`} hidden={!active} data-page={id} data-pane={split && active ? pane : undefined}
+            style={split && active ? { gridColumn: pane + 1 } : undefined}
+            onPointerDownCapture={split && active && !focused ? () => onFocus(pane) : undefined}>
+            <PageContext.Provider value={{ id, active, focused }}>
               <Boundary id={id}>
                 <Suspense fallback={null}>{C ? <C /> : <Placeholder id={id} />}</Suspense>
               </Boundary>

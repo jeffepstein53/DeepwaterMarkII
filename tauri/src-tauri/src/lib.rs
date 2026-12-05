@@ -4,9 +4,11 @@
 //! Besides, the window itself (the Qt app's main.cpp and MainWindow):
 //! - one Deepwater per data folder: a lock file `<data>/instance.lock` (the Qt app's app/SingleInstance); a second one
 //!   says so and ends. A test profile (DW_PROFILE) has its own folder; the audits are left alone.
-//! - the macOS menu bar: Deepwater › Settings… (Cmd+,), Edit (the text fields' shortcuts), View › Zoom in / Zoom out /
-//!   Actual size (Cmd+= / Cmd+- / Cmd+0), Help › Deepwater documentation (F1). Its items reach the interface as the
-//!   event `app.menu` {id}; elsewhere the interface's own keyboard shortcuts do the same (no menu bar in the window).
+//! - the macOS menu bar: Deepwater › Settings… (Cmd+,), Edit (the text fields' shortcuts), View › Split view (Cmd+B) /
+//!   Zoom in / Zoom out / Actual size (Cmd+= / Cmd+- / Cmd+0), Help › Deepwater documentation (F1). Its items reach the
+//!   interface as the event `app.menu` {id}; elsewhere the interface's own keyboard shortcuts do the same (no menu bar in
+//!   the window). Deepwater › Quit (Cmd+Q) quits, except while the window is split in two panes (the interface says so
+//!   with the `split_view` command): it then closes the focused pane (`app.menu` {id: "close-pane"}, ui/App.tsx).
 //! - a click on a system notification brings the window forward and opens the notification's page (event
 //!   `app.notification.clicked` {page}; the Qt app's Alerts::openRequested).
 //! - at quit: the children are killed, the quit hooks run, the MCP connection file is removed when it is this
@@ -28,6 +30,14 @@ use tauri::Manager;
 #[tauri::command]
 async fn rpc(method: String, args: Option<serde_json::Value>, bg: Option<String>) -> Result<serde_json::Value, String> {
     dw_core::rpc::call_tagged(&method, args.unwrap_or(serde_json::Value::Null), bg).await
+}
+
+/// The window split in two panes (ui/App.tsx): the menu's Quit (Cmd+Q) closes the focused pane instead of quitting.
+static SPLIT_VIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn split_view(on: bool) {
+    SPLIT_VIEW.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Opens one of the folders Deepwater shows in Finder / Explorer (backups, AI models, ML runs, the bridge sources it
@@ -244,13 +254,14 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
     let app_menu = Submenu::with_items(app, "Deepwater", true, &[
         &PredefinedMenuItem::about(app, None, None)?, &sep()?, &settings, &sep()?, &PredefinedMenuItem::services(app, None)?, &sep()?,
         &PredefinedMenuItem::hide(app, None)?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
-        &PredefinedMenuItem::quit(app, None)?,
+        &MenuItem::with_id(app, "quit", tr("options", "Quit Deepwater"), true, Some("CmdOrCtrl+Q"))?,
     ])?;
     let edit = Submenu::with_items(app, "Edit", true, &[
         &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?, &PredefinedMenuItem::cut(app, None)?,
         &PredefinedMenuItem::copy(app, None)?, &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,
     ])?;
     let view = Submenu::with_items(app, tr("options", "View"), true, &[
+        &MenuItem::with_id(app, "split", tr("options", "Split view"), true, Some("CmdOrCtrl+B"))?, &sep()?,
         &MenuItem::with_id(app, "zoom-in", tr("options", "Zoom in"), true, Some("CmdOrCtrl+="))?,
         &MenuItem::with_id(app, "zoom-out", tr("options", "Zoom out"), true, Some("CmdOrCtrl+-"))?,
         &MenuItem::with_id(app, "zoom-reset", tr("options", "Actual size"), true, Some("CmdOrCtrl+0"))?,
@@ -261,7 +272,15 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
         &MenuItem::with_id(app, "help", tr("help", "Deepwater documentation"), true, Some("F1"))?,
     ])?;
     app.set_menu(Menu::with_items(app, &[&app_menu, &edit, &view, &window, &help])?)?;
-    app.on_menu_event(|_, e| dw_core::events::emit("app.menu", serde_json::json!({ "id": e.id().0 })));
+    app.on_menu_event(|app, e| {
+        // Quit: the normal exit (children killed, quit hooks run), or the split view's focused pane closed
+        if e.id().0 == "quit" && !SPLIT_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
+            app.exit(0);
+            return;
+        }
+        let id = if e.id().0 == "quit" { "close-pane" } else { e.id().0.as_str() };
+        dw_core::events::emit("app.menu", serde_json::json!({ "id": id }));
+    });
     Ok(())
 }
 
@@ -554,7 +573,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![rpc, open_path])
+        .invoke_handler(tauri::generate_handler![rpc, open_path, split_view])
         .build({
             let c = tauri::generate_context!();
             dw_core::startup::mark("context");

@@ -5,7 +5,7 @@
 // Hooks: DW_MACRO_TAB (0–3), DW_MACRO_DETAIL, DW_MACRO_SCROLL (px), DW_MACRO_HOVER (x,y page coordinates).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { t, locale } from '../../../core/i18n'
-import { hook, useInterval, usePageActive, useRpc } from '../../../core/page'
+import { hook, useInterval, usePageActive, usePageFocused, useRpc } from '../../../core/page'
 import { useCanvas } from '../../../core/canvas'
 import { onAccent } from '../../../core/theme'
 import { TipBox } from '../../../kit'
@@ -221,6 +221,7 @@ function relayout(W: number, viewH: number, detail: boolean, tab: number, nPts: 
 // ------------------------------------------------------------------------------------------------ component
 export function AssetFile({ iso, onClose, rev, top = 36 }: { iso: string; onClose: () => void; rev: number; top?: number }) {
   const active = usePageActive()
+  const focused = usePageFocused()   // the keys: the split view's other pane keeps its own
   const sheet = useRpc<EconomySheet | null>('macro.sheet', { iso2: iso }, [iso, rev])
   const curve = useRpc<Curve>('macro.yieldCurve', { iso2: iso }, [iso, rev])
   const all = useRpc<Economy[]>('macro.economies', {}, [])
@@ -327,14 +328,14 @@ export function AssetFile({ iso, onClose, rev, top = 36 }: { iso: string; onClos
 
   // keys: Escape (detail → dashboard → globe), Ctrl+K (compare)
   useEffect(() => {
-    if (!active) return
+    if (!focused) return
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { if (detail) setDetail(null); else onClose() }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && detail) { e.preventDefault(); input.current?.focus(); input.current?.select() }
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [active, detail, onClose])
+  }, [focused, detail, onClose])
 
   // ---------------------------------------------------------------------------------------------- paint
   const ref = useCanvas((g) => {
