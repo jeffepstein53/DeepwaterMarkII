@@ -10,7 +10,7 @@ The calendar tells you what comes out this week, what the market expects, and wh
 
 The search box, **Search event, country, or currency...**, matches the event name, the currency code or the country name. The **‹ ›** arrows around the week dates step to the previous or next week. A week runs from Sunday to Saturday, New York time.
 
-**COUNTRIES** has one chip per major currency (USD, EUR, GBP, JPY, CHF, CAD, AUD and NZD), and clicking a chip shows or hides that currency. **More...** opens a menu of the week's other currencies to tick, such as CNY or **ALL — global events**. When some currencies are hidden the button reads **More (n)**, where n is the number of currencies still shown. Deepwater remembers the selection. **IMPACT** then narrows the table to **All**, **High**, **Medium** or **Low**, and each segment shows its count.
+**COUNTRIES** has one chip per major currency (USD, EUR, GBP, JPY, CHF, CAD, AUD and NZD), and clicking a chip shows or hides that currency. **More...** opens a menu of the week's other currencies to tick, such as CNY or **ALL — global events**. When some currencies are hidden the button reads **More (n)**, where n is the number of currencies still shown. Deepwater remembers the selection. **IMPACT** then has three switches, **High**, **Medium** and **Low**, each with its count: a click shows or hides that level, so they combine (High alone, High and Medium, all three…). One always stays on, and Deepwater remembers the choice.
 
 ### Table
 

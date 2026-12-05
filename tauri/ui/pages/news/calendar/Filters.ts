@@ -1,5 +1,6 @@
 // Top of News › Calendar (Qt CalendarFilters): search box frame (the <input> sits over it), week navigator, COUNTRIES
-// chips (+ More… menu), IMPACT segments. Short windows: IMPACT beside the week; phones: chips wrap on full-width rows.
+// chips (+ More… menu), IMPACT toggles (High, Medium, Low: each shown or hidden on its own, so they combine; one at
+// least stays on). Short windows: IMPACT beside the week; phones: chips wrap on full-width rows.
 import { t, lang } from '../../../core/i18n'
 import { get, set } from '../../../core/settings'
 import { flagImage } from '../../../kit/Flag'
@@ -16,14 +17,24 @@ export function weekText(w: string): string {
   if (lang() === 'fr') return qday(w, 'd MMM') + ' - ' + qday(addDays(w, 6), 'd MMM yyyy')
   return qday(w, 'MMM d') + ' - ' + qday(addDays(w, 6), 'MMM d, yyyy')
 }
-interface Hit { r: Rect; kind: number; id: string }   // kind: 0 prev, 1 next, 2 chip, 3 more, 4 impact
+interface Hit { r: Rect; kind: number; id: string }
+
+/** `news.calendar.impacts` ([1, 2, 3]: every level); before it, `news.calendar.impact` held one choice (0 all, or a level). */
+function savedLevels(): number[] {
+  const v = get<number[] | null>('news.calendar.impacts', null)
+  const l = Array.isArray(v) ? v.filter((k) => k === 1 || k === 2 || k === 3) : []
+  if (l.length) return l
+  const old = get<number>('news.calendar.impact', 0)
+  return old >= 1 && old <= 3 ? [old] : [1, 2, 3]
+}   // kind: 0 prev, 1 next, 2 chip, 3 more, 4 impact
 
 export class Filters extends Painted {
   week = ''
   off = new Set<string>(get<string[]>('news.calendar.countriesOff', []))
   others: string[] = []
   counts = [0, 0, 0, 0]
-  impact = get<number>('news.calendar.impact', 0)
+  /** The impact levels shown: 1 high, 2 medium, 3 low. */
+  levels = new Set<number>(savedLevels())
   hover = -1
   compact = false
   phone = false
@@ -32,11 +43,13 @@ export class Filters extends Painted {
   onMore: (x: number, y: number) => void = () => {}
   flagsLoaded = () => this.update()
 
+  /** Whether events of impact level k (1 high, 2 medium, 3 low) are shown. */
+  shows(k: number) { return this.levels.has(k) }
   accepts(ccy: string) { return MAJORS.includes(ccy) ? !this.off.has(ccy) : !this.off.has('OTHER:' + ccy) }
   height() { return this.phone ? this.phoneHeight(this.w) : this.compact ? COMPACT_HEIGHT : HEIGHT }
   save() { set('news.calendar.countriesOff', [...this.off]) }
   toggleOther(o: string, on: boolean) { if (on) this.off.delete('OTHER:' + o); else this.off.add('OTHER:' + o); this.save(); this.update(); this.onChanged() }
-  names() { return [tn('All'), tn('High'), tn('Medium'), tn('Low')] }
+  names() { return ['', tn('High'), tn('Medium'), tn('Low')] }   // by level (1 high … 3 low)
   phoneHeight(w: number) { const hs = this.phoneHits(w); return Math.round(hs[hs.length - 1].r.y + hs[hs.length - 1].r.h) + 7 }
   private phoneHits(Wd: number): Hit[] {
     const g = measureCtx()
@@ -52,10 +65,10 @@ export class Filters extends Painted {
     x = 48
     const sf = cond(13, W.Medium)
     const n = this.names()
-    for (let i = 0; i < 4; i++) {
+    for (let i = 1; i < 4; i++) {
       const w = tw(g, n[i], sf) + tw(g, String(this.counts[i]), sf) + 4 + 18
       out.push({ r: { x, y: iy, w, h: 30 }, kind: 4, id: String(i) })
-      x += w + 2
+      x += w + 4   // lit ones side by side stay apart
     }
     return out
   }
@@ -77,10 +90,10 @@ export class Filters extends Painted {
     x = this.impactX() + 38
     const sf = cond(13, W.Medium)
     const n = this.names()
-    for (let i = 0; i < 4; i++) {
+    for (let i = 1; i < 4; i++) {
       const w = tw(g, n[i], sf) + tw(g, String(this.counts[i]), sf) + 4 + 14
       out.push({ r: { x, y: this.impactY(), w, h: 20 }, kind: 4, id: String(i) })
-      x += w + 2
+      x += w + 4
     }
     return out
   }
@@ -129,7 +142,7 @@ export class Filters extends Painted {
         g.beginPath(); g.moveTo(c - 3, cy - 1.5); g.lineTo(c, cy + 1.5); g.lineTo(c + 3, cy - 1.5); g.stroke()
         textIn(g, offOthers ? tn('More (%1)', this.others.length - offOthers) : tn('More...'), r.x + 20, r.y, 50, r.h, cond(13, W.Medium), M('#6d6a60'))
       } else if (h.kind === 4) {
-        const k = +h.id, on = k === this.impact
+        const k = +h.id, on = this.levels.has(k)
         if (on) fill(g, r.x, r.y, r.w, r.h, M('#343027'))
         else if (this.hover === i) fill(g, r.x, r.y, r.w, r.h, M('#1a160c'))
         const sf = cond(13, on ? W.DemiBold : W.Medium)
@@ -157,7 +170,14 @@ export class Filters extends Painted {
         if (this.off.has(h.id)) this.off.delete(h.id); else this.off.add(h.id)
         this.save(); this.update(); this.onChanged()
       } else if (h.kind === 3) this.onMore(h.r.x, h.r.y + h.r.h + 4)
-      else if (h.kind === 4) { this.impact = +h.id; set('news.calendar.impact', this.impact); this.update(); this.onChanged() }
+      else if (h.kind === 4) {
+        const k = +h.id
+        if (this.levels.has(k)) { if (this.levels.size === 1) return; this.levels.delete(k) }   // the last one shown stays
+        else this.levels.add(k)
+        set('news.calendar.impacts', [...this.levels].sort())
+        set('news.calendar.impact', null)
+        this.update(); this.onChanged()
+      }
       return
     }
   }

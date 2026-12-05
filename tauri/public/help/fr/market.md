@@ -4,7 +4,7 @@ L'onglet Marchés suit les prix et les interprète. On y trouve un tableau en di
 
 ## Vue des marchés
 
-La Vue des marchés est le tableau de bord en direct : tous les marchés du catalogue sur un seul écran, rangés par catégorie, avec leur dernier prix et leur variation. Le titre **MARCHÉS** donne le nombre de marchés affichés et la fréquence de mise à jour (**COTATIONS MISES À JOUR TOUTES LES 20 S**). Viennent ensuite un champ de recherche et les pastilles de catégorie, de **TOUS** et **FOREX** jusqu'à **OBLIGATIONS**, chacune avec son nombre de marchés, qui suit la recherche.
+La Vue des marchés est le tableau de bord en direct : tous les marchés du catalogue sur un seul écran, rangés par catégorie, avec leur dernier prix et leur variation. Le titre **MARCHÉS** donne le nombre de marchés affichés et la fréquence de mise à jour (**COTATIONS MISES À JOUR TOUTES LES 20 S**). Viennent ensuite un champ de recherche et les pastilles de catégorie, de **TOUS** et **FOREX** jusqu'à **OBLIGATIONS**, chacune avec son nombre de marchés, qui suit la recherche. La dernière pastille, **SUIVI**, ne garde que les marchés que vous suivez : le ☆ à gauche de chaque ligne ajoute le marché au suivi (l'étoile devient dorée) ou l'en retire. Le suivi est le même dans la Heatmap technique, et ses marchés s'affichent dans les panneaux de leur catégorie, les cartes étant calculées sur eux.
 
 | Catégorie | Marchés |
 |---|---|
@@ -35,7 +35,7 @@ La variation 1M suit la même règle, avec la dernière séance au plus tard un 
 
 La touche `/` place le curseur dans le champ de recherche, quelle que soit la disposition de votre clavier ; Échap l'efface et Entrée ouvre le premier résultat. La recherche porte sur le libellé (EUR/USD), le nom (Or, Nvidia), le symbole et le ticker Yahoo. Un panneau où elle ne trouve rien affiche **Aucun résultat**.
 
-Un clic sur une ligne ouvre la fiche de l'instrument, décrite plus bas. La liste défile en douceur à la molette ou au trackpad, et la catégorie, la période de variation et l'ordre choisis sont mémorisés.
+Un clic sur une ligne ouvre la fiche de l'instrument, décrite plus bas (un clic sur son ☆ ne fait que suivre ou ne plus suivre le marché). La liste défile en douceur à la molette ou au trackpad, et la catégorie, la période de variation et l'ordre choisis sont mémorisés.
 
 ### La fiche instrument
 
@@ -230,7 +230,7 @@ Sous le radar, les six signaux sont repris avec leurs détails, et le survol du 
 
 ### Utiliser le tableau
 
-Les filtres resserrent le tableau : pastilles de catégorie (**TOUS**, **FX**, **MATIÈRES PREMIÈRES**, **INDICES**, **ACTIONS**, **CRYPTO**, **TAUX**, avec leurs comptes), pastilles de tendance (**TOUTE TENDANCE**, **HAUSSIER**, **BAISSIER**) et **RECHERCHER…**, qui porte sur le nom ou le symbole. Après un changement de filtre, la première ligne est sélectionnée ; si les filtres ne laissent rien, le tableau affiche **AUCUN INSTRUMENT NE CORRESPOND À CES FILTRES.**
+Les filtres resserrent le tableau : pastilles de catégorie (**TOUS**, **FX**, **MATIÈRES PREMIÈRES**, **INDICES**, **ACTIONS**, **CRYPTO**, **TAUX**, avec leurs comptes, puis **SUIVI** : les marchés que vous suivez, marqués par le ☆ en haut à droite de chaque nom ou dans la Vue des marchés, les deux pages partageant la liste), pastilles de tendance (**TOUTE TENDANCE**, **HAUSSIER**, **BAISSIER**) et **RECHERCHER…**, qui porte sur le nom ou le symbole. Après un changement de filtre, la première ligne est sélectionnée ; si les filtres ne laissent rien, le tableau affiche **AUCUN INSTRUMENT NE CORRESPOND À CES FILTRES.**
 
 Un clic sur une ligne affiche sa fiche signal. Un clic sur un en-tête de colonne trie par cette colonne, d'abord en ordre décroissant (alphabétique pour **INSTRUMENT**), et un second clic inverse l'ordre ; par défaut le tableau est trié par tendance, la plus forte en tête. Le survol d'une cellule donne les chiffres derrière le signal, celui de l'instrument ses six signaux. La molette fait défiler le tableau. Sur téléphone, toucher une ligne ouvre la fiche signal par-dessus la page, et **✕** la ferme.
 

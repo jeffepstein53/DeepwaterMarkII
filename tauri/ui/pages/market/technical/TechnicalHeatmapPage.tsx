@@ -1,12 +1,14 @@
 // Market › Technical Heatmap (port of the Qt app's src/pages/market/technical): six technical reads per instrument from
 // daily candles (all computed by Deepwater: technical.start / technical.state / 'technical' events), KPI strip, category /
-// trend / text filters, sortable table and the selected instrument's signal file.
+// trend / text filters (WATCHLIST: the markets starred with the ☆ of each name, shared with Markets Watch: kit/watchlist),
+// sortable table and the selected instrument's signal file.
 // Hooks: DW_TH_CATEGORY=<chip>, DW_TH_TREND=<chip>, DW_TH_SEARCH=<text>, DW_TH_CATEGORY_AT=<ms>:<chip>, DW_TH_HOVER=x,y (page
 // coordinates over the table, at DW_TH_HOVER_AT ms, default 5000), DW_TH_FILE=<ms> (phones: open the signal file sheet).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { hook, useEvent, usePage } from '../../../core/page'
 import { useQuotes, type Instrument } from '../../../core/quotes'
 import { useThemeRevision } from '../../../core/theme'
+import { useSetting } from '../../../core/settings'
 import { num } from '../../../core/format'
 import { technical, type ScanItem, type ScanState } from '../../../api/analytics'
 import { Painted, useSize, compact as isCompact } from '../kit/Painted'
@@ -16,9 +18,11 @@ import { useCatalogue } from '../watch/common'
 import { cell, sortKey } from './cells'
 import { HeatTable, tableFullHeight, type HeatRow } from './HeatTable'
 import { SignalFile, filePreferredHeight } from './SignalFile'
+import { useWatchlist, toggleWatch } from '../kit/watchlist'
 import '../market.css'
 
 const CATS: Instrument['category'][] = ['Forex', 'Commodity', 'Index', 'Stock', 'Crypto', 'Bond']
+const WL = 7   // the category chip of the watchlist
 const TTL = 30 * 60 * 1000
 let lastScan = 0
 const displayName = (i: Instrument) => (i.category === 'Forex' ? `${i.base}/${i.quote}` : i.category === 'Crypto' && i.symbol.endsWith('USD') ? i.symbol.slice(0, -3) + '/USD' : i.name)
@@ -29,8 +33,15 @@ export default function TechnicalHeatmapPage() {
   const page = usePage()
   const cat = useCatalogue()
   const [scan, setScan] = useState<ScanState | null>(null)
-  const [catI, setCatI] = useState(Number(hook('DW_TH_CATEGORY') ?? 0) || 0)
-  const [trend, setTrend] = useState(Number(hook('DW_TH_TREND') ?? 0) || 0)
+  // 0 all, 1…6 a category, 7 the watchlist (kit/watchlist: the markets starred here or in Markets Watch)
+  // both filters are remembered (and carried by Options › Presets); DW_TH_CATEGORY / DW_TH_TREND override them
+  const [catSaved, setCatI] = useSetting<number>('market.technical.category', 0)
+  const [trendSaved, setTrend] = useSetting<number>('market.technical.trend', 0)
+  const catHook = hook('DW_TH_CATEGORY'), trendHook = hook('DW_TH_TREND')
+  const [hooked, setHooked] = useState(catHook != null || trendHook != null)
+  const catI = Math.max(0, Math.min(7, Number(hooked && catHook != null ? catHook : catSaved) || 0))
+  const trend = Math.max(0, Math.min(2, Number(hooked && trendHook != null ? trendHook : trendSaved) || 0))
+  const watched = useWatchlist(), watchKey = [...watched].join(',')
   const [search, setSearch] = useState(hook('DW_TH_SEARCH') ?? '')
   const [sortCol, setSortCol] = useState(1)
   const [desc, setDesc] = useState(true)
@@ -77,7 +88,7 @@ export default function TechnicalHeatmapPage() {
   useEffect(() => {
     const at = hook('DW_TH_CATEGORY_AT')?.split(':')
     const tms: number[] = []
-    if (at && at.length === 2) tms.push(window.setTimeout(() => { setCatI(Number(at[1])); setFadeKey((n) => n + 1) }, Number(at[0])))
+    if (at && at.length === 2) tms.push(window.setTimeout(() => { setHooked(false); setCatI(Number(at[1])); setFadeKey((n) => n + 1) }, Number(at[0])))
     const hv = hook('DW_TH_HOVER')?.split(',')
     if (hv && hv.length === 2) tms.push(window.setTimeout(() => setHoverHook({ x: Number(hv[0]), y: Number(hv[1]) }), Number(hook('DW_TH_HOVER_AT') ?? 0) || 5000))
     const f = Number(hook('DW_TH_FILE') ?? 0)
@@ -90,7 +101,8 @@ export default function TechnicalHeatmapPage() {
     const q = search.trim().toLowerCase()
     let idx = items.map((it, i) => [it, i] as const).filter(([it]) => {
       if (!it.loaded || !it.read) return false
-      if (catI > 0 && it.ins.category !== CATS[catI - 1]) return false
+      if (catI === WL) { if (!watched.has(it.ins.symbol.toUpperCase())) return false }
+      else if (catI > 0 && it.ins.category !== CATS[catI - 1]) return false
       if (trend === 1 && it.read.trend !== 'Bull') return false
       if (trend === 2 && it.read.trend !== 'Bear') return false
       if (q && !displayName(it.ins).toLowerCase().includes(q) && !it.ins.symbol.toLowerCase().includes(q) && !it.ins.name.toLowerCase().includes(q)) return false
@@ -104,7 +116,7 @@ export default function TechnicalHeatmapPage() {
       return c || A[1] - B[1]
     }).map((x) => x[0])
     return idx.map(([it]) => ({ symbol: it.ins.symbol, name: displayName(it.ins), price: priceOf(it), read: it.read!, cells: [0, 1, 2, 3, 4, 5].map((c) => cell(it.read!, c)) }))
-  }, [items, catI, trend, search, sortCol, desc, quotes])
+  }, [items, catI, trend, search, sortCol, desc, quotes, watchKey])
   useEffect(() => { setUserPick(false); setFadeKey((n) => n + 1) }, [catI, trend, search])
   useEffect(() => {
     if (!rows.length) { if (selected) setSelected(''); return }
@@ -129,9 +141,11 @@ export default function TechnicalHeatmapPage() {
   const missing = items.filter((i) => !i.loaded).map((i) => i.ins.name)
   const badgeTip = running || !scan ? '' : ok < n ? tt('%1 of the %2 catalogue instruments have no usable daily history from the source: %3', n - ok, n, missing.join(', '))
     : tt('All %1 catalogue instruments; reads computed by Deepwater from daily candles', n)
-  const loadingText = running ? tt('LOADING DAILY CANDLES… %1 / %2', done, total) : ''
+  const loadingText = running ? tt('LOADING DAILY CANDLES… %1 / %2', done, total)
+    : catI === WL && !watched.size ? tt('THE WATCHLIST IS EMPTY: THE ☆ OF AN INSTRUMENT, IN ALL OR IN MARKETS WATCH, FOLLOWS IT.') : ''
 
-  const chips: Chip[] = [{ label: tt('ALL'), count: n }, ...['FX', 'COMMODITIES', 'INDICES', 'STOCKS', 'CRYPTO', 'YIELDS'].map((l, i) => ({ label: tt(l), count: cat.filter((x) => x.category === CATS[i]).length }))]
+  const chips: Chip[] = [{ label: tt('ALL'), count: n }, ...['FX', 'COMMODITIES', 'INDICES', 'STOCKS', 'CRYPTO', 'YIELDS'].map((l, i) => ({ label: tt(l), count: cat.filter((x) => x.category === CATS[i]).length })),
+    { label: tt('WATCHLIST'), count: cat.filter((x) => watched.has(x.symbol.toUpperCase())).length }]
   const trendChips: Chip[] = [{ label: tt('ANY TREND'), count: -1 }, { label: tt('BULLISH'), count: -1, color: M('#8cc3cc') }, { label: tt('BEARISH'), count: -1, color: M('#e59a97') }]
   const kpiDefs = [
     { label: tt('BULLISH TREND'), accent: M('#5fc2cc'), value: String(bull), color: M('#22d3ee'), tip: tt('Instruments whose EMA20 is at least 0.10 % above their EMA50 (daily)') },
@@ -220,13 +234,14 @@ export default function TechnicalHeatmapPage() {
               tip={tt('Bullish trends / (bullish + bearish trends), over every loaded instrument')} />}
         </div>
       ))}
-      <div style={abs(lay.cat)}><ChipGroup chips={chips} current={catI} onChange={setCatI} wrapW={lay.catWrap} rowH={lay.catRowH} /></div>
-      <div style={abs(lay.trend)}><ChipGroup chips={trendChips} current={trend} onChange={setTrend} wrapW={lay.trendWrap} rowH={36} /></div>
+      <div style={abs(lay.cat)}><ChipGroup chips={chips} current={catI} onChange={(i) => { setHooked(false); setCatI(i) }} wrapW={lay.catWrap} rowH={lay.catRowH} /></div>
+      <div style={abs(lay.trend)}><ChipGroup chips={trendChips} current={trend} onChange={(i) => { setHooked(false); setTrend(i) }} wrapW={lay.trendWrap} rowH={36} /></div>
       {lay.search ? searchEl(lay.search) : null}
       {lay.badge ? <div style={abs(lay.badge)}><Badge text={badgeText} progress={running ? done / Math.max(1, total) : -1} tip={badgeTip} maxW={lay.badge[2]} /></div> : null}
       <div style={{ ...abs(lay.table) }}>
         <div style={scrollMode ? { position: 'sticky', top: 0, height: fullBand!.height } : { position: 'absolute', inset: 0 }}>
           <HeatTable rows={rows} selected={selected} sortCol={sortCol} desc={desc} loading={loadingText} fadeKey={fadeKey} onRow={onRow} onHeader={onHeader} full={fullBand}
+            starred={watched} onStar={toggleWatch}
             hoverHook={hoverHook ? { x: hoverHook.x - lay.table[0], y: hoverHook.y - lay.table[1] } : null} />
         </div>
       </div>

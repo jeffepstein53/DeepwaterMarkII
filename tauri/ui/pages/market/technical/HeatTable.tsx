@@ -13,6 +13,7 @@ import { createPortal } from 'react-dom'
 import { M, mono, adv, text, fill, rrect, elide, metrics, alpha, mix, lightness, R, type G, type F } from '../kit/qp'
 import { sem, readable, glowText, tt } from '../kit/mkit'
 import { columnTitle, type Cell } from './cells'
+import { drawStar } from '../kit/watchlist'
 
 export interface HeatRow { symbol: string; name: string; price: string; read: TechRead; cells: Cell[] }
 const kPitch = 63.5, kCellH = 58, kBodyTop = 35, kHeaderH = 26, kGap = 6
@@ -89,9 +90,10 @@ function tile(g: G, x: number, y: number, w: number, h: number, fillC: string, b
   rrect(g, x + 0.5, y + 0.5, w - 1, h - 1, 2.5); g.strokeStyle = border; g.lineWidth = 1; g.stroke()
 }
 
-export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onRow, onHeader, full, hoverHook }: {
+export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onRow, onHeader, full, hoverHook, starred, onStar }: {
   rows: HeatRow[]; selected: string; sortCol: number; desc: boolean; loading: string; fadeKey: number; onRow: (s: string) => void; onHeader: (c: number) => void
   full?: { scroll: number; height: number } | null; hoverHook?: { x: number; y: number } | null
+  starred: Set<string>; onStar: (s: string) => void   // the watchlist (kit/watchlist): a star in each name tile
 }) {
   useThemeRevision()
   const [W, setW] = useState(0)
@@ -103,17 +105,25 @@ export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onR
   const contentH = () => (rows.length ? rows.length * pitch - (pitch - cellH) + 16 + legendHeight(W) : 72 + legendHeight(W))
   const scroll = () => (full ? Math.max(0, Math.min(full.scroll, contentH() + bodyTop - full.height)) : s.scroll)
   const clamp = (H: number) => { s.scroll = Math.max(0, Math.min(s.scroll, Math.max(0, contentH() - (H - bodyTop)))) }
-  useEffect(() => { s.scroll = 0; s.fade = performance.now(); s.fading = true }, [fadeKey])
-  const cv = useCanvas((g, w, h) => paint(g, w, h), [lay, rows, selected, sortCol, desc, loading, full?.scroll, full?.height])
+  // the fade runs as React state: set in an effect, a ref alone never turned the animation loop on (the rows stayed
+  // transparent after a filter change until something else repainted the table)
+  const [fadingOn, setFadingOn] = useState(false)
+  useEffect(() => { s.scroll = 0; s.fade = performance.now(); s.fading = true; setFadingOn(true); cv.repaint() }, [fadeKey])
+  const starKey = [...starred].join(',')
+  const cv = useCanvas((g, w, h) => paint(g, w, h), [lay, rows, selected, sortCol, desc, loading, full?.scroll, full?.height, starKey])
+  const star = (g: G, row: HeatRow, cx: number, cy: number, hov: boolean) => {
+    const on = starred.has(row.symbol.toUpperCase())
+    drawStar(g, cx, cy, 5.5, on, on ? M('#f3d64a') : hov ? M('#8a8470') : M('#3a3420'))
+  }
   // a finger drags the table (Qt: a scroll area, given a QScroller on a touch screen: kinetic, a tap still opens the row);
   // full (the page scrolls it): the finger is the page's
   useFinger(cv, full ? null : { get: () => s.scroll, max: () => Math.max(0, contentH() - ((cv.current?.clientHeight ?? 0) - bodyTop)),
     set: (v) => { s.scroll = v; cv.repaint() } })
   useAnimationFrame(() => {
     const vis = Math.floor((full?.height ?? cv.current?.clientHeight ?? 800) / pitch) + 2
-    if (performance.now() - s.fade > vis * 12 + 130) s.fading = false
+    if (performance.now() - s.fade > vis * 12 + 130) { s.fading = false; setFadingOn(false) }
     cv.repaint()
-  }, 30, s.fading)
+  }, 30, fadingOn)
   function paint(g: G, w: number, h: number) {
     if (w !== W) setTimeout(() => setW(w))
     if (!full) clamp(h)
@@ -151,7 +161,8 @@ export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onR
       const sel = row.symbol === selected, hov = i === s.hover
       if (phone) { phoneRow(g, row, y, sel, hov); continue }
       tile(g, x[0], y, cw[0], kCellH, sel ? M('#282103') : sem().cell, sel ? M('#4d4318') : hov ? M('#3a3420') : sem().subtle)
-      text(g, nameFont, sel ? M('#f7dc72') : M('#fffffd'), x[0] + 9, y + 25, elide(nameFont, row.name, cw[0] - 16))
+      text(g, nameFont, sel ? M('#f7dc72') : M('#fffffd'), x[0] + 9, y + 25, elide(nameFont, row.name, cw[0] - 34))
+      star(g, row, x[0] + cw[0] - 14, y + 15, hov)
       text(g, priceFont, sel ? M('#8f8550') : M('#5b5a56'), x[0] + 10, y + 43, row.price)
       for (let c = 1; c < 7; c++) {
         if (cw[c] <= 0) continue
@@ -188,7 +199,8 @@ export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onR
     const { x, w: cw } = lay
     tile(g, x[0], y, cw[0], cellH, sel ? M('#282103') : sem().cell, sel ? M('#4d4318') : hov ? M('#3a3420') : sem().subtle)
     const fn = mono(13, 700), fw = phoneWord(cw[1])
-    text(g, fn, sel ? M('#f7dc72') : M('#fffffd'), x[0] + 9, y + 16, elide(fn, row.name, cw[0] - 30 - adv(priceFont, row.price)))
+    star(g, row, x[0] + 13, y + 11.5, hov)
+    text(g, fn, sel ? M('#f7dc72') : M('#fffffd'), x[0] + 25, y + 16, elide(fn, row.name, cw[0] - 46 - adv(priceFont, row.price)))
     text(g, priceFont, sel ? M('#8f8550') : M('#8a8984'), x[0] + cw[0] - 9 - adv(priceFont, row.price), y + 16, row.price)
     const ty = y + kNameHP, th = kTileHP - 4, wa = metrics(fw).cap, da = metrics(phoneDetail).cap
     for (let c = 1; c < 7; c++) {
@@ -233,6 +245,11 @@ export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onR
     if (px < lay.x[0] || px > lay.x[6] + lay.w[6]) return -1
     return i
   }
+  /** Whether (px, py) is on row i's star. */
+  const onStarAt = (i: number, px: number, py: number) => {
+    const ry = py - bodyTop + scroll() - i * pitch
+    return lay.phone ? ry < kNameHP && px < lay.x[0] + 26 : ry < 30 && px > lay.x[0] + lay.w[0] - 28 && px <= lay.x[0] + lay.w[0]
+  }
   const headerAt = (px: number, py: number) => {
     if (py < 0 || py >= headerH + 2) return -1
     for (let c = lay.phone ? 1 : 0; c < 7; c++) if (lay.w[c] > 0 && px >= lay.x[c] && px <= lay.x[c] + lay.w[c]) return c
@@ -240,6 +257,7 @@ export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onR
   }
   const tipAt = (px: number, py: number, i: number) => {
     if (i < 0) return ''
+    if (onStarAt(i, px, py)) return starred.has(rows[i].symbol.toUpperCase()) ? tt('Remove from the watchlist') : tt('Add to the watchlist')
     const nameBand = lay.phone && (py - bodyTop + scroll()) % pitch < kNameHP
     let tp = ''
     if (!nameBand) for (let c = 1; c < 7; c++) if (lay.w[c] > 0 && px >= lay.x[c] && px <= lay.x[c] + lay.w[c]) tp = rows[i].cells[c - 1].tip
@@ -280,7 +298,8 @@ export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onR
           const [px, py] = pos(e), hh = headerAt(px, py)
           if (hh >= 0) { onHeader(hh); return }
           if (py < headerH + 2) return
-          const i = rowAt(px, py); if (i >= 0) onRow(rows[i].symbol)
+          const i = rowAt(px, py)
+          if (i >= 0) { if (onStarAt(i, px, py)) onStar(rows[i].symbol); else onRow(rows[i].symbol) }
         }} />
       {tip ? createPortal(<TipBox x={tip.x} y={tip.y}>{tip.text}</TipBox>, document.body) : null}
     </>

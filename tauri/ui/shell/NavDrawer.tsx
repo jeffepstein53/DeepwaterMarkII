@@ -33,6 +33,12 @@ export function NavDrawer({ open, main, sub, onPick, onClose, editing, setEditin
     return () => cancelAnimationFrame(raf)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
+  useEffect(() => {   // Esc closes it (a keyboard: the accordion menu on a computer, Options › Menu)
+    if (!open) return
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [open, onClose])
   useLayoutEffect(() => {   // the current page's row in view
     if (!open || !panel.current) return
     const el = panel.current.querySelector('.drawer-sub.on') as HTMLElement | null

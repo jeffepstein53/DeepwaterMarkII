@@ -34,7 +34,7 @@ Sur ordinateur, la fenêtre descend jusqu'à 1,024 × 600 et les pages réorgani
 
 ## Raccourcis clavier
 
-Quelques raccourcis fonctionnent partout dans l'application ; les pages qui ont les leurs, comme [Graphiques](help:charts), les donnent dans leur chapitre. Sous Windows, Ctrl remplace ⌘ partout où cette documentation l'écrit.
+Quelques raccourcis fonctionnent partout dans l'application ; les pages qui ont les leurs, comme [Graphiques](help:charts), les donnent dans leur chapitre. Sous Windows, Ctrl remplace ⌘ partout où cette documentation l'écrit. Les touches ci-dessous sont celles par défaut : [Options › Raccourcis](help:start#raccourcis) les change.
 
 | Touches | Effet |
 |---|---|
@@ -73,6 +73,18 @@ Dix thèmes recolorent toute l'application. Chaque carte montre un aperçu de se
 | Glacier | Clair | Blanc glacier aux accents bleus |
 | Dune | Clair | Sable aux accents orange brûlé |
 | Sakura | Clair | Rose poudré aux accents rose vif |
+
+### Menu
+
+**CLASSIQUE** est l'en-tête habituel : les onglets en haut, repliés dans le menu **☰** quand la fenêtre devient trop étroite ou sur un téléphone (voir [Petits écrans](help:start#petits%20ecrans)). **ACCORDÉON** garde cet en-tête compact et son menu **☰** quelle que soit la taille de la fenêtre : une seule ligne avec le nom de la page, et tous les onglets et sous-onglets dans le menu qui s'ouvre depuis la gauche. Échap ou un clic à côté du menu le ferme. On masque alors des onglets avec **MODIFIER** en haut du menu. Un téléphone a toujours le menu **☰** : le choix n'y est pas proposé.
+
+### Raccourcis
+
+Chaque raccourci du tableau plus haut peut prendre d'autres touches. Cliquez sur une touche, puis appuyez sur la nouvelle combinaison : elle remplace l'ancienne tout de suite. **+** ajoute une touche à une action (trois au plus), **✕** en retire une, **↺** rétablit les touches de l'action, et **TOUT RÉTABLIR** toutes celles par défaut. Échap annule une touche en cours d'enregistrement. Une touche qu'avait une autre action passe à la nouvelle, et la ligne dit quelle action l'a perdue. Un raccourci demande ⌘, ⌃ ou ⌥ (Ctrl ou Alt sous Windows), sauf une touche de fonction, pour que la saisie dans un champ n'en déclenche jamais ; les touches du système, comme copier, coller, annuler ou masquer, ne peuvent pas être prises. Sur macOS, la barre de menus affiche les nouvelles touches à côté de ses éléments. Les raccourcis propres à une page, comme les lettres qui ouvrent la recherche de symbole dans Graphiques, ne font pas partie des raccourcis. Sur un téléphone, qui n'a pas de clavier, la section n'apparaît pas.
+
+### Presets
+
+Un preset garde, sous le nom de votre choix, les onglets et sous-onglets affichés et masqués, les filtres des pages (pays et impacts du calendrier, filtres de Squawk et du fil d'actualités, catégories, période et ordre de la Vue des marchés, pastilles de la Heatmap technique, COT, sentiment retail, saisonnalité, couches de Géo, séries de Données macro…) et le suivi. Tapez un nom puis **ENREGISTRER** ou Entrée ; si un preset porte déjà ce nom, le bouton devient **REMPLACER**. **CHARGER** remet un preset tout de suite : l'en-tête et les pages sont reconstruits avec ses réglages, et s'il masque la page où vous êtes, Deepwater passe à la suivante qui est affichée. **SUPPRIMER** demande un second clic, **CONFIRMER**, avant de retirer le preset. Le thème, le zoom, la langue, le menu et les raccourcis ne font pas partie d'un preset.
 
 ## Mises à jour
 

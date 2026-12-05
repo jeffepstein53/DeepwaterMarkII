@@ -76,7 +76,7 @@ export default function CalendarPage() {
       if (q && !e.title.toLowerCase().includes(q) && !e.currency.toLowerCase().includes(q) && !e.country.toLowerCase().includes(q)) continue
       const k = e.impact === 'High' ? 1 : e.impact === 'Medium' ? 2 : 3
       counts[0]++; counts[k]++
-      if (filters.impact === 0 || filters.impact === k) shown.push(e)
+      if (filters.shows(k)) shown.push(e)
     }
     filters.others = others
     filters.counts = counts

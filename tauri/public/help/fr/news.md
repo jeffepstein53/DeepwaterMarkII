@@ -10,7 +10,7 @@ Le calendrier répond à trois questions : ce qui sort cette semaine, ce que le 
 
 Le champ **Rechercher un événement, un pays ou une devise...** cherche dans le nom de l'événement, le code de la devise et le nom du pays. Les flèches **‹ ›** de part et d'autre des dates passent à la semaine précédente ou suivante. Une semaine va du dimanche au samedi, heure de New York.
 
-**PAYS** propose une pastille par devise majeure (USD, EUR, GBP, JPY, CHF, CAD, AUD et NZD), et un clic sur une pastille affiche ou masque la devise. **Autres...** ouvre un menu avec les autres devises de la semaine à cocher, comme CNY ou **ALL — événements mondiaux**. Quand certaines devises sont masquées, la pastille devient **Autres (n)**, n étant le nombre de devises encore affichées. Deepwater mémorise la sélection. **IMPACT** restreint enfin le tableau à **Tous**, **Fort**, **Moyen** ou **Faible**, et chaque segment indique son nombre d'événements.
+**PAYS** propose une pastille par devise majeure (USD, EUR, GBP, JPY, CHF, CAD, AUD et NZD), et un clic sur une pastille affiche ou masque la devise. **Autres...** ouvre un menu avec les autres devises de la semaine à cocher, comme CNY ou **ALL — événements mondiaux**. Quand certaines devises sont masquées, la pastille devient **Autres (n)**, n étant le nombre de devises encore affichées. Deepwater mémorise la sélection. **IMPACT** propose enfin trois interrupteurs, **Fort**, **Moyen** et **Faible**, chacun avec son nombre d'événements : un clic affiche ou masque ce niveau, si bien qu'ils se combinent (Fort seul, Fort et Moyen, les trois…). L'un d'eux reste toujours actif, et Deepwater mémorise le choix.
 
 ### Tableau
 

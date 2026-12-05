@@ -7,7 +7,8 @@
 //! - the macOS menu bar: Deepwater › Settings… (Cmd+,), Edit (the text fields' shortcuts), View › Split view (Cmd+B) /
 //!   Zoom in / Zoom out / Actual size (Cmd+= / Cmd+- / Cmd+0), Help › Deepwater documentation (F1). Its items reach the
 //!   interface as the event `app.menu` {id}; elsewhere the interface's own keyboard shortcuts do the same (no menu bar in
-//!   the window). Deepwater › Quit (Cmd+Q) quits, except while the window is split in two panes (the interface says so
+//!   the window). Those keys are the defaults: the interface gives the items the user's own (Options › Keymap,
+//!   ui/shell/keymap.ts) with the `menu_keys` command. Deepwater › Quit (Cmd+Q) quits, except while the window is split in two panes (the interface says so
 //!   with the `split_view` command): it then closes the focused pane (`app.menu` {id: "close-pane"}, ui/App.tsx).
 //! - a click on a system notification brings the window forward and opens the notification's page (event
 //!   `app.notification.clicked` {page}; the Qt app's Alerts::openRequested).
@@ -38,6 +39,28 @@ static SPLIT_VIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 #[tauri::command]
 fn split_view(on: bool) {
     SPLIT_VIEW.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The macOS menu items that run a keymap action (ui/shell/keymap.ts), by id: their shortcut follows the keymap.
+#[cfg(target_os = "macos")]
+static MENU_ITEMS: std::sync::OnceLock<std::collections::HashMap<String, tauri::menu::MenuItem<tauri::Wry>>> = std::sync::OnceLock::new();
+
+/// The keys of the menu's items, from the keymap (Options › Keymap): {item id: accelerator or null}. Null lifts it (none,
+/// or Options recording a new key). Elsewhere (no menu bar) nothing to do.
+#[tauri::command]
+fn menu_keys(keys: std::collections::HashMap<String, Option<String>>) {
+    #[cfg(target_os = "macos")]
+    if let Some(items) = MENU_ITEMS.get() {
+        for (id, accel) in keys {
+            let Some(item) = items.get(&id) else { continue };
+            if let Err(e) = item.set_accelerator(accel.as_deref()) {
+                log::warn!("[menu] {id}: {accel:?}: {e}");
+                let _ = item.set_accelerator(None::<&str>);
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = keys;
 }
 
 /// Opens one of the folders Deepwater shows in Finder / Explorer (backups, AI models, ML runs, the bridge sources it
@@ -249,28 +272,37 @@ fn acquire_instance() -> Option<std::fs::File> {
 fn menu(app: &tauri::App) -> tauri::Result<()> {
     use dw_core::i18n::tr;
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-    let settings = MenuItem::with_id(app, "settings", tr("options", "Settings…"), true, Some("CmdOrCtrl+,"))?;
+    // the keymap's items (their keys follow Options › Keymap: menu_keys); these are the defaults until the window says
+    let item = |id: &str, text: String, key: &str| MenuItem::with_id(app, id, text, true, Some(key));
+    let settings = item("settings", tr("options", "Settings…"), "CmdOrCtrl+,")?;
+    let quit = item("quit", tr("options", "Quit Deepwater"), "CmdOrCtrl+Q")?;
+    let split = item("split", tr("options", "Split view"), "CmdOrCtrl+B")?;
+    let zoom_in = item("zoom-in", tr("options", "Zoom in"), "CmdOrCtrl+=")?;
+    let zoom_out = item("zoom-out", tr("options", "Zoom out"), "CmdOrCtrl+-")?;
+    let zoom_reset = item("zoom-reset", tr("options", "Actual size"), "CmdOrCtrl+0")?;
+    let help_item = item("help", tr("help", "Deepwater documentation"), "F1")?;
     let sep = || PredefinedMenuItem::separator(app);
     let app_menu = Submenu::with_items(app, "Deepwater", true, &[
         &PredefinedMenuItem::about(app, None, None)?, &sep()?, &settings, &sep()?, &PredefinedMenuItem::services(app, None)?, &sep()?,
         &PredefinedMenuItem::hide(app, None)?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?, &sep()?,
-        &MenuItem::with_id(app, "quit", tr("options", "Quit Deepwater"), true, Some("CmdOrCtrl+Q"))?,
+        &quit,
     ])?;
     let edit = Submenu::with_items(app, "Edit", true, &[
         &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?, &sep()?, &PredefinedMenuItem::cut(app, None)?,
         &PredefinedMenuItem::copy(app, None)?, &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,
     ])?;
     let view = Submenu::with_items(app, tr("options", "View"), true, &[
-        &MenuItem::with_id(app, "split", tr("options", "Split view"), true, Some("CmdOrCtrl+B"))?, &sep()?,
-        &MenuItem::with_id(app, "zoom-in", tr("options", "Zoom in"), true, Some("CmdOrCtrl+="))?,
-        &MenuItem::with_id(app, "zoom-out", tr("options", "Zoom out"), true, Some("CmdOrCtrl+-"))?,
-        &MenuItem::with_id(app, "zoom-reset", tr("options", "Actual size"), true, Some("CmdOrCtrl+0"))?,
+        &split, &sep()?, &zoom_in, &zoom_out, &zoom_reset,
         &sep()?, &PredefinedMenuItem::fullscreen(app, None)?,
     ])?;
     let window = Submenu::with_items(app, "Window", true, &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?])?;
-    let help = Submenu::with_items(app, tr("help", "Help"), true, &[
-        &MenuItem::with_id(app, "help", tr("help", "Deepwater documentation"), true, Some("F1"))?,
-    ])?;
+    let help = Submenu::with_items(app, tr("help", "Help"), true, &[&help_item])?;
+    let _ = MENU_ITEMS.set(
+        [settings.clone(), quit.clone(), split.clone(), zoom_in.clone(), zoom_out.clone(), zoom_reset.clone(), help_item.clone()]
+            .into_iter()
+            .map(|i| (i.id().0.clone(), i))
+            .collect(),
+    );
     app.set_menu(Menu::with_items(app, &[&app_menu, &edit, &view, &window, &help])?)?;
     app.on_menu_event(|app, e| {
         // Quit: the normal exit (children killed, quit hooks run), or the split view's focused pane closed
@@ -573,7 +605,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![rpc, open_path, split_view])
+        .invoke_handler(tauri::generate_handler![rpc, open_path, split_view, menu_keys])
         .build({
             let c = tauri::generate_context!();
             dw_core::startup::mark("context");

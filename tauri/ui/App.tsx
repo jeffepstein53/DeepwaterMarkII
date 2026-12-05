@@ -8,8 +8,9 @@ import { hiddenNow, fallback, isHidden, pageHidden, visibleMains, visibleSubs } 
 import { get, set, useSetting } from './core/settings'
 import { useThemeRevision } from './core/theme'
 import { shellHooks } from './shell/hooks'
-import { inTauri, setSplitView } from './core/ipc'
-import { useEvent } from './core/page'
+import { setSplitView } from './core/ipc'
+import { handle } from './shell/keymap'
+import { onPresetLoaded } from './shell/presets'
 
 // page ids renamed 2026-11-18 in the Qt app (Facts → Data, Chains → Macro data, Markets → Charts Data → Technical data,
 // Sources › Data → Sources graph): a saved page of an older version still opens
@@ -39,14 +40,13 @@ function nextPage(id: string): string {
   return l[(i + 1) % l.length] === id ? l[(i + 2) % l.length] : l[(i + 1) % l.length]
 }
 
-// The split view: Cmd+B (Ctrl+B elsewhere; View › Split view in the macOS menu) shows two pages side by side, the left
+// The split view: Cmd+B (Ctrl+B elsewhere, or the keys chosen in Options › Keymap; View › Split view in the macOS menu) shows two pages side by side, the left
 // one and a new right pane (the page left last, else the next one in the header). The header, the tab shortcuts and the
 // links work on the focused pane, framed by a thin line; a press in the other pane focuses it. Cmd+Q closes the focused
 // pane (the macOS menu's Quit asks the window first: src-tauri/src/lib.rs, `split_view`; Ctrl+Q elsewhere), and quits
 // as before once there is one pane. A window narrower than two minimum-width pages (or under 500 px high, a phone)
 // shows the focused pane alone. The split is not saved: a launch opens one pane.
 const SPLIT_MIN_W = 1280
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 const wideNow = () => window.innerWidth >= SPLIT_MIN_W && window.innerHeight >= 500
 
 export function App() {
@@ -96,26 +96,34 @@ export function App() {
     window.addEventListener('resize', r)
     return () => window.removeEventListener('resize', r)
   }, [])
-  // the macOS menu (View › Split view, Deepwater › Quit while split); elsewhere, and in a browser, the keys themselves
-  useEvent<{ id: string }>('app.menu', (p) => { if (p.id === 'split') split(); else if (p.id === 'close-pane') closePane() })
+  // the keymap's keys (Cmd+B, Cmd+Q by default: Options › Keymap); the macOS menu runs its own (shell/keymap)
   useEffect(() => {
-    const menuDoes = inTauri && isMac && !/iPhone|iPad/.test(navigator.userAgent) && navigator.maxTouchPoints <= 1
-    const k = (e: KeyboardEvent) => {
-      if (menuDoes || !(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
-      const key = e.key.toLowerCase()
-      if (key === 'b') { e.preventDefault(); split() }
-      else if (key === 'q' && viewRef.current.panes.length > 1 && wideNow()) { e.preventDefault(); closePane() }
-    }
-    window.addEventListener('keydown', k)
-    return () => window.removeEventListener('keydown', k)
+    const offs = [handle('split', () => { split() }),
+      // one pane: not done here (the macOS menu's Quit quits by itself; elsewhere the key goes on as usual)
+      handle('close-pane', () => { if (viewRef.current.panes.length < 2 || !wideNow()) return false; closePane() })]
+    return () => offs.forEach((f) => f())
   }, [])
+  // a preset loaded (Options › Presets): its hidden tabs, filters and watchlist are in the settings; a pane on a page it
+  // hides moves to the next shown one, then the header and the pages are built again (they read their filters anew)
+  const [presetGen, setPresetGen] = useState(0)
+  useEffect(() => onPresetLoaded(() => {
+    const h = hiddenNow(), { panes, focus } = viewRef.current
+    const moved = panes.map((id) => {
+      const p = findPage(id)
+      if (!p || !isHidden(h, p.main, p.sub)) return id
+      const f = fallback(h, p.main, p.sub)
+      return pageId(TABS[f.main].id, TABS[f.main].subs[f.sub].id)
+    })
+    show(moved.length > 1 && moved[0] === moved[1] ? [moved[focus]] : moved, moved.length > 1 && moved[0] === moved[1] ? 0 : focus)
+    setPresetGen((n) => n + 1)
+  }), [])
   useEffect(() => shellHooks.register({ navigate: (id: string) => { const p = findPage(id); if (p) navigate(p.main, p.sub) }, openOptions: () => setOptions(true) }), [])
   const panes = splitShown ? view.panes : [page]
   return (
     <div className="dw-app" key={language}>
-      <Header main={pos.main} sub={pos.sub} onNavigate={navigate} onOptions={() => setOptions(true)}
+      <Header key={`h${presetGen}`} main={pos.main} sub={pos.sub} onNavigate={navigate} onOptions={() => setOptions(true)}
         onHelp={() => shellHooks.help()} onUpdate={() => shellHooks.update()} />
-      <PageHost panes={panes} focus={splitShown ? view.focus : 0} onFocus={(i) => { const v = viewRef.current; if (v.panes.length > 1 && i !== v.focus) show(v.panes, i) }} />
+      <PageHost key={`p${presetGen}`} panes={panes} focus={splitShown ? view.focus : 0} onFocus={(i) => { const v = viewRef.current; if (v.panes.length > 1 && i !== v.focus) show(v.panes, i) }} />
       {options ? <OptionsDialog onClose={() => setOptions(false)} /> : null}
     </div>
   )

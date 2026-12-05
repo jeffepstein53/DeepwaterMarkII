@@ -6,6 +6,7 @@ import { Painted } from '../kit/Painted'
 import { useImages } from '../kit/images'
 import { M, mono, sans, adv, text, textIn, elide, fill, strokeRect, rrect, poly, brackets, ellipse, AL, R, inR, dash, ok, type Rect } from '../kit/qp'
 import { col, wt, drawIcon, iconWidth, stockNameColor, onAccentText } from './common'
+import { drawStar } from '../kit/watchlist'
 
 // ------------------------------------------------------------------------------------------------ HeroHeader
 export const heroHeight = (compact: boolean) => (compact ? 62 : 126)
@@ -167,8 +168,10 @@ export interface Row { symbol: string; label: string; sub: string; decimals: num
 const kHead = 57
 export const perColumn = (n: number, cols: number) => (cols <= 1 ? n : Math.ceil(n / cols))
 export const panelHeight = (n: number, tall: boolean, cols: number) => kHead + Math.max(1, perColumn(n, cols)) * (tall ? 49 : 33) + 6
-export function MarketPanel({ title, tall, rows, period, total, cols, onOpen }: {
+const STAR_W = 20   // the watchlist star, left of each row (kit/watchlist)
+export function MarketPanel({ title, tall, rows, period, total, cols, onOpen, starred, onStar }: {
   title: string; tall: boolean; rows: Row[]; period: string; total: number; cols: number; onOpen: (s: string) => void
+  starred: Set<string>; onStar: (s: string) => void
 }) {
   const img = useImages()
   const [hover, setHover] = useState(-1)
@@ -180,13 +183,20 @@ export function MarketPanel({ title, tall, rows, period, total, cols, onOpen }: 
     return R(1 + c * cw, kHead + k * pitch, cw, pitch)
   }
   const rowAt = (x: number, y: number) => { for (let i = 0; i < rows.length; i++) if (inR(rowRect(i, wRef.current), x, y)) return i; return -1 }
+  const onStarAt = (i: number, x: number) => x < rowRect(i, wRef.current).x + STAR_W + 2
+  const starKey = [...starred].join(',')
   return (
-    <Painted deps={[rows, period, total, cols, hover, title, img]} cursor={hover >= 0 ? 'pointer' : 'default'}
+    <Painted deps={[rows, period, total, cols, hover, title, img, starKey]} cursor={hover >= 0 ? 'pointer' : 'default'}
       onMove={(m) => setHover(rowAt(m.x, m.y))} onLeave={() => setHover(-1)}
-      onDown={(m) => { const i = rowAt(m.x, m.y); if (i >= 0 && m.button === 0) onOpen(rows[i].symbol) }}
+      onDown={(m) => {
+        const i = rowAt(m.x, m.y)
+        if (i < 0 || m.button !== 0) return
+        if (onStarAt(i, m.x)) onStar(rows[i].symbol); else onOpen(rows[i].symbol)
+      }}
       tip={(x, y) => {
         const i = rowAt(x, y)
         if (i < 0) return ''
+        if (onStarAt(i, x)) return starred.has(rows[i].symbol.toUpperCase()) ? wt('Remove from the watchlist') : wt('Add to the watchlist')
         const rr = rowRect(i, wRef.current), r = rows[i]
         if (r.chgTip && x > rr.x + rr.w * 0.74) return r.chgTip
         return r.sub ? `${r.label} · ${r.sub}` : r.label
@@ -215,7 +225,7 @@ export function MarketPanel({ title, tall, rows, period, total, cols, onOpen }: 
         const cw = (W - 2) / cols, hf = mono(9, 400, 1.6)
         for (let c = 0; c < cols; c++) {
           const x0 = 1 + c * cw
-          text(g, hf, M('#57534c'), x0 + 10, 48, wt('MARKET'))
+          text(g, hf, M('#57534c'), x0 + STAR_W + 2, 48, wt('MARKET'))
           const lastR = x0 + cw * 0.72, chgR = x0 + cw - 9, last = wt('LAST')
           text(g, hf, M('#57534c'), lastR - adv(hf, last) + 1.6, 48, last)
           text(g, hf, M('#57534c'), chgR - adv(hf, period) + 1.6, 48, period)
@@ -230,8 +240,12 @@ export function MarketPanel({ title, tall, rows, period, total, cols, onOpen }: 
           else if (k % 2 === 1) fill(g, rr, M('#120d04'))
           const cy = rr.y + rr.h / 2, ih = tall ? 16 : 12
           const iw = iconWidth(r.symbol, ih)
-          drawIcon(g, r.symbol, rr.x + 9, cy - ih / 2, ih, i === hover ? col.hover() : k % 2 === 1 ? M('#120d04') : col.panel())
-          const tx = rr.x + 9 + Math.max(iw, 17) + 4
+          // the star: gold when followed, outlined on the row under the pointer, otherwise a faint outline
+          const on = starred.has(r.symbol.toUpperCase())
+          drawStar(g, rr.x + 11, cy, 5.5, on, on ? col.gold() : i === hover ? col.muted() : M('#2e2a20'))
+          const ix = rr.x + STAR_W + 2
+          drawIcon(g, r.symbol, ix, cy - ih / 2, ih, i === hover ? col.hover() : k % 2 === 1 ? M('#120d04') : col.panel())
+          const tx = ix + Math.max(iw, 17) + 4
           const lastR = rr.x + rr.w * 0.72, chgR = rr.x + rr.w - 8
           const last = num(r.last, r.decimals)
           const lastW = adv(lf, last), symMax = lastR - lastW - 8 - tx

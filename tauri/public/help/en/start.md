@@ -34,7 +34,7 @@ On a computer the window can shrink to 1,024 × 600, and the pages rearrange the
 
 ## Keyboard shortcuts
 
-A few shortcuts work everywhere in the application; the pages that have their own, such as [Charts](help:charts), list them in their chapter. On Windows, use Ctrl wherever this documentation says ⌘.
+A few shortcuts work everywhere in the application; the pages that have their own, such as [Charts](help:charts), list them in their chapter. On Windows, use Ctrl wherever this documentation says ⌘. The keys below are the defaults: [Options › Keymap](help:start#keymap) changes them.
 
 | Keys | What it does |
 |---|---|
@@ -73,6 +73,18 @@ Ten themes recolour the whole application. Each card shows a preview of its colo
 | Glacier | Light | Ice white with blue accents |
 | Dune | Light | Sand with burnt-orange accents |
 | Sakura | Light | Blush pink with rose accents |
+
+### Menu
+
+**CLASSIC** is the usual header: the tabs along the top, folded into the **☰** menu when the window gets too narrow or on a phone (see [Small screens](help:start#small%20screens)). **ACCORDION** keeps that compact header and its **☰** menu at every window size: one row with the current page's name, and every tab and sub-tab in the menu that opens from the left. Esc or a click beside the menu closes it. Hiding tabs is then done from **EDIT** at the top of the menu. A phone always has the **☰** menu, so the choice is not offered there.
+
+### Keymap
+
+Every shortcut of the table above can take other keys. Click a key, then press the new combination: it replaces the old one at once. **+** adds one more key to an action (up to three), **✕** removes one, **↺** brings back the action's own keys, and **RESET ALL** every default. Esc cancels a key being recorded. A key that another action had moves to the new one, and the line says which action lost it. A shortcut needs ⌘, ⌃ or ⌥ (Ctrl or Alt on Windows), unless it is a function key, so that typing in a field never runs one; the system's own keys, such as copy, paste, undo or hide, cannot be taken. On macOS the menu bar shows the new keys beside its items. The shortcuts of a page itself, such as the letters that open the symbol search in Charts, are not part of the keymap. On a phone, which has no keyboard, the section is not shown.
+
+### Presets
+
+A preset keeps, under a name of your choice, the tabs and sub-tabs shown and hidden, the pages' filters (the calendar's countries and impacts, the Squawk and News Feed filters, the categories, change period and order of Markets Watch, the Technical Heatmap's chips, COT, Retail Sentiment, Seasonality, the Geo layers, the Macro data series…) and the watchlist. Type a name and press **SAVE** or Enter; when a preset already has that name, the button reads **REPLACE**. **LOAD** puts a preset back at once: the header and the pages are rebuilt with its settings, and if it hides the page you are on, Deepwater moves to the next shown one. **DELETE** asks for a second click, **CONFIRM**, before it removes the preset. The theme, the zoom, the language, the menu and the keymap are not part of a preset.
 
 ## Updates
 

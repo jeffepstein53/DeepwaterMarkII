@@ -1,0 +1,72 @@
+// Presets (Options › Presets): named copies of the tabs shown and hidden, the pages' filters and the watchlist, saved
+// in the setting `ui.presets` ([{name, saved, values}]) and put back in one go. Loading a preset writes every key below
+// (a key the preset had at its default is removed, so it is at its default again) and then rebuilds the header and the
+// pages (onPresetLoaded: App), since some pages read their filters once, as they are built.
+//
+// A new filter kept in the settings belongs in FILTERS, so that presets carry it.
+import { get, set } from '../core/settings'
+
+/** The header's tabs and sub-tabs hidden (shell/hidden). */
+const TABS = ['ui.hidden']
+/** The markets followed (pages/market/kit/watchlist). */
+const WATCHLIST = ['market.watchlist']
+/** The pages' filters. */
+const FILTERS = [
+  // News
+  'news.calendar.countriesOff', 'news.calendar.impacts', 'news.calendar.impact',
+  'news.feed.sourcesOff', 'news.feed.lang',
+  'news.squawk.filter', 'news.squawk.calCountries', 'news.squawk.calImpact',
+  // Economy, Geo
+  'economy.macro.registryGroup',
+  'geo.geo.commodities', 'geo.geo.folded', 'geo.geo.lanes', 'geo.geo.chokepoints', 'geo.geo.ais', 'geo.geo.shipKinds', 'geo.geo.minLength',
+  // Positioning
+  'positioning.cot.category', 'positioning.cot.class', 'positioning.cot.range',
+  'positioning.retail.category', 'positioning.retail.custom', 'positioning.retail.customOnly', 'positioning.retail.sort',
+  // Market
+  'market.markets-watch.category', 'market.markets-watch.period', 'market.markets-watch.order',
+  'market.technical.category', 'market.technical.trend',
+  'market.seasonality.years', 'market.seasonality.outliers',
+  // Data
+  'macrodata.shown', 'macrodata.years',
+]
+export const PRESET_KEYS = [...TABS, ...WATCHLIST, ...FILTERS]
+
+export interface Preset { name: string; saved: string; values: Record<string, unknown> }
+const KEY = 'ui.presets'
+
+/** The presets saved, in the order they were made. */
+export function presets(): Preset[] {
+  const v = get<Preset[]>(KEY, [])
+  return Array.isArray(v) ? v.filter((p) => p && typeof p.name === 'string' && p.values && typeof p.values === 'object') : []
+}
+const keep = (l: Preset[]) => set(KEY, l.length ? l : null)
+
+/** Saves the current tabs, filters and watchlist as `name` (a preset of that name is replaced). Returns whether one was. */
+export function savePreset(name: string): boolean {
+  const values: Record<string, unknown> = {}
+  for (const k of PRESET_KEYS) values[k] = get<unknown>(k, null)
+  const l = presets()
+  const i = l.findIndex((p) => p.name.toLowerCase() === name.toLowerCase())
+  const p: Preset = { name, saved: new Date().toISOString(), values }
+  if (i >= 0) l[i] = p; else l.push(p)
+  keep(l)
+  return i >= 0
+}
+
+let loaded: (() => void) | null = null
+/** What App does once a preset is in (rebuild the header and the pages). */
+export function onPresetLoaded(f: () => void) { loaded = f; return () => { if (loaded === f) loaded = null } }
+
+/** Puts a preset's tabs, filters and watchlist back. */
+export function loadPreset(name: string): boolean {
+  const p = presets().find((x) => x.name === name)
+  if (!p) return false
+  for (const k of PRESET_KEYS) {
+    const v = k in p.values ? p.values[k] : null
+    set(k, v === undefined ? null : v)
+  }
+  loaded?.()
+  return true
+}
+
+export function deletePreset(name: string) { keep(presets().filter((p) => p.name !== name)) }

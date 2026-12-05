@@ -2,7 +2,8 @@
 // issue: dw-app watchdog), update / help / options on the first row (44 px); sub-tabs of the active tab and the page's
 // description on the second (76 px in all). Narrow windows drop UTC, the date, then the wordmark, and tighten the tabs.
 // Compact (a phone: width < 760, tabs that do not fit even tightened, or a window under 500 px high): one 48 px row with
-// ☰ (the NavDrawer), the current TAB › SUB-TAB, the time, ⚠, update, ? and the gear.
+// ☰ (the NavDrawer), the current TAB › SUB-TAB, the time, ⚠, update, ? and the gear. Options › Menu (setting `ui.menu`):
+// "classic" is the above; "accordion" keeps the compact header and its ☰ menu whatever the window's size.
 // The pencil left of the icons enters the edit mode: a ✕ on each tab and sub-tab hides it, the + beside the pencil lists
 // what is hidden and brings it back (shell/hidden.ts, setting `ui.hidden`); Esc or the pencil leaves it. On a phone the
 // same edit mode is in the ☰ menu.
@@ -18,6 +19,7 @@ import { TABS, pageId, type MainTab } from './nav'
 import { useHidden, hiddenNow, visibleMains, visibleSubs, fallback, canHideMain, canHideSub, mainKey, subKey, hide, show, showAll, restorable } from './hidden'
 import { preloadPage } from './registry'
 import { shellHooks } from './hooks'
+import { useSetting } from '../core/settings'
 import { NavDrawer } from './NavDrawer'
 import { ShellLayer } from './ShellLayer'
 import type { Issue, UpdateStatus } from '../api/app'
@@ -201,6 +203,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
   const lastSub = useRef<number[]>(TABS.map(() => 0))
   const hidden = useHidden()
+  const [menuMode] = useSetting<string>('ui.menu', 'classic')
   const [editing, setEditing] = useState(false)
   const [plusAt, setPlusAt] = useState<DOMRect | null>(null)
   useEffect(() => {   // Esc leaves the edit mode (the + list closes first)
@@ -248,7 +251,8 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     return () => { ro.disconnect(); window.removeEventListener('resize', r) }
   }, [])
   lastSub.current[main] = sub
-  const compact = isCompact(width, winH, checkW, shownTabs)
+  // Options › Menu: "accordion" keeps the compact header and its ☰ menu at every window size
+  const compact = menuMode === 'accordion' || isCompact(width, winH, checkW, shownTabs)
   const fit = useMemo(() => fitFor(width, checkW, shownTabs), [width, lang(), checkW, mainsIdx.join()])
   const allSubs = TABS[main].subs
   const subs = subsIdx.map((j) => allSubs[j])

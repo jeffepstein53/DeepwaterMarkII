@@ -1,5 +1,7 @@
 // Options (gear, Cmd+, and macOS's Deepwater › Settings…): the Qt app's OptionsDialog. Language, zoom, theme (each card
-// drawn in its own theme's colours), data kept fresh in the background, alerts (system notifications), the daily backup.
+// drawn in its own theme's colours), data kept fresh in the background, alerts (system notifications), the keymap (the
+// keyboard shortcuts: KeymapSection), the presets (tabs, filters and watchlist saved by name: PresetsSection), the menu (classic header or always the ☰ accordion: setting `ui.menu`), the daily
+// backup.
 // Changes apply immediately and are saved. Esc closes. Its width follows the window (640 at most; a phone: the window's
 // width less a margin) and its content scrolls when the window is shorter than it.
 import { useEffect, useRef, useState } from 'react'
@@ -12,6 +14,10 @@ import { touchEnabled } from '../core/touch'
 import { openPath, inTauri } from '../core/ipc'
 import * as app from '../api/app'
 import { LEVELS, saved as savedZoom, choose as chooseZoom } from './zoom'
+import { KeymapSection } from './KeymapSection'
+import { PresetsSection } from './PresetsSection'
+import { keysOf, label as keyLabel } from './keymap'
+import { useSetting } from '../core/settings'
 import './help.css'
 
 const otr = (s: string, ...a: unknown[]) => t('options', s, ...a)
@@ -19,14 +25,28 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 const isWin = /Win/.test(navigator.platform)
 // iOS / Android: no daily copy (it would fill the phone's storage unseen, the Qt app's Backup::start)
 const isMobile = /iPhone|iPad|Android/.test(navigator.userAgent)
+// a phone: no keyboard to map (an iPad can have one: it keeps the keymap)
+const isTouchOnly = /iPhone|Android/.test(navigator.userAgent)
+
+/** The menu choice's picture: tabs in a row, or the ☰ with its folded list. */
+function MenuGlyph({ accordion, color }: { accordion: boolean; color: string }) {
+  return (
+    <svg width="26" height="16" viewBox="0 0 26 16" fill="none" stroke={color} strokeWidth="1.4" strokeLinecap="round">
+      {accordion
+        ? <>{[3, 8, 13].map((y) => <line key={y} x1={1} y1={y} x2={9} y2={y} />)}<line x1={13} y1={3} x2={25} y2={3} /><line x1={15} y1={8} x2={25} y2={8} /><line x1={15} y1={13} x2={25} y2={13} /></>
+        : <>{[1, 10, 19].map((x) => <rect key={x} x={x} y={4} width={6} height={4} rx={0.5} />)}<line x1={1} y1={13} x2={25} y2={13} /></>}
+    </svg>
+  )
+}
 
 export function OptionsDialog({ onClose }: { onClose: () => void }) {
   useThemeRevision()
   const c = pal()
+  const recording = useRef(false)   // the keymap is recording a key: Esc cancels that, not the dialog
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight })
   useEffect(() => { const f = () => setSize({ w: window.innerWidth, h: window.innerHeight }); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !recording.current) { e.stopPropagation(); onClose() } }
     window.addEventListener('keydown', k, true)
     return () => window.removeEventListener('keydown', k, true)
   }, [onClose])
@@ -51,7 +71,10 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
   const half = (w - 2 * pad - 10) / 2
   const fr = lang() === 'fr'
   const card = (on: boolean): React.CSSProperties => ({ borderColor: on ? c.accent : undefined, background: on ? c.accentDim : undefined, color: on ? c.accent : undefined })
-  const zoomHint = otr('Size of the whole interface (Cmd+= / Cmd+- / Cmd+0).').replace(/Cmd\+/g, isMac ? 'Cmd+' : 'Ctrl+')
+  useSetting('ui.keymap', null)   // the zoom's keys below follow the keymap
+  const [menuMode, setMenuMode] = useSetting<string>('ui.menu', 'classic')
+  const zoomKeys = (['zoom.in', 'zoom.out', 'zoom.reset'] as const).map((id) => keysOf(id)[0]).filter(Boolean).map(keyLabel)
+  const zoomHint = zoomKeys.length ? otr('Size of the whole interface (%1).', zoomKeys.join(' / ')) : otr('Size of the whole interface.')
   const b = backup.data
   const lastCopy = b?.last ? new Date(b.last) : null
   const backupHint = b?.running ? otr('Copying…') : b?.error ? b.error
@@ -99,6 +122,20 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
                   style={{ flex: 1, height: 40, justifyContent: 'center', font: '700 12px var(--mono)', letterSpacing: 1 }}>{z} %</button>
               ))}
             </div>
+            {isTouchOnly ? null : <>
+              <div className="opt-section">{section(otr('MENU'), otr('Classic: the tabs along the top, folded into the ☰ menu when the window is narrow or on a phone. Accordion: always the ☰ menu, whatever the window\'s size.'))}</div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                {(['classic', 'accordion'] as const).map((m) => {
+                  const on = menuMode === m
+                  return (
+                    <button key={m} className={`opt-btn${on ? ' on' : ''}`} onClick={() => setMenuMode(m)} style={{ width: half, height: 46, padding: `0 ${narrow ? 12 : 16}px`, font: `700 13px var(--mono)`, letterSpacing: narrow ? 1 : 1.5 }}>
+                      <span style={{ flex: 1, textAlign: 'left' }}>{m === 'classic' ? otr('CLASSIC') : otr('ACCORDION')}</span>
+                      <MenuGlyph accordion={m === 'accordion'} color={on ? c.accent : c.textMute} />
+                    </button>
+                  )
+                })}
+              </div>
+            </>}
             <div className="opt-section">{section(otr('THEME'), otr('Colours of the whole application. Hover a theme for its description.'))}</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 10px' }}>
               {THEMES.map((th) => {
@@ -135,6 +172,12 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
                 {button(otr('TRY ONE'), () => app.alertsTry())}
               </div>
             </div>
+            {isTouchOnly ? null : <>
+              <div className="opt-section">{section(otr('KEYMAP'), otr('The keyboard shortcuts of the whole window. Click a key, then press the new one; + adds a key, ✕ removes one, ↺ brings back the default. Esc cancels.'))}</div>
+              <KeymapSection narrow={narrow} recording={recording} />
+            </>}
+            <div className="opt-section">{section(otr('PRESETS'), otr('A preset keeps the tabs shown and hidden, the pages\' filters and the watchlist. Save the current ones under a name; load a preset to put them back.'))}</div>
+            <PresetsSection narrow={narrow} />
             {isMobile ? null : <>
               <div className="opt-section">{section(otr('BACKUP'), backupHint)}</div>
               <div style={{ display: 'flex', gap: 10 }}>

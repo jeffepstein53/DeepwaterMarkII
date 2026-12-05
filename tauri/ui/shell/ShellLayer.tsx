@@ -1,10 +1,9 @@
 // The app shell's services around the header (the Qt app's MainWindow and main.cpp): the documentation and update windows
-// (shellHooks.help / shellHooks.update), keyboard shortcuts, the macOS menu's items (event `app.menu`), system
+// (shellHooks.help / shellHooks.update), keyboard shortcuts and the macOS menu's items (shell/keymap), system
 // notifications from Rust services (event `app.notify`) and a click on one (`app.notification.clicked`: its page opens),
 // the interface zoom, the pages built ahead in the background, the windows asked for at launch (DW_SHELL_OPEN = options
 // | updates | help:<chapter>[#section], DW_HELP_SEARCH), the self-test and the dev audits.
 import { useEffect, useRef, useState } from 'react'
-import { inTauri } from '../core/ipc'
 import { hook, useEvent } from '../core/page'
 import { shellHooks } from './hooks'
 import { TABS } from './nav'
@@ -16,10 +15,9 @@ import { apply as applyZoom, step as zoomStep } from './zoom'
 import { schedulePreloads } from './PageHost'
 import { runSelfTest } from './selftest'
 import { runAudits } from './audit'
+import { installKeymap, handle, isIOS } from './keymap'
 
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
-// iOS / iPadOS (an iPad's webview says Mac, but has a touch screen) and Android: the Qt app's Q_OS_IOS branches
-const isIOS = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)
+// iOS / iPadOS and Android: the Qt app's Q_OS_IOS branches
 const isTouch = isIOS || /Android/.test(navigator.userAgent)
 let launchHandled = false
 
@@ -54,13 +52,6 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
       else if (o.startsWith('help:')) openHelp(o.slice(5), hook('DW_HELP_SEARCH') ?? undefined)
     }, 300)
   }, [])
-  const menu = (id: string) => {
-    if (id === 'settings') shellHooks.openOptions()
-    else if (id === 'zoom-in') zoomStep(1)
-    else if (id === 'zoom-out') zoomStep(-1)
-    else if (id === 'zoom-reset') zoomStep(0)
-    else if (id === 'help') openHelp()
-  }
   // touch (a phone, a tablet, DW_TOUCH_SIM=1): a page's first text field could take the focus as it shows, and on iOS
   // that opens the keyboard over the page; nothing is focused until the user taps a field (the Qt app's MainWindow::open)
   useEffect(() => {
@@ -71,7 +62,6 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
     }, 0)
     return () => clearTimeout(h)
   }, [main, sub])
-  useEvent<{ id: string }>('app.menu', (p) => menu(p.id))
   useEvent<{ title: string; body: string; page: string; sound: boolean; warning: boolean }>('app.notify', (p) => notify(p.title, p.body, p.page, { sound: p.sound, warning: p.warning }))
   // a notification clicked: the window came forward (src-tauri), its page opens (the Qt app's Alerts::openRequested)
   useEvent<{ page: string }>('app.notification.clicked', (p) => { if (p.page) shellHooks.navigate(p.page) })
@@ -87,41 +77,31 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
     window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop) }
   }, [])
-  // keyboard: Cmd/Ctrl+1..9 the main tabs shown, Cmd+[ / Cmd+] the sub-tabs shown (hidden ones are skipped, shell/hidden.ts), F1 / Cmd+? the documentation, Cmd+, the options,
-  // Cmd+= / Cmd+- / Cmd+0 the zoom (on macOS inside Tauri the menu's accelerators do the last ones). iOS (a keyboard on
-  // an iPad) has no zoom keys: Cmd+0 opens the 10th tab there, as in the Qt app.
+  // keyboard (shell/keymap: the keys are the user's, Options › Keymap): the main tabs shown (hidden ones are skipped,
+  // shell/hidden.ts), the sub-tabs shown of the current tab, the documentation, the options, the zoom; the macOS menu
+  // bar runs the ones it shows (event `app.menu`, routed by the keymap)
   useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      const mod = isMac ? e.metaKey : e.ctrlKey
-      const menuDoes = inTauri && isMac && !isIOS   // the macOS menu bar (none on iOS)
-      if (e.key === 'F1' && !menuDoes) { e.preventDefault(); openHelp(); return }
-      if (!mod || e.altKey) return
-      if ((/^[1-9]$/.test(e.key) || (isIOS && e.key === '0')) && !e.shiftKey) {
-        const n = e.key === '0' ? 9 : Number(e.key) - 1
+    installKeymap()
+    const offs = [
+      ...Array.from({ length: 10 }, (_, n) => handle(`tab.${n + 1}`, () => {
         const h = hiddenNow(), mains = visibleMains(h)
-        if (n < mains.length) { e.preventDefault(); onNavigate(mains[n], visibleSubs(h, mains[n])[0] ?? 0) }
-        return
-      }
-      if (e.key === ']' || e.key === '[') {
-        e.preventDefault()
+        if (n >= mains.length) return false
+        onNavigate(mains[n], visibleSubs(h, mains[n])[0] ?? 0)
+      })),
+      ...(['sub.next', 'sub.prev'] as const).map((id) => handle(id, () => {
         const { main: m, sub: s } = pos.current
         const vis = visibleSubs(hiddenNow(), m)
         const l = vis.includes(s) ? vis : [...vis, s].sort((a, b) => a - b)   // the current one even when hidden
         const n = l.length
-        onNavigate(m, l[(l.indexOf(s) + (e.key === ']' ? 1 : -1) + n) % n])
-        return
-      }
-      // Cmd+? (QKeySequence::HelpContents): the menu's Help item has F1 only
-      if (e.key === '?' || (e.shiftKey && e.key === '/')) { e.preventDefault(); openHelp(); return }
-      if (menuDoes) return
-      if (isIOS) { if (e.key === ',') { e.preventDefault(); shellHooks.openOptions() } return }
-      if (e.key === ',') { e.preventDefault(); shellHooks.openOptions() }
-      else if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomStep(1) }
-      else if (e.key === '-') { e.preventDefault(); zoomStep(-1) }
-      else if (e.key === '0') { e.preventDefault(); zoomStep(0) }
-    }
-    window.addEventListener('keydown', k)
-    return () => window.removeEventListener('keydown', k)
+        onNavigate(m, l[(l.indexOf(s) + (id === 'sub.next' ? 1 : -1) + n) % n])
+      })),
+      handle('help', () => openHelp()),
+      handle('options', () => shellHooks.openOptions()),
+      handle('zoom.in', () => zoomStep(1)),
+      handle('zoom.out', () => zoomStep(-1)),
+      handle('zoom.reset', () => zoomStep(0)),
+    ]
+    return () => offs.forEach((f) => f())
   }, [onNavigate])
   return (
     <>

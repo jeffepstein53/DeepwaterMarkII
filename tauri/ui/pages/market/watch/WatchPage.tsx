@@ -1,7 +1,8 @@
 // Market › Markets Watch (port of the Qt app's src/pages/market/watch): every market of the catalogue in category columns,
 // live (QuoteHub, 20 s), with search, category filter, "today" summary cards, change period 1D / 1W / 1M and ordering.
 // A row click opens the instrument sheet over the list.
-// Settings: market.markets-watch.category / .period / .order.
+// Settings: market.markets-watch.category (0 all, 1…6 a category, 7 the watchlist) / .period / .order; market.watchlist
+// (kit/watchlist: the ☆ of each row, shared with the Technical Heatmap).
 // Hooks: DW_WATCH_SHEET=<symbol> opens the sheet, DW_WATCH_SCROLL=<px> scrolls it, DW_WATCH_HOVER=x,y puts the chart
 // crosshair (chart-relative), DW_WATCH_STATE="cat,period,order,search", DW_WATCH_LOADING=1 freezes the sheet loading.
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -17,6 +18,7 @@ import { useCatalogue, find, marketLabel, categoryLabel, wt } from './common'
 import { ensure as ensureHistory, closeOnOrBefore, onHistory } from './history'
 import { HeroHeader, heroHeight, SearchBox, CategoryPills, pillRects, Segmented, segWidth, StatCard, MarketPanel, panelHeight, type Row, type StatData } from './list'
 import { InstrumentSheet } from './InstrumentSheet'
+import { useWatchlist, toggleWatch } from '../kit/watchlist'
 import '../market.css'
 
 const HEADS: [string, string[]][] = [
@@ -77,7 +79,11 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
   const [catI, setCat] = useSetting<number>('market.markets-watch.category', 0)
   const [perI, setPer] = useSetting<number>('market.markets-watch.period', 0)
   const [ordI, setOrd] = useSetting<number>('market.markets-watch.order', 0)
-  const c = clampI(catI, 0, 6), per = clampI(perI, 0, 2), ord = clampI(ordI, 0, 2)
+  // 0 all, 1…6 a category, 7 the watchlist (kit/watchlist: the markets starred here or in the Technical Heatmap)
+  const c = clampI(catI, 0, 7), per = clampI(perI, 0, 2), ord = clampI(ordI, 0, 2)
+  const watched = useWatchlist()
+  const WL = 7
+  const many = c === 0 || c === WL   // several panels, laid out together
   const [search, setSearch] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -135,23 +141,28 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
     return [(q!.price! / ref.close - 1) * 100, wt('%1 change: last %2 vs close of %3 (%4)', wt(PERIOD_COLS[per]), num(q!.price, dec), longDay(ref.date), num(ref.close, dec))]
   }
   const q = search.trim().toLowerCase(), qn = q.replace(/\//g, '').replace(/ /g, '')
-  const counts = [0, 0, 0, 0, 0, 0, 0]
+  const counts = [0, 0, 0, 0, 0, 0, 0, 0]
   const shownAll: Row[] = []
   const rows: Row[][] = lists.map((l, k) => {
-    let rs: Row[] = []
+    let rs: Row[] = [], found = 0
     for (const s of l) {
       const i = find(s)
       if (!i) continue
       const lab = marketLabel(s).toLowerCase()
       if (q && !(lab.includes(q) || i.name.toLowerCase().includes(q) || i.symbol.toLowerCase().includes(qn) || lab.replace(/\//g, '').includes(qn) || i.yahoo.toLowerCase().includes(q))) continue
+      // the pills count every market the search keeps; the watchlist pill, the followed ones
+      found++
+      const followed = watched.has(s.toUpperCase())
+      if (followed) counts[WL]++
+      if (c === WL && !followed) continue
       const qt = quotes.get(s.toUpperCase())
       const [chg, tip] = changeOf(s)
       rs.push({ symbol: s, label: marketLabel(s), sub: i.category === 'Stock' ? i.name : '', decimals: i.decimals, last: qt?.price ?? null, chg, chgTip: tip })
     }
     if (ord === 1) rs = stableSort(rs, (a, b) => (!Number.isFinite(a.chg ?? NaN) ? (Number.isFinite(b.chg ?? NaN) ? 1 : 0) : !Number.isFinite(b.chg ?? NaN) ? -1 : b.chg! - a.chg!))
     else if (ord === 2) rs = stableSort(rs, (a, b) => a.label.toLowerCase().localeCompare(b.label.toLowerCase(), 'en'))
-    counts[k + 1] = rs.length; counts[0] += rs.length
-    if (c === 0 || c === k + 1) shownAll.push(...rs)
+    counts[k + 1] = found; counts[0] += found
+    if (many || c === k + 1) shownAll.push(...rs)
     return rs
   })
   let up = 0, dn = 0, flat = 0, n = 0, sum = 0
@@ -170,17 +181,19 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
 
   // ------------------------------------------------------------------ layout
   const phone = isCompact(VW)
-  const pillLabels = [wt('ALL'), wt('FOREX'), wt('INDICES'), wt('COMMODITIES'), wt('STOCKS'), wt('CRYPTO'), wt('BONDS')]
+  const pillLabels = [wt('ALL'), wt('FOREX'), wt('INDICES'), wt('COMMODITIES'), wt('STOCKS'), wt('CRYPTO'), wt('BONDS'), wt('WATCHLIST')]
   const titles = [wt('FOREX'), wt('INDICES'), tc('watch', 'COMMODITIES', 'panel title'), wt('STOCKS'), wt('CRYPTO'), wt('BONDS')]
   const periodItems = PERIOD_COLS.map((p) => wt(p)), orderItems = [wt('DEFAULT'), wt('PERFORMANCE'), wt('A-Z')]
   const tall = phone
   const segPW = segWidth(wt('CHANGE OVER'), periodItems, tall), segOW = segWidth(wt('ORDER'), orderItems, tall)
   type Box = [number, number, number, number]
   const lay = useMemo(() => {
-    const out: { hero: Box; heroCompact: boolean; search: Box; pills: Box; cards: Box[]; period: Box; order: Box; panels: (Box & { cols?: number } | null)[]; colsOf: number[]; height: number } =
-      { hero: [0, 0, 0, 0], heroCompact: false, search: [0, 0, 0, 0], pills: [0, 0, 0, 0], cards: [], period: [0, 0, 0, 0], order: [0, 0, 0, 0], panels: [], colsOf: [1, 1, 1, 1, 1, 1], height: 0 }
+    const out: { hero: Box; heroCompact: boolean; search: Box; pills: Box; cards: Box[]; period: Box; order: Box; panels: (Box & { cols?: number } | null)[]; colsOf: number[]; height: number; note: Box | null } =
+      { hero: [0, 0, 0, 0], heroCompact: false, search: [0, 0, 0, 0], pills: [0, 0, 0, 0], cards: [], period: [0, 0, 0, 0], order: [0, 0, 0, 0], panels: [], colsOf: [1, 1, 1, 1, 1, 1], height: 0, note: null }
     if (!VW) return out
     const P = 6
+    // the panels shown: every one (ALL), one category, or the categories holding followed markets (WATCHLIST)
+    const shown = (k: number) => c === 0 || c === k + 1 || (c === WL && rows[k].length > 0)
     if (phone) {
       const W = VW, m = 12, gap = 10
       out.heroCompact = true
@@ -195,10 +208,11 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
       out.period = [m, y, Math.min(W - 2 * m, segPW), 36]; y += 36 + 8
       out.order = [m, y, Math.min(W - 2 * m, segOW), 36]; y += 36 + gap + 2
       for (let k = 0; k < P; k++) {
-        if (c !== 0 && c !== k + 1) { out.panels.push(null); continue }
+        if (!shown(k)) { out.panels.push(null); continue }
         const h = panelHeight(rows[k].length, k === 3, 1)
         out.panels.push([m, y, W - 2 * m, h]); out.colsOf[k] = 1; y += h + gap
       }
+      if (c === WL && !rows.some((l) => l.length)) { out.note = [m, y, W - 2 * m, 110]; y += 110 + gap }
       out.height = y + 14
       return out
     }
@@ -216,12 +230,13 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
     out.order = [20 + segPW + 16, 330 - dy, segOW, 24]
     const top = 364 - dy, gap = 8
     let bottom = top
-    if (c === 0) {
+    if (many) {
       const C = columnsFor(W), pw2 = (W - 40 - (C - 1) * gap) / C
       const colX = (k: number) => Math.round(20 + k * (pw2 + gap))
       const place = (span: number[], start?: number[], ys?: number[]) => {
         const h = new Array(C).fill(top)
         for (let k = 0; k < P; k++) {
+          if (!shown(k)) continue
           const ph = panelHeight(rows[k].length, k === 3, span[k])
           let best = -1, bestY = Infinity
           for (let cc = 0; cc + span[k] <= C; cc++) { let y = 0; for (let j = cc; j < cc + span[k]; j++) y = Math.max(y, h[j]); if (y < bestY) { bestY = y; best = cc } }
@@ -232,7 +247,7 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
         return Math.max(...h)
       }
       let bestSpan = new Array(P).fill(1)
-      if (C >= 6) {
+      if (C >= 6 && c === 0) {
         let bestH = place(bestSpan)
         for (let mask = 1; mask < 8; mask++) {
           const sp = new Array(P).fill(1)
@@ -246,6 +261,7 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
       const start: number[] = [], ys: number[] = []
       place(bestSpan, start, ys)
       for (let k = 0; k < P; k++) {
+        if (!shown(k)) { out.panels.push(null); continue }
         const x = colX(start[k]), x2 = colX(start[k] + bestSpan[k]) - gap
         const h = panelHeight(rows[k].length, k === 3, bestSpan[k])
         out.panels.push([x, ys[k], x2 - x, h]); out.colsOf[k] = bestSpan[k]
@@ -259,6 +275,7 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
       out.panels[k] = [20, top, W - 40, h]; out.colsOf[k] = cols
       bottom = top + h
     }
+    if (c === WL && !rows.some((l) => l.length)) { out.note = [20, top, W - 40, 90]; bottom = top + 90 }
     out.height = bottom + 24
     return out
   }, [VW, VH, phone, c, rows.map((r) => r.length).join(), counts.join(), segPW, segOW])
@@ -278,7 +295,7 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
             <SearchBox value={search} onChange={setSearch} count={cat.length} inputRef={inputRef} onKey={(e) => {
               if (e.key === 'Escape') { setSearch(''); inputRef.current?.blur() }
               else if (e.key === 'Enter' && search.trim()) {
-                for (let k = 0; k < 6; k++) if ((c === 0 || c === k + 1) && rows[k].length) { openSheet(rows[k][0].symbol); return }
+                for (let k = 0; k < 6; k++) if ((many || c === k + 1) && rows[k].length) { openSheet(rows[k][0].symbol); return }
               }
             }} />
           </div>
@@ -290,9 +307,16 @@ function Board({ hidden, onOpen }: { hidden: boolean; onOpen: (s: string) => voi
           <div style={abs(lay.order)}><Segmented label={wt('ORDER')} items={orderItems} current={ord} tall={tall} onChange={(i) => setOrd(i)} /></div>
           {lay.panels.map((b, k) => b ? (
             <div key={k} style={abs(b)}>
-              <MarketPanel title={titles[k]} tall={k === 3} rows={rows[k]} period={wt(PERIOD_COLS[per])} total={lists[k].length} cols={lay.colsOf[k]} onOpen={openSheet} />
+              <MarketPanel title={titles[k]} tall={k === 3} rows={rows[k]} period={wt(PERIOD_COLS[per])} total={c === WL ? rows[k].length : lists[k].length} cols={lay.colsOf[k]} onOpen={openSheet}
+                starred={watched} onStar={toggleWatch} />
             </div>
           ) : null)}
+          {lay.note ? (
+            <div style={{ ...abs(lay.note), border: `1px solid ${M('#433d22')}`, background: M('#0c0601'), display: 'flex', alignItems: 'center', justifyContent: 'center',
+              padding: '0 20px', textAlign: 'center', font: '400 13px var(--mono)', letterSpacing: 0.6, color: M('#87847e') }}>
+              {q ? wt('No followed market matches the search.') : wt('Your watchlist is empty: click the ☆ left of a market, here or in the Technical Heatmap, to follow it.')}
+            </div>
+          ) : null}
         </div>
       </div>
     </>

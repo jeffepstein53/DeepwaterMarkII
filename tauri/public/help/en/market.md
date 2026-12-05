@@ -4,7 +4,7 @@ The Market tab follows prices and reads them. It holds a live board of 127 marke
 
 ## Markets Watch
 
-Markets Watch is the live board: every market of the catalogue on one screen, grouped by category, with its last price and its change. The **MARKETS** title gives the number of markets shown and the poll rate (**QUOTES REFRESH EVERY 20S**). Below it come a search field and the category pills, from **ALL** and **FOREX** to **BONDS**, each with its count of markets; the counts follow the search.
+Markets Watch is the live board: every market of the catalogue on one screen, grouped by category, with its last price and its change. The **MARKETS** title gives the number of markets shown and the poll rate (**QUOTES REFRESH EVERY 20S**). Below it come a search field and the category pills, from **ALL** and **FOREX** to **BONDS**, each with its count of markets; the counts follow the search. The last pill, **WATCHLIST**, keeps only the markets you follow: the ☆ left of each row adds the market to it (the star turns gold) or takes it out. The watchlist is the same in the Technical Heatmap, and its markets show in their category panels, with the cards computed on them.
 
 | Category | Markets |
 |---|---|
@@ -35,7 +35,7 @@ The 1D change is Yahoo Finance's own, against the previous close. The two longer
 
 Press `/` to put the cursor in the search field, whatever your keyboard layout; Esc clears it and Enter opens the first match. The search looks at the label (EUR/USD), the name (Gold, Nvidia), the symbol and the Yahoo ticker. When it finds nothing in a panel, that panel says **No match**.
 
-Clicking a row opens the instrument sheet described below. The list scrolls smoothly with the mouse wheel or the trackpad, and the category, the change period and the order you chose are remembered.
+Clicking a row opens the instrument sheet described below (a click on its ☆ only follows or unfollows the market). The list scrolls smoothly with the mouse wheel or the trackpad, and the category, the change period and the order you chose are remembered.
 
 ### The instrument sheet
 
@@ -230,7 +230,7 @@ Under the radar the six reads are listed with their details, and hovering the pa
 
 ### Working with the table
 
-The filters narrow the table: category chips (**ALL**, **FX**, **COMMODITIES**, **INDICES**, **STOCKS**, **CRYPTO**, **YIELDS**, with their counts), trend chips (**ANY TREND**, **BULLISH**, **BEARISH**) and **SEARCH INSTRUMENT…**, which matches the name or the symbol. After a filter change the first row is selected; when the filters leave nothing, the table says **NO INSTRUMENT MATCHES THESE FILTERS.**
+The filters narrow the table: category chips (**ALL**, **FX**, **COMMODITIES**, **INDICES**, **STOCKS**, **CRYPTO**, **YIELDS**, with their counts, then **WATCHLIST**: the markets you follow, starred with the ☆ at the top right of each name, or in Markets Watch, as both pages share the list), trend chips (**ANY TREND**, **BULLISH**, **BEARISH**) and **SEARCH INSTRUMENT…**, which matches the name or the symbol. After a filter change the first row is selected; when the filters leave nothing, the table says **NO INSTRUMENT MATCHES THESE FILTERS.**
 
 Clicking a row shows its signal file. Clicking a column header sorts by it, descending first (alphabetically for **INSTRUMENT**), and a second click reverses the order; by default the table is sorted by trend, strongest first. Hovering a cell gives the numbers behind the read, and hovering the instrument shows all six reads. The wheel scrolls the table. On a phone, tapping a row opens the signal file over the page, and **✕** closes it.
 
