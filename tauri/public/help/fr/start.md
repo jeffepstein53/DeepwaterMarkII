@@ -6,13 +6,13 @@ Deepwater est un terminal de marché construit entièrement sur des sources publ
 
 ### L'en-tête
 
-La première ligne porte le logo Deepwater, les onglets principaux, une horloge, le crayon qui modifie les onglets, l'icône de mise à jour, le **?** qui ouvre cette documentation et l'engrenage des options. La seconde liste les sous-onglets de l'onglet où vous êtes, avec à droite une description en une ligne de la page affichée.
+La première ligne porte le logo Deepwater, les onglets principaux, le crayon qui modifie les onglets, une horloge, l'icône de mise à jour, le **?** qui ouvre cette documentation et l'engrenage des options. La seconde liste les sous-onglets de l'onglet où vous êtes, avec à droite une description en une ligne de la page affichée.
 
 L'horloge donne votre jour, votre date et votre heure locales, et ajoute l'heure UTC quand la place le permet. Quand la fenêtre se resserre, l'en-tête renonce d'abord à l'heure UTC, puis à la date, puis au nom Deepwater, et rapproche les onglets pour qu'ils restent tous visibles.
 
 ### Masquer des onglets
 
-Le crayon fait passer l'en-tête en mode édition : chaque onglet et sous-onglet reçoit un petit **✕** dans son coin, et un clic dessus masque cet onglet ou ce sous-onglet. Un **+** apparaît à droite du crayon ; il liste ce que vous avez masqué, et un clic sur une ligne le remet (**TOUT AFFICHER** remet tout). Cliquez de nouveau sur le crayon, ou appuyez sur Échap, pour quitter le mode édition. Votre choix est conservé d'un lancement à l'autre.
+Le crayon fait passer l'en-tête en mode édition : chaque onglet et sous-onglet reçoit un petit **✕** dans son coin, et un clic dessus masque cet onglet ou ce sous-onglet. Un **+** apparaît à gauche du crayon ; il liste ce que vous avez masqué, et un clic sur une ligne le remet (**TOUT AFFICHER** remet tout). Cliquez de nouveau sur le crayon, ou appuyez sur Échap, pour quitter le mode édition. Votre choix est conservé d'un lancement à l'autre.
 
 Un onglet masqué n'apparaît plus dans l'en-tête ni dans le menu du téléphone, ⌘1 … ⌘9 et ⌘[ ⌘] le sautent, et Deepwater ne construit plus sa page en arrière-plan. Un onglet, et un sous-onglet dans chaque onglet, restent toujours affichés : leur ✕ manque donc. Si vous masquez la page où vous êtes, Deepwater passe à la suivante qui est affichée. Un lien depuis une autre page (Sources, une alerte) ouvre toujours une page masquée : son onglet s'affiche alors en italique, estompé, tant que vous y êtes.
 

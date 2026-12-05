@@ -4,7 +4,7 @@
 // Compact (a phone: width < 760, tabs that do not fit even tightened, or a window under 500 px high): one 48 px row with
 // ☰ (the NavDrawer), the current TAB › SUB-TAB, the time, ⚠, update, ? and the gear. Options › Menu (setting `ui.menu`):
 // "classic" is the above; "accordion" keeps the compact header and its ☰ menu whatever the window's size.
-// The pencil left of the icons enters the edit mode: a ✕ on each tab and sub-tab hides it, the + beside the pencil lists
+// The pencil left of the time enters the edit mode: a ✕ on each tab and sub-tab hides it, the + left of the pencil lists
 // what is hidden and brings it back (shell/hidden.ts, setting `ui.hidden`); Esc or the pencil leaves it. On a phone the
 // same edit mode is in the ☰ menu.
 // It also hosts the shell's services (ShellLayer: documentation, updates, shortcuts, menu, notifications, preloads).
@@ -27,7 +27,7 @@ import type { Issue, UpdateStatus } from '../api/app'
 export const HEADER_HEIGHT = 76
 export const COMPACT_HEIGHT = 48
 const ROW1 = 44
-const GEAR_W = 34, HELP_W = 30, UPDATE_W = 30, EDIT_W = 30, PLUS_W = 30
+const GEAR_W = 34, HELP_W = 30, UPDATE_W = 30, EDIT_W = 40, PLUS_W = 30   // EDIT_W: the pencil and the gap before the time
 
 type Fit = { word: boolean; clock: 0 | 1 | 2; pad: number; sp: number }
 const FITS: Fit[] = [{ word: true, clock: 2, pad: 30, sp: 2.4 }, { word: true, clock: 1, pad: 30, sp: 2.4 }, { word: true, clock: 1, pad: 20, sp: 1.6 },
@@ -273,12 +273,13 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   const issuesTip = [...issues.slice(0, 8).map((i) => `${i.title}: ${i.detail}`), ...(issues.length > 8 ? ['…'] : [])].join('\n')
   // the Qt rectangles: 26 px squares 4 px apart (36 px on a phone: a finger's size), the ⚠ with its count left of them
   const box = compact ? { width: 36, height: 36 } : { width: 26, height: 26 }
+  // the + left of the pencil, its slot kept outside the edit mode: neither the pencil nor the time moves when it comes
   const editIcons = compact ? null : (
     <>
-      <button className={`icon dw-edit${editing ? ' on' : ''}`} style={box} onClick={() => setEditing(!editing)} aria-pressed={editing}
-        {...tipOn(editing ? t('header', 'Leave the edit mode') : t('header', 'Edit the tabs: hide tabs and sub-tabs'))}><Pencil /></button>
       {editing ? <button className={`icon dw-plus${plusAt ? ' on' : ''}`} style={box} onClick={(e) => { setTip(null); setPlusAt(plusAt ? null : e.currentTarget.getBoundingClientRect()) }}
         {...tipOn(t('header', 'Bring back hidden tabs'))}><Plus /></button> : <span style={{ width: PLUS_W - 4 }} />}
+      <button className={`icon dw-edit${editing ? ' on' : ''}`} style={box} onClick={() => setEditing(!editing)} aria-pressed={editing}
+        {...tipOn(editing ? t('header', 'Leave the edit mode') : t('header', 'Edit the tabs: hide tabs and sub-tabs'))}><Pencil /></button>
     </>
   )
   const icons = (
@@ -344,10 +345,12 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
           })}
         </nav>
         <div className="right">
+          {/* the edit mode's pencil (and its + beside it) left of the time */}
+          {editIcons}
+          <span style={{ width: 6 }} />
           {fit.clock === 2 ? <span className="utc"><Clock mode="utc" /></span> : null}
           <span className="clock"><Clock mode={fit.clock === 0 ? 'hms' : 'full'} /></span>
           {extra}
-          {editIcons}
           {icons}
         </div>
       </div>

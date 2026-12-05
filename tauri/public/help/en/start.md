@@ -6,13 +6,13 @@ Deepwater is a market terminal built entirely on public sources. It brings toget
 
 ### The header
 
-The first row holds the Deepwater logo, the main tabs, a clock, the pencil that edits the tabs, the update icon, the **?** that opens this documentation, and the gear that opens the options. The second row lists the sub-tabs of the tab you are in, with a one-line description of the current page on the right.
+The first row holds the Deepwater logo, the main tabs, the pencil that edits the tabs, a clock, the update icon, the **?** that opens this documentation, and the gear that opens the options. The second row lists the sub-tabs of the tab you are in, with a one-line description of the current page on the right.
 
 The clock shows your local day, date and time, and adds UTC when there is room. When the window gets narrow, the header gives up the UTC time first, then the date, then the Deepwater name, and tightens the tabs, so that every tab remains visible.
 
 ### Hiding tabs
 
-The pencil puts the header in edit mode: every tab and sub-tab gets a small **✕** in its corner, and a click on it hides that tab or sub-tab. A **+** appears to the right of the pencil; it lists what you have hidden, and a click on a line brings it back (**SHOW ALL** brings back everything). Click the pencil again, or press Esc, to leave the edit mode. Your choice is kept from one launch to the next.
+The pencil puts the header in edit mode: every tab and sub-tab gets a small **✕** in its corner, and a click on it hides that tab or sub-tab. A **+** appears to the left of the pencil; it lists what you have hidden, and a click on a line brings it back (**SHOW ALL** brings back everything). Click the pencil again, or press Esc, to leave the edit mode. Your choice is kept from one launch to the next.
 
 A hidden tab no longer appears in the header or the phone menu, ⌘1 … ⌘9 and ⌘[ ⌘] skip it, and Deepwater no longer builds its page in the background. One tab, and one sub-tab in each tab, always stay shown, so their ✕ is missing. If you hide the page you are on, Deepwater moves to the next shown one. A link from another page (Sources, an alert) still opens a hidden page: its tab then shows in italics, faded, while you are on it.
 
