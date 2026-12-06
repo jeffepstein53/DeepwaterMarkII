@@ -2,7 +2,9 @@
 // and GRID_ROW px rows. In the header's edit mode (the pencil) a tab hangs from the page's top edge right under the
 // pencil: it opens the widget panel, a window floating over the grid (moved by its title row; the grid keeps its
 // width). In that mode a widget moves by dragging it, resizes by its corner and leaves by its ✕; every change snaps to
-// the grid and the empty spaces adjust by themselves (layout.ts). The panel lists the widgets by tab, with a search:
+// the grid. Dropped on another widget, a widget docks to its nearest edge: left or right, one more column in its row;
+// top or bottom, a new row above or under it; elsewhere the empty spaces adjust by themselves (layout.ts). The
+// layout it would leave is shown live while dragging. The panel lists the widgets by tab, with a search:
 // drag one onto the grid (the panel fades meanwhile), click one for a small preview beside the panel (dragged from
 // there too, or added by its button). Phones (width < 700): one column, the widgets one under another; the panel
 // fills the page and a click adds the widget.
@@ -12,7 +14,7 @@ import { usePage } from '../core/page'
 import { useSetting } from '../core/settings'
 import { TABS, tabLabel } from '../shell/nav'
 import { CUSTOM_KEY, customBoard, setWidgets, newUid, type Placed } from '../shell/customtabs'
-import { clampTo, freeSpot, place, remove as removeAt, resize } from './layout'
+import { clampTo, drop, freeSpot, place, remove as removeAt, resize } from './layout'
 import { useEditing } from '../shell/editmode'
 import { GRID_COLS, GRID_ROW, WidgetContext, widgetComponent, widgetDef, widgetDefs, widgetCategories, type WidgetDef } from './registry'
 import './widgets.css'
@@ -69,13 +71,12 @@ export default function CustomPage() {
   const handleOn = editing && !panel
   const gridW = W
   const col = (gridW - 2 * PAD + GAP) / GRID_COLS
-  // a widget being moved or resized (its place follows the pointer, snapped) and one dragged in from the panel
-  const [live, setLive] = useState<{ p: Placed; cur: Placed; mode: 'move' | 'size' } | null>(null)
-  const [ghost, setGhost] = useState<Placed | null>(null)
+  // while a widget is moved or resized, or dragged in from the panel ('__ghost'): the layout it would leave, shown live
+  const [preview, setPreview] = useState<Placed[] | null>(null)
+  const [moving, setMoving] = useState<string | null>(null)
   const save = (next: Placed[]) => { if (tab) setWidgets(tabId, subId, next) }
-  const layout = (l: NonNullable<typeof live>) => (l.mode === 'move' ? place(items, l.cur) : resize(items, l.p, l.cur))
-  const shown = live ? layout(live) : ghost ? place(items, ghost) : items
-  const ghostAt = ghost ? shown.find((p) => p.uid === '__ghost') ?? null : null
+  const shown = preview ?? items
+  const ghostAt = shown.find((p) => p.uid === '__ghost') ?? null
   const px = (p: Placed) => ({ left: PAD + p.x * col, top: PAD + p.y * GRID_ROW, width: p.w * col - GAP, height: p.h * GRID_ROW - GAP })
   // phones: one column in the grid's order
   const stacked = useMemo(() => {
@@ -94,40 +95,45 @@ export default function CustomPage() {
     if (phone || e.button !== 0) return
     e.preventDefault(); e.stopPropagation()
     const x0 = e.clientX, y0 = e.clientY
-    let cur = p
+    let last: Placed[] | null = null, key = ''
     const move = (ev: PointerEvent) => {
       const dx = Math.round((ev.clientX - x0) / col), dy = Math.round((ev.clientY - y0) / GRID_ROW)
-      const next = clampTo(mode === 'move' ? { ...p, x: p.x + dx, y: p.y + dy } : { ...p, w: p.w + dx, h: p.h + dy })
-      if (next.x !== cur.x || next.y !== cur.y || next.w !== cur.w || next.h !== cur.h) { cur = next; setLive({ p, cur: next, mode }) }
+      if (!last && !dx && !dy) return
+      // moved: docked to the widget under the pointer, else its top-left cell follows the pointer; resized: its corner
+      const at = cellsAt(ev.clientX, ev.clientY)
+      const next = mode === 'move'
+        ? drop(items, p, at?.px ?? -1, at?.py ?? -1, { x: p.x + dx, y: p.y + dy }).layout
+        : resize(items, p, clampTo({ ...p, w: p.w + dx, h: p.h + dy }))
+      const k = JSON.stringify(next)
+      if (k !== key) { key = k; last = next; setPreview(next) }
     }
     const up = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
-      setLive(null)
-      if (cur !== p) save(layout({ p, cur, mode }))
+      setPreview(null); setMoving(null)
+      if (last) save(last)
     }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
-    setLive({ p, cur: p, mode })
+    setMoving(p.uid)
   }
   const remove = (uid: string) => save(removeAt(items, uid))
-  const add = (type: string, at?: { x: number; y: number }) => {
+  /** The panel's button (or a click on a phone): the widget in the first free place. */
+  const add = (type: string) => {
     const d = widgetDef(type)
     if (!d) return
-    const spot = at ?? freeSpot(items, Math.min(GRID_COLS, d.size.w), d.size.h)
+    const spot = freeSpot(items, Math.min(GRID_COLS, d.size.w), d.size.h)
     const uid = newUid()
     const next = place(items, { uid, type, x: spot.x, y: spot.y, w: d.size.w, h: d.size.h })
     save(next)
     const p = next.find((it) => it.uid === uid)
-    if (!at && p) requestAnimationFrame(() => box.current?.scrollTo({ top: Math.max(0, PAD + p.y * GRID_ROW - 40), behavior: 'smooth' }))
+    if (p) requestAnimationFrame(() => box.current?.scrollTo({ top: Math.max(0, PAD + p.y * GRID_ROW - 40), behavior: 'smooth' }))
   }
-  // a widget dragged in from the panel (pointer events: the webview's own drag and drop is the system's file drop):
-  // its place under the pointer, snapped (its top-left cell at the pointer); null outside the grid
-  const cellAt = (cx: number, cy: number, d: WidgetDef): Placed | null => {
+  // the pointer on the grid, in cells (fractional); null outside it
+  const cellsAt = (cx: number, cy: number): { px: number; py: number } | null => {
     const el = box.current
     if (!el || phone) return null
     const b = el.getBoundingClientRect()
     if (cx < b.left || cx > b.right || cy < b.top || cy > b.bottom) return null
-    const x = Math.floor((cx - b.left - PAD) / col), y = Math.floor((cy - b.top + el.scrollTop - PAD) / GRID_ROW)
-    return clampTo({ uid: '__ghost', type: d.id, x, y, w: d.size.w, h: d.size.h })
+    return { px: (cx - b.left - PAD) / col, py: (cy - b.top + el.scrollTop - PAD) / GRID_ROW }
   }
   const [carried, setCarried] = useState<{ d: WidgetDef; x: number; y: number } | null>(null)
   // the widget previewed beside the panel, and where (its item's top, in the panel)
@@ -137,19 +143,23 @@ export default function CustomPage() {
   const carry = (e: React.PointerEvent, d: WidgetDef, click: () => void) => {
     if (e.button !== 0) return
     const x0 = e.clientX, y0 = e.clientY
-    let moved = false, g: Placed | null = null
+    let moved = false, last: Placed[] | null = null, key = ''
     const move = (ev: PointerEvent) => {
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return
       moved = true
       setCarried({ d, x: ev.clientX, y: ev.clientY })
-      const next = cellAt(ev.clientX, ev.clientY, d)
-      if (next?.x !== g?.x || next?.y !== g?.y) { g = next; setGhost(next) }
+      // docked to the widget under the pointer, else its top-left cell at the pointer
+      const at = cellsAt(ev.clientX, ev.clientY)
+      const g = { uid: '__ghost', type: d.id, x: 0, y: 0, w: d.size.w, h: d.size.h }
+      const next = at ? drop(items, g, at.px, at.py, { x: Math.floor(at.px), y: Math.floor(at.py) }).layout : null
+      const k = JSON.stringify(next)
+      if (k !== key) { key = k; last = next; setPreview(next) }
     }
     const up = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
-      setCarried(null); setGhost(null)
+      setCarried(null); setPreview(null)
       if (!moved) click()
-      else if (g) add(d.id, { x: g.x, y: g.y })
+      else if (last) { const uid = newUid(); save(last.map((p) => (p.uid === '__ghost' ? { ...p, uid } : p))) }
     }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
@@ -168,7 +178,7 @@ export default function CustomPage() {
             const r = rectOf(p)
             const w = Math.max(0, Math.floor(r.width)), h = Math.max(0, Math.floor(r.height))
             return (
-              <div key={p.uid} className={`dw-wg${live?.p.uid === p.uid ? ' moving' : ''}`} style={r}>
+              <div key={p.uid} className={`dw-wg${moving === p.uid ? ' moving' : ''}`} style={r}>
                 <WidgetContext.Provider value={{ uid: p.uid }}>
                   <Boundary>
                     <Suspense fallback={null}>{C && w > 0 && h > 0 ? <C w={w} h={h} /> : !C ? <div className="dw-wg-error">{t('widgets', 'Unknown widget: %1', p.type)}</div> : null}</Suspense>
@@ -187,7 +197,7 @@ export default function CustomPage() {
             )
           })}
         </div>
-        {!items.length && !ghost ? (
+        {!items.length && !ghostAt ? (
           <div className="dw-board-empty">
             <div>{t('widgets', 'This tab is empty.')}</div>
             <div className="sub">{t('widgets', 'Open the widget panel and drag widgets onto the grid; click one to preview it.')}</div>
@@ -201,7 +211,7 @@ export default function CustomPage() {
           <svg width="14" height="10" viewBox="-7 -5 14 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M-5 -2.5L0 2.5L5 -2.5" /></svg>
         </button>
       ) : editing && panel ? (
-        <WidgetPanel phone={phone} page={size} col={col} faded={!!carried || !!live} peek={peek} setPeek={setPeek}
+        <WidgetPanel phone={phone} page={size} col={col} faded={!!carried || !!moving} peek={peek} setPeek={setPeek}
           onClose={() => setPanel(false)} onPress={carry} onAdd={(id) => add(id)} />
       ) : null}
       {carried ? <div className="dw-wg-carried" style={{ left: carried.x + 12, top: carried.y + 8 }}>{t('widgets', carried.d.title)}</div> : null}

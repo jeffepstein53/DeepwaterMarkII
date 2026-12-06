@@ -1,7 +1,13 @@
-// The custom tab's grid (CustomPage.tsx): where widgets go when one is placed, moved, resized or removed. The empty
-// spaces adjust by themselves:
+// The custom tab's grid (CustomPage.tsx): where widgets go when one is placed, moved, resized or removed.
+// A widget dropped on another one docks to the edge of it nearest the pointer (as editor groups, Golden Layout or
+// Notion's columns do):
+// - its left or right edge: one more column in its row (the widgets side by side with the same top), the row's width
+//   shared out evenly (when each keeps its minimum width; else that widget alone is split in two);
+// - its top or bottom edge: a new row above or under that row, as wide as it.
+// Dropped on an empty space, the empty spaces adjust by themselves:
 // - a widget placed beside others takes the free span of its row (from its left neighbour to its right one, or the
-//   grid's edge) and its neighbour's height, so two widgets side by side split the width with no hole;
+//   grid's edge) and its neighbour's height, so two widgets side by side split the width with no hole; under a
+//   widget with nothing beside, it takes that widget's width;
 // - resizing moves the shared edge: the widgets on the other side of it shrink or grow with it (those beside it keep
 //   their height: one grows taller alone);
 // - a widget removed leaves its place to its neighbours (those on its left widen, else those on its right);
@@ -58,7 +64,12 @@ export function fit(others: Placed[], p: Placed): Placed {
   const row = others.filter((o) => o.y <= y && y < o.y + o.h)
   const L = row.filter((o) => o.x + o.w <= p.x).sort((a, b) => b.x + b.w - (a.x + a.w))[0]
   const R = row.filter((o) => o.x > p.x).sort((a, b) => a.x - b.x)[0]
-  if (!L && !R) return p
+  if (!L && !R) {
+    // under a widget: as wide as it
+    const U = others.find((o) => o.y + o.h === y && o.x <= p.x && p.x < o.x + o.w)
+    const q = U ? { ...p, x: U.x, w: U.w, y } : null
+    return q && fits(q) && free(q, others) ? q : p
+  }
   const x = L ? L.x + L.w : 0, w = (R ? R.x : GRID_COLS) - x
   const n = L ?? R!
   for (const q of [{ ...p, x, w, y: n.y, h: n.h }, { ...p, x, w, y }]) {
@@ -77,6 +88,50 @@ export function place(items: Placed[], p: Placed): Placed[] {
   const others = items.filter((it) => it.uid !== p.uid)
   const q = fit(others, clampTo(p))
   return tidy([...others, q], q.uid)
+}
+
+export type Edge = 'left' | 'right' | 'top' | 'bottom'
+/** The layout with `p` (a new widget, or one moved: its uid in `items`) dropped with the pointer at (px, py), in
+ *  cells (fractional), and its top-left cell at `at`; and the edge it docked to, if it was dropped on a widget. */
+export function drop(items: Placed[], p: Placed, px: number, py: number, at: { x: number; y: number }): { layout: Placed[]; edge: Edge | null } {
+  // a moved widget first leaves its place (its neighbours close the gap)
+  const others = items.some((it) => it.uid === p.uid) ? remove(items, p.uid) : items
+  const W = others.find((o) => px >= o.x && px < o.x + o.w && py >= o.y && py < o.y + o.h)
+  if (!W) {
+    const q = fit(others, clampTo({ ...p, x: at.x, y: at.y }))
+    return { layout: tidy([...others, q], q.uid), edge: null }
+  }
+  const u = (px - W.x) / W.w, v = (py - W.y) / W.h
+  const edge = ([['left', u], ['right', 1 - u], ['top', v], ['bottom', 1 - v]] as [Edge, number][]).sort((a, b) => a[1] - b[1])[0][0]
+  // its row: the widgets side by side with it, touching, with the same top
+  const run = [W]
+  for (let o: Placed | undefined; (o = others.find((x) => x.y === W.y && x.x + x.w === run[0].x));) run.unshift(o)
+  for (let o: Placed | undefined; (o = others.find((x) => x.y === W.y && x.x === run[run.length - 1].x + run[run.length - 1].w));) run.push(o)
+  const x0 = run[0].x, x1 = run[run.length - 1].x + run[run.length - 1].w
+  const q0 = clampTo(p)
+  let placed: Placed[] | null = null
+  if (edge === 'left' || edge === 'right') {
+    const i = run.indexOf(W) + (edge === 'right' ? 1 : 0)
+    const n = run.length + 1, total = x1 - x0
+    const line: Placed[] = [...run.slice(0, i), { ...q0, y: W.y, h: W.h }, ...run.slice(i)]
+    let x = x0
+    const even = line.map((o, k) => { const w = Math.floor(total / n) + (k < total % n ? 1 : 0); const r = { ...o, x, w }; x += w; return r })
+    if (even.every(fits)) placed = even
+    else {
+      // that widget alone split in two
+      const a = Math.ceil(W.w / 2), b = W.w - a
+      const w2 = edge === 'left' ? [{ ...q0, x: W.x, y: W.y, w: b, h: W.h }, { ...W, x: W.x + b, w: a }] : [{ ...W, w: a }, { ...q0, x: W.x + a, y: W.y, w: b, h: W.h }]
+      if (w2.every(fits)) placed = w2
+    }
+  } else {
+    const bottom = run.reduce((m, o) => Math.max(m, o.y + o.h), 0)
+    const q = { ...q0, x: x0, w: x1 - x0, y: edge === 'top' ? W.y : bottom }
+    if (fits(q)) placed = [q]
+  }
+  if (!placed) return { layout: place(others, { ...p, x: at.x, y: at.y }), edge: null }
+  const ids = new Set(placed.map((o) => o.uid))
+  // the new rows go first: what they land on goes down
+  return { layout: compact(settle([...placed, ...others.filter((o) => !ids.has(o.uid))], p.uid)), edge }
 }
 
 /** The layout with `p` resized to `next` (its bottom-right corner dragged): the widgets across the edges it moved
