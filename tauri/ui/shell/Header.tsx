@@ -327,7 +327,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     <>
       {editing ? <button className={`icon dw-plus${plusAt ? ' on' : ''}`} style={box} onClick={(e) => { setTip(null); setPlusAt(plusAt ? null : e.currentTarget.getBoundingClientRect()) }}
         {...tipOn(t('header', 'New tab, hidden tabs'))}><Plus /></button> : <span style={{ width: PLUS_W - 4 }} />}
-      <button className={`icon dw-edit${editing ? ' on' : ''}`} style={box} onClick={() => setEditing(!editing)} aria-pressed={editing}
+      <button className={`icon dw-edit${editing ? ' on' : ''}`} style={box} onClick={() => { setTip(null); setEditing(!editing) }} aria-pressed={editing}
         {...tipOn(editing ? t('header', 'Leave the edit mode') : t('header', 'Edit the tabs: hide tabs, make your own tabs and fill them with widgets'))}><Pencil /></button>
     </>
   )
