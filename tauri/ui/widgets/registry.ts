@@ -16,7 +16,7 @@ export const GRID_ROW = 24
 export interface WidgetProps { w: number; h: number }
 export interface WidgetDef {
   id: string
-  /** the main tab it comes from (nav.ts ids: global, news, economy…): the picker's sections */
+  /** the main tab it comes from (nav.ts ids: global, news, economy…) or a registerCategory id: the picker's sections */
   category: string
   title: string
   description: string
@@ -25,6 +25,12 @@ export interface WidgetDef {
   min: { w: number; h: number }
   load: () => Promise<{ default: ComponentType<WidgetProps> }>
 }
+
+/** A section of the widget panel that is not a header tab (the Bias widgets): shown before the tabs' sections. */
+export interface WidgetCategory { id: string; /** English; t('widgets', …) translates it */ label: string }
+const cats: WidgetCategory[] = []
+export function registerCategory(c: WidgetCategory) { if (!cats.some((x) => x.id === c.id)) cats.push(c) }
+export const widgetCategories = (): WidgetCategory[] => [...cats]
 
 const defs = new Map<string, WidgetDef>()
 const comps = new Map<string, LazyExoticComponent<ComponentType<WidgetProps>>>()

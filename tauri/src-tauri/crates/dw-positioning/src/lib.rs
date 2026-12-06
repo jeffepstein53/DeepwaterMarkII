@@ -8,6 +8,7 @@
 pub mod banks;
 pub mod cot;
 pub mod retail;
+pub mod regime;
 pub mod risk;
 pub mod text;
 
@@ -266,6 +267,8 @@ pub fn register(r: &mut Registry) {
     // ---------------------------------------------------------------- risk index
     r.method("risk.index", |a: Ttl| async move { Ok(risk::load(a.ttl.unwrap_or(1800)).await) });
     r.method("risk.current", |_: Value| async { Ok(risk::current()) });
+    // the regime bias (a widget): the composite's regime and each major's measured sensitivity to it
+    r.method("risk.regime", |a: Ttl| async move { Ok(regime::load(a.ttl.unwrap_or(1800)).await) });
     r.method("risk.inputs", |_: Value| async { Ok(risk::INPUTS.to_vec()) });
 
     // ---------------------------------------------------------------- banks registry (SEC EDGAR)

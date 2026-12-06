@@ -113,6 +113,17 @@ export const risk = {
   current: () => call<RiskData | null>('risk.current'),
   inputs: () => call<string[]>('risk.inputs'),
 }
+/** The risk regime bias (crates/dw-positioning/src/regime.rs): which majors the regime favours, from each one's
+ *  measured sensitivity to the composite (a year of 5-day changes). */
+export interface RegimeRow { ccy: string; /** −1…+1 */ correlation: number | null; /** strength move for +10 pts, % */ beta: number | null
+  /** −100 hurt … +100 favoured */ score: number | null; /** "FAVOURED" | "HURT" | "NEUTRAL" | "" */ label: string }
+export interface Regime {
+  value: number | null; weekAgo: number | null; monthAgo: number | null; zone: number; zoneLabel: string
+  /** "RISING" | "FALLING" | "STEADY" | "" */ trend: string; level: number | null; trendScore: number | null; /** −1…+1 */ signal: number | null
+  rows: RegimeRow[]; samples: number; dates: string[]; composite: (number | null)[]; updated: string | null; error: string
+}
+export const riskRegime = (ttl?: number) => call<Regime>('risk.regime', { ttl })
+
 /** 0 EXTREME OFF (<20), 1 RISK-OFF (<40), 2 NEUTRAL, 3 RISK-ON (60–79), 4 EXTREME ON. */
 export function riskZone(v: number | null | undefined): number {
   if (v == null || !Number.isFinite(v)) return 2

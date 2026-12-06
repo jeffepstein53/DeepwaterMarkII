@@ -3,6 +3,7 @@
 //! banks with their market-implied odds, the yield curves, the key-figure cross-checks and the fundamental scoring.
 //! Typed wrappers: ui/api/{macro,rates,centralbanks,fundamental}.ts.
 pub mod banks;
+pub mod bias;
 pub mod curves;
 pub mod fundamental;
 pub mod keyfigures;
@@ -228,6 +229,10 @@ pub fn register(r: &mut Registry) {
         let items = tokio::task::spawn_blocking(keyfigures::compute).await?;
         Ok(items.iter().find(|i| i.ccy == a.ccy && i.figure == a.figure).map(keyfigures::view))
     });
+
+    // ---------------------------------------------------------------------------------------- biases (widgets)
+    r.method("bias.monetary", |_: J| async { Ok(tokio::task::spawn_blocking(bias::monetary).await?) });
+    r.method("bias.surprise", |_: J| async { Ok(tokio::task::spawn_blocking(bias::surprise).await?) });
 
     // ---------------------------------------------------------------------------------------- fundamental
     r.method("fundamental.scores", |_: J| async {

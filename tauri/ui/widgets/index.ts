@@ -11,5 +11,6 @@ import '../pages/account/widgets'
 import '../pages/data/widgets'
 import '../pages/ai/widgets'
 import '../pages/sources/widgets'
+import './bias'
 
 setBoardLoader(() => import('./CustomPage'))

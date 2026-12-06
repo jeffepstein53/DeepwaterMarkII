@@ -10,7 +10,7 @@ import { useSetting } from '../core/settings'
 import { TABS, tabLabel } from '../shell/nav'
 import { CUSTOM_KEY, customTab, setWidgets, newUid, type Placed } from '../shell/customtabs'
 import { useEditing } from '../shell/editmode'
-import { GRID_COLS, GRID_ROW, WidgetContext, widgetComponent, widgetDef, widgetDefs, type WidgetDef } from './registry'
+import { GRID_COLS, GRID_ROW, WidgetContext, widgetComponent, widgetDef, widgetDefs, widgetCategories, type WidgetDef } from './registry'
 import './widgets.css'
 
 const PAD = 8, GAP = 6, PANEL_W = 300, PHONE = 700, HANDLE_W = 16
@@ -209,7 +209,11 @@ function WidgetPanel({ phone, onClose, onPress }: { phone: boolean; onClose: () 
   const all = widgetDefs()
   const needle = q.trim().toLowerCase()
   const match = (d: WidgetDef) => !needle || [t('widgets', d.title), t('widgets', d.description), d.title].some((s) => s.toLowerCase().includes(needle))
-  const sections = TABS.filter((tb) => !tb.custom).map((tb) => ({ tb, list: all.filter((d) => d.category === tb.id && match(d)) })).filter((s) => s.list.length)
+  // the widgets' own categories (Bias) first, then the header's tabs in their order
+  const sections = [
+    ...widgetCategories().map((c) => ({ id: c.id, label: t('widgets', c.label) })),
+    ...TABS.filter((tb) => !tb.custom).map((tb) => ({ id: tb.id, label: tabLabel(tb) })),
+  ].map((c) => ({ ...c, list: all.filter((d) => d.category === c.id && match(d)) })).filter((s) => s.list.length)
   return (
     <div className={`dw-board-panel${phone ? ' phone' : ''}`} style={phone ? undefined : { width: PANEL_W }}>
       <div className="head">
@@ -221,9 +225,9 @@ function WidgetPanel({ phone, onClose, onPress }: { phone: boolean; onClose: () 
       <input className="search" placeholder={t('widgets', 'Search widgets')} value={q} onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); if (q) setQ(''); else onClose() } }} />
       <div className="list">
-        {sections.map(({ tb, list }) => (
-          <div key={tb.id} className="section">
-            <div className="cat">{tabLabel(tb).toUpperCase()}</div>
+        {sections.map(({ id, label, list }) => (
+          <div key={id} className="section">
+            <div className="cat">{label.toUpperCase()}</div>
             {list.map((d) => (
               <div key={d.id} className="item" onPointerDown={(e) => onPress(e, d)} title={phone ? undefined : t('widgets', 'Drag onto the grid, or click to add')}>
                 <div className="name">{t('widgets', d.title)}</div>

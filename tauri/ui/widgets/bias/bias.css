@@ -1,0 +1,55 @@
+/* The Bias widgets (BiasWidgets.tsx): HTML in the theme's colours, inside the kit's Panel frame. */
+.bz { overflow: hidden; }
+.bz .dw-panel-body { gap: 8px; overflow: hidden; }
+.bz-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.bz-note { font: 11px var(--sans); color: var(--text-mute); line-height: 1.35; }
+.bz-note.warn { color: var(--warn); }
+.bz-err { font: 12px var(--mono); color: var(--text-dim); padding: 18px 4px; text-align: center; }
+
+/* tables */
+.bz-table { width: 100%; border-collapse: collapse; font: 12px var(--mono); color: var(--text); }
+.bz-table th { font: 600 9.5px var(--mono); letter-spacing: 1.3px; color: var(--text-mute); text-align: right; padding: 4px 6px 6px; white-space: nowrap;
+  position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.bz-table th:first-child, .bz-table td:first-child { text-align: left; }
+.bz-table td { padding: 5px 6px; text-align: right; border-top: 1px solid var(--divider); white-space: nowrap; }
+.bz-table tr.sel td { background: var(--row-selected); }
+.bz-table tr.click { cursor: pointer; }
+.bz-table tr.click:hover td { background: var(--row-hover); }
+.bz-table td.bar { width: 34%; min-width: 90px; }
+.bz-ccy { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; }
+.bz-ccy .dw-flag { border-radius: 1px; }
+.bz-ccy em { font-style: normal; font-weight: 400; color: var(--text-mute); font-size: 10.5px; }
+.bz-dim { color: var(--text-mute); }
+.bz-up { color: var(--up); }
+.bz-down { color: var(--down); }
+
+/* the centred score bar: −100 … +100 */
+.bz-bar { position: relative; height: 14px; display: flex; align-items: center; }
+.bz-bar .track { position: absolute; left: 0; right: 38px; top: 6px; height: 2px; background: var(--grid); }
+.bz-bar .mid { position: absolute; left: calc((100% - 38px) / 2); top: 1px; width: 1px; height: 12px; background: var(--text-faint); }
+.bz-bar .fill { position: absolute; top: 3px; height: 8px; border-radius: 1px; }
+.bz-bar .num { position: absolute; right: 0; width: 34px; text-align: right; font: 700 11.5px var(--mono); }
+
+.bz-chip { display: inline-block; font: 700 9.5px var(--mono); letter-spacing: 1.1px; padding: 2px 6px; border-radius: 2px; border: 1px solid currentColor; }
+.bz-chip.up { color: var(--up); }
+.bz-chip.down { color: var(--down); }
+.bz-chip.flat { color: var(--text-dim); border-color: var(--border-hi); }
+
+/* surprise: the currencies' list beside / above the chart */
+.bz-split { display: flex; gap: 12px; flex: 1; min-height: 0; }
+.bz-split.col { flex-direction: column; }
+.bz-side { flex: none; display: flex; flex-direction: column; min-height: 0; }
+.bz-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.bz-chart { flex: none; display: block; }
+.bz-chart text { font: 9.5px var(--mono); fill: var(--text-mute); }
+.bz-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 10.5px var(--mono); color: var(--text-dim); }
+.bz-legend span { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.bz-legend span.on { color: var(--text); font-weight: 700; }
+.bz-legend i { width: 10px; height: 3px; border-radius: 1px; display: inline-block; }
+.bz-sub { font: 600 9.5px var(--mono); letter-spacing: 1.3px; color: var(--text-mute); text-transform: uppercase; }
+
+/* regime: the reading on top */
+.bz-regime { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+.bz-regime .big { font: 700 34px var(--mono); line-height: 1; color: var(--text); }
+.bz-regime .zone { font: 700 13px var(--mono); letter-spacing: 1.6px; }
+.bz-regime .meta { font: 11px var(--mono); color: var(--text-dim); display: flex; flex-direction: column; gap: 3px; }

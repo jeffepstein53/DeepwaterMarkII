@@ -11,7 +11,7 @@ import { call } from '../core/ipc'
 export interface Odds { cut50: number | null; cut25: number | null; hold: number | null; hike25: number | null; hike50: number | null; cut: number | null; hike: number | null; valid: boolean }
 export interface MeetingDate { decision: string; first: string; /** false: from a secondary source */ verified: boolean }
 export interface PathPoint { meeting: MeetingDate; /** implied policy rate after it */ rate: number | null; /** implied change at it, bp */ bp: number | null; /** cumulative vs today */ odds: Odds }
-export interface OddsSample { t: string; meetings: Odds[] }
+export interface OddsSample { t: string; meetings: Odds[]; /** implied rate after each meeting at t (the solver's overnight space) */ levels: (number | null)[] }
 export interface Decision { date: string | null; text: string; textEn: string; vote: string; unanimous: boolean; dissent: string; url: string; inferred: boolean }
 export interface OtherOdds { source: string; bp: number | null; at: string; meeting: string | null; fresh: boolean; used: boolean; level: number | null }
 export interface Bank {

@@ -84,6 +84,9 @@ pub struct PathPoint {
 pub struct OddsSample {
     pub t: DateTime<Utc>,
     pub meetings: Vec<Odds>,
+    /// The implied rate after each of those meetings at t (the solver's space: `overnight`, not the policy rate; NaN
+    /// where unknown): bias.rs reads how the path was repriced since.
+    pub levels: Vec<f64>,
 }
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -140,7 +143,7 @@ pub struct Bank {
     pub decisions: Vec<Decision>,
 }
 impl Bank {
-    fn new(id: &str, code: &str, name: &str, iso: &str, ccy: &str, com: &str, note: &str, url: &str) -> Bank {
+    pub(crate) fn new(id: &str, code: &str, name: &str, iso: &str, ccy: &str, com: &str, note: &str, url: &str) -> Bank {
         Bank {
             id: id.into(), code: code.into(), name: name.into(), iso2: iso.into(), currency: ccy.into(), committee: com.into(), committee_note: note.into(),
             head_title: String::new(), head: String::new(), schedule_url: String::new(), official_url: url.into(), rate: f64::NAN, rate_text: String::new(),
@@ -915,11 +918,13 @@ fn compute_from_quotes(b: &mut Bank, eff: &[NaiveDate], meets: &[MeetingDate], c
     ts.dedup();
     b.history.clear();
     for t in ts {
-        let o = odds_from_path(b.overnight, &solve_at(t, use_hourly));
+        let rt = solve_at(t, use_hourly);
+        let o = odds_from_path(b.overnight, &rt);
         if o.is_empty() {
             continue;
         }
-        b.history.push(OddsSample { t: Utc.timestamp_opt(t, 0).unwrap(), meetings: o.into_iter().take(b.path.len()).collect() });
+        let n = b.path.len();
+        b.history.push(OddsSample { t: Utc.timestamp_opt(t, 0).unwrap(), meetings: o.into_iter().take(n).collect(), levels: rt.into_iter().take(n).collect() });
     }
     b.history_source = if use_hourly { "hourly closes".into() } else { "daily settlements".into() };
 }
@@ -1297,9 +1302,9 @@ async fn load_boe_pricing() {
             break;
         }
     }
-    let hist: Vec<(NaiveDate, Vec<Odds>)> = rows.iter().map(|row| {
+    let hist: Vec<(NaiveDate, Vec<Odds>, Vec<f64>)> = rows.iter().map(|row| {
         let (rh, h0) = solve(row);
-        (row.date, odds_from_path(h0, &rh))
+        (row.date, odds_from_path(h0, &rh), rh)
     }).collect();
     let last_date = last.date;
     mutate("BOE", |b| {
@@ -1308,8 +1313,8 @@ async fn load_boe_pricing() {
         b.implied_bp_week_ago = week_ago;
         b.history = hist
             .into_iter()
-            .filter(|(_, o)| !o.is_empty())
-            .map(|(d, o)| OddsSample { t: Utc.from_utc_datetime(&d.and_hms_opt(16, 30, 0).unwrap()), meetings: o.into_iter().take(b.path.len()).collect() })
+            .filter(|(_, o, _)| !o.is_empty())
+            .map(|(d, o, l)| OddsSample { t: Utc.from_utc_datetime(&d.and_hms_opt(16, 30, 0).unwrap()), meetings: o.into_iter().take(b.path.len()).collect(), levels: l.into_iter().take(b.path.len()).collect() })
             .collect();
         b.history_source = "daily curves of the current month".into();
         b.pricing_source_en = "computed by Deepwater from the Bank of England's daily OIS (SONIA) instantaneous forward curve".into();
@@ -1713,7 +1718,7 @@ fn apply_fj_table(id: &str) {
                 continue;
             }
             let n = bm.path.len();
-            bm.history.push(OddsSample { t, meetings: odds_from_path(e0, &hr).into_iter().take(n).collect() });
+            bm.history.push(OddsSample { t, meetings: odds_from_path(e0, &hr).into_iter().take(n).collect(), levels: hr.iter().copied().take(n).collect() });
             if t.date_naive() <= published.date_naive() - Duration::days(7) && first.is_finite() {
                 bm.implied_bp_week_ago = first;
             }
