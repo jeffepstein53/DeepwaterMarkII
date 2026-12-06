@@ -27,5 +27,16 @@ export const updateCheck = () => call('update.check')
 export const updateInstall = () => call('update.install')
 export const backgroundGet = () => call<boolean>('background.get')
 export const backgroundSet = (on: boolean) => call('background.set', { on })
+/** The background daemon (crates/dw-daemon): data kept fresh while the app is closed. */
+export interface DaemonState {
+  enabled: boolean
+  /** how the OS runs it: "launchagent" | "run-key" | "autostart" | "ios-background" | "android-work" */
+  mode: string
+  installed: boolean
+  /** <data>/daemon-status.json: {last, running, started, stopped, reason, jobs, pass} or null */
+  status: { last?: string; running?: boolean; reason?: string } | null
+}
+export const daemonStatus = () => call<DaemonState>('daemon.status')
+export const daemonSetEnabled = (on: boolean) => call<DaemonState>('daemon.setEnabled', { on })
 /** A system notification through the app shell (a test profile only logs it, as in the Qt app). */
 export const notifyApp = (title: string, body: string, page = '', warning = false) => call('app.notify', { title, body, page, warning })

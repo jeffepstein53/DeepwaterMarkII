@@ -51,7 +51,12 @@
   "Preset name": "Nom du preset",
   "PRESETS": "PRESETS",
   "REPLACE": "REMPLACER",
-  "SAVE": "ENREGISTRER"
+  "SAVE": "ENREGISTRER",
+  "Keep data fresh while Deepwater is closed": "Garder les données à jour quand Deepwater est fermé",
+  "When the phone allows it (about every 30 minutes, more often for the apps you use most), Deepwater fetches the calendar, the news and the central banks in the background.": "Quand le téléphone le permet (environ toutes les 30 minutes, plus souvent pour les applications que vous utilisez le plus), Deepwater récupère le calendrier, les actualités et les banques centrales en arrière-plan.",
+  "A light background process started with your session: no window, about 45 MB, asleep between refreshes. It records the calendar's results, the news and the central banks while Deepwater is closed, and stops while it is open.": "Un processus léger lancé avec votre session : sans fenêtre, environ 45 Mo, en sommeil entre deux mises à jour. Il enregistre les résultats du calendrier, les actualités et les banques centrales quand Deepwater est fermé, et s'arrête quand il est ouvert.",
+  "Last background refresh: %1.": "Dernière mise à jour en arrière-plan : %1.",
+  "No background refresh yet.": "Pas encore de mise à jour en arrière-plan."
  },
  "update": {
   "This copy does not run from the AppImage: install the new version from its release page.": "Cette copie ne tourne pas depuis l'AppImage : installez la nouvelle version depuis sa page de publication.",

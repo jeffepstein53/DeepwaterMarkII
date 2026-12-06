@@ -4,7 +4,11 @@
 //! - `preview(file)`: the file in the system viewer (Quick Look, with Share / Open in…), what the Qt app's
 //!   QDesktopServices::openUrl does with a local file on iOS.
 //!
-//! Elsewhere both answer false (desktop systems print and open files their own way).
+//! - `background_register(run)`, `background_done(token, ok)`, `background_schedule(on)`: the background refreshes iOS
+//!   grants (BGAppRefreshTask, swift/DWBackgroundIOS.swift), the background daemon's work on iOS (crates/dw-daemon).
+//!
+//! Elsewhere print and preview answer false (desktop systems print and open files their own way) and the background
+//! functions do nothing.
 use std::path::Path;
 
 #[cfg(target_os = "ios")]
@@ -13,6 +17,9 @@ mod ffi {
     extern "C" {
         pub fn dw_ios_print(path: *const c_char) -> bool;
         pub fn dw_ios_preview(path: *const c_char) -> bool;
+        pub fn dw_ios_bg_register(run: extern "C" fn(u64));
+        pub fn dw_ios_bg_done(token: u64, ok: bool);
+        pub fn dw_ios_bg_schedule(on: bool);
     }
 }
 
@@ -44,4 +51,38 @@ pub fn preview(file: &Path) -> bool {
         let _ = file;
         false
     }
+}
+
+/// Registers the background refresh task and the function iOS's runs call with their token (once, before the app
+/// finishes launching). The function must answer each token with [`background_done`].
+pub fn background_register(run: extern "C" fn(u64)) {
+    #[cfg(target_os = "ios")]
+    // SAFETY: a plain function pointer, kept by Swift for the process's life
+    unsafe {
+        ffi::dw_ios_bg_register(run)
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = run;
+}
+
+/// A background run is over (ok: everything refreshed).
+pub fn background_done(token: u64, ok: bool) {
+    #[cfg(target_os = "ios")]
+    // SAFETY: plain values
+    unsafe {
+        ffi::dw_ios_bg_done(token, ok)
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = (token, ok);
+}
+
+/// The next background refresh asked for (on) or cancelled (off).
+pub fn background_schedule(on: bool) {
+    #[cfg(target_os = "ios")]
+    // SAFETY: a plain value
+    unsafe {
+        ffi::dw_ios_bg_schedule(on)
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = on;
 }

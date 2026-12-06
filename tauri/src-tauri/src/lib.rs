@@ -254,7 +254,7 @@ fn read_flags(args: &[String]) -> Flags {
 /// The lock of this data folder, or None when another Deepwater holds it (kept until the process ends: however it ends,
 /// the next Deepwater finds it free).
 fn acquire_instance() -> Option<std::fs::File> {
-    let path = dw_core::paths::data("").join("instance.lock");
+    let path = dw_core::paths::instance_lock();
     let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).ok()?;
     // up to 1.5 s for a Deepwater that is just ending to let go (the Qt app's acquire(dataDir, 1500))
     let until = std::time::Instant::now() + std::time::Duration::from_millis(1500);
@@ -482,6 +482,48 @@ mod android {
         }
     }
 
+    /// The background daemon's job on or off (crates/dw-daemon service::sync, through DeepwaterPlugin).
+    pub fn schedule_refresh(on: bool) {
+        let Some(h) = HANDLE.get() else { return };
+        if let Err(e) = h.run_mobile_plugin::<serde_json::Value>("backgroundRefresh", serde_json::json!({ "on": on })) {
+            log::warn!("[daemon] background job not {}: {e}", if on { "scheduled" } else { "cancelled" });
+        }
+    }
+
+    /// RefreshWorker.refresh (gen/android, RefreshWorker.kt): one pass of the background daemon, from WorkManager's
+    /// thread. The process may have no activity (started for this job): the certificate verifier is set up from the
+    /// job's context, and the data domains alone are installed; an activity opening later in the process adds the rest
+    /// (dw_registry::install_rest_or_all). With the app on screen in this process, its own services already run.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_deepwater_1terminal_Deepwater_RefreshWorker_refresh<'caller>(
+        mut unowned_env: jni::EnvUnowned<'caller>,
+        _this: jni::objects::JObject<'caller>,
+        context: jni::objects::JObject<'caller>,
+        budget_ms: jni::sys::jlong,
+    ) -> jni::sys::jboolean {
+        unowned_env
+            .with_env(|env| -> Result<bool, jni::errors::Error> {
+                super::init_log();
+                set_temp_dir();
+                rustls_platform_verifier::android::init_with_env(env, context)?;
+                if !dw_daemon::enabled() {
+                    return Ok(true);
+                }
+                let app_installed = dw_core::rpc::method_names().iter().any(|m| m == "daemon.status");
+                if app_installed && dw_core::lifecycle::foreground() {
+                    return Ok(true);
+                }
+                let budget = std::time::Duration::from_millis(budget_ms.clamp(5_000, 300_000) as u64);
+                Ok(tauri::async_runtime::block_on(async move {
+                    if !dw_core::rpc::installed() {
+                        dw_core::rpc::install(dw_daemon::registry());
+                    }
+                    dw_daemon::refresh_pass(budget).await
+                }))
+            })
+            .resolve::<jni::errors::LogErrorAndDefault>()
+    }
+
     /// The temporary folder: Rust's default on Android (/data/local/tmp) is not the app's to write.
     pub fn set_temp_dir() {
         if let Some(app) = dw_core::paths::android_app_dir() {
@@ -492,10 +534,28 @@ mod android {
     }
 }
 
+/// iOS: the background refreshes the daemon's work runs in (crates/dw-ios-platform, swift/DWBackgroundIOS.swift).
+#[cfg(target_os = "ios")]
+mod ios_background {
+    /// iOS's run, on its queue: the pass on the app's runtime from a thread of its own, then iOS told (~30 s granted).
+    extern "C" fn on_run(token: u64) {
+        std::thread::spawn(move || {
+            let ok = tauri::async_runtime::block_on(dw_daemon::mobile_pass(std::time::Duration::from_secs(25)));
+            dw_ios_platform::background_done(token, ok);
+        });
+    }
+    /// Before the app finishes launching (iOS's rule for registering a background task).
+    pub fn register() {
+        dw_ios_platform::background_register(on_run);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     dw_core::startup::launch();
     init_log();
+    #[cfg(target_os = "ios")]
+    ios_background::register();
     #[cfg(target_os = "android")]
     {
         android::set_temp_dir();
@@ -535,16 +595,24 @@ pub fn run() {
             // installed before the window exists: its first calls (settings, page hooks) find the registry, and the
             // dev flags' settings are in the snapshot it loads
             tauri::async_runtime::block_on(async {
+                // the background daemon's job may have installed the data domains in this process: the rest added
                 #[cfg(target_os = "android")]
-                {
-                    let mut r = dw_registry::build();
-                    android::register(&mut r);
-                    dw_core::rpc::install(r);
-                }
+                dw_registry::install_rest_or_all(android::register);
                 #[cfg(not(target_os = "android"))]
                 dw_registry::install();
             });
             dw_core::startup::mark("registry");
+            // the background daemon: its login item (desktop: rewritten when the app moved) or the OS's background runs
+            // (phones), as the switch of Options › Data says
+            #[cfg(target_os = "android")]
+            dw_daemon::service::set_platform_hook(android::schedule_refresh);
+            #[cfg(target_os = "ios")]
+            dw_daemon::service::set_platform_hook(dw_ios_platform::background_schedule);
+            if !flags.audit && flags.selftest.is_none() {
+                std::thread::spawn(|| {
+                    let _ = dw_daemon::service::sync(dw_daemon::enabled());
+                });
+            }
             // the window, 1600x1042 (a 1600x966 page, the reference size) within the screen's usable area (the menu bar
             // and the Dock or taskbar left out, the Qt app's availableGeometry), or --size
             let small = |w: f64, h: f64| w < 640.0 || h < 480.0;
@@ -612,11 +680,24 @@ pub fn run() {
             c
         })
         .expect("error while building Deepwater")
-        .run(|_, e| {
+        .run(|_app, e| {
             // children (trainer, pip, model runners) never outlive the app; hooks mark what they interrupt
             if let tauri::RunEvent::Exit = e {
                 remove_mcp_connection();
                 dw_core::procs::quit();
+                // the background daemon takes over: the instance lock let go first (the daemon does not run while it is
+                // held), the preferences written
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                if dw_daemon::enabled() {
+                    use tauri::Manager;
+                    dw_core::settings::flush();
+                    if let Some(l) = _app.try_state::<std::sync::Mutex<std::fs::File>>() {
+                        if let Ok(f) = l.lock() {
+                            let _ = f.unlock();
+                        }
+                    }
+                    dw_daemon::service::start();
+                }
             }
         });
 }

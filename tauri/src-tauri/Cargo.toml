@@ -58,6 +58,10 @@ tauri-plugin-notification = "2"
 tauri-plugin-fs = "2"
 dw-core.workspace = true
 dw-registry.workspace = true
+# `Deepwater --daemon`: data kept fresh while the app is closed (crates/dw-daemon)
+dw-daemon = { path = "crates/dw-daemon" }
+# iOS: the background refreshes the daemon's work runs in (nothing elsewhere)
+dw-ios-platform = { path = "crates/dw-ios-platform" }
 # `Deepwater --mcp-stdio` (crates/dw-ai/src/mcp_bridge.rs)
 dw-ai = { path = "crates/dw-ai" }
 # `Deepwater --complete-ml-references` (crates/dw-ml/src/runs.rs complete_references)

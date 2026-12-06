@@ -2,11 +2,23 @@
 //! window is minimised, hidden or covered, or the app goes to the background on a phone, and as it comes back. The
 //! interface's own timers, animations and quote polls already stop meanwhile (ui/core/page.ts); a service that only
 //! feeds the screen can wait for the window here (`until_foreground().await`), one that records or alerts keeps going.
-//! Each change is also the event `app.visibility` {visible}.
+//! Each change is also the event `app.visibility` {visible}. The daemon ([`is_daemon`]) is always out of sight.
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Notify;
 
 static BACKGROUND: AtomicBool = AtomicBool::new(false);
+static DAEMON: AtomicBool = AtomicBool::new(false);
+
+/// This process is the background daemon (`Deepwater --daemon`, crates/dw-daemon): no window, data only, while the
+/// app is closed. A service can lower its pace or skip what only a screen needs.
+pub fn is_daemon() -> bool {
+    DAEMON.load(Ordering::Relaxed)
+}
+/// Set once by the daemon before its registry is installed; it is also never "in the foreground".
+pub fn set_daemon() {
+    DAEMON.store(true, Ordering::Relaxed);
+    BACKGROUND.store(true, Ordering::Relaxed);
+}
 static BACK: Notify = Notify::const_new();
 
 /// The window is on screen (true until the interface says otherwise).

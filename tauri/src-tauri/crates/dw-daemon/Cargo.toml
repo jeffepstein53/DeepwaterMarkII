@@ -1,0 +1,21 @@
+[package]
+name = "dw-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The background daemon: data kept fresh while Deepwater is closed (desktop process, phones' background runs)"
+
+[dependencies]
+dw-core.workspace = true
+dw-market.workspace = true
+dw-news = { path = "../dw-news" }
+dw-economy = { path = "../dw-economy" }
+dw-positioning = { path = "../dw-positioning" }
+tokio.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+futures.workspace = true
+log.workspace = true
+env_logger = "0.11"
+parking_lot.workspace = true
+dirs.workspace = true

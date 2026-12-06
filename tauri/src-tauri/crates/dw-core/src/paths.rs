@@ -120,6 +120,11 @@ pub fn data(sub: &str) -> PathBuf {
     ensure(if sub.is_empty() { root().clone() } else { root().join(sub) })
 }
 
+/// The lock the app holds while it is open (one Deepwater per data folder; the background daemon ends when it is taken).
+pub fn instance_lock() -> PathBuf {
+    data("").join("instance.lock")
+}
+
 /// Re-downloadable data, created on demand.
 pub fn cache(sub: &str) -> PathBuf {
     let base = std::env::var_os("DW_CACHE_DIR")

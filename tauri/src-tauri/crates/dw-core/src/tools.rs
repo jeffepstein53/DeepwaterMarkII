@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -117,20 +117,23 @@ pub struct ToolInfo {
     pub external: bool,
 }
 
-static TOOLS: OnceLock<Vec<ToolDef>> = OnceLock::new();
+static TOOLS: parking_lot::RwLock<&'static [ToolDef]> = parking_lot::RwLock::new(&[]);
 
 pub(crate) fn install(list: Vec<ToolDef>) {
+    let mut all: Vec<ToolDef> = self::all().to_vec();
+    all.extend(list);
     let mut seen = std::collections::HashSet::new();
-    for t in &list {
+    for t in &all {
         if !seen.insert(t.name.clone()) {
             panic!("tool {} registered twice", t.name);
         }
     }
-    let _ = TOOLS.set(list);
+    // one leak per install (see sources::install)
+    *TOOLS.write() = Box::leak(all.into_boxed_slice());
 }
 
 pub fn all() -> &'static [ToolDef] {
-    TOOLS.get().map(|v| v.as_slice()).unwrap_or(&[])
+    *TOOLS.read()
 }
 pub fn find(name: &str) -> Option<&'static ToolDef> {
     all().iter().find(|t| t.name == name)

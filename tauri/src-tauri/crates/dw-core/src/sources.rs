@@ -65,9 +65,16 @@ impl Default for Source {
     }
 }
 
-static REGISTRY: OnceLock<Vec<Source>> = OnceLock::new();
+static REGISTRY: parking_lot::RwLock<&'static [Source]> = parking_lot::RwLock::new(&[]);
 
 pub(crate) fn install(list: Vec<Source>) {
+    let mut all: Vec<Source> = self::all().to_vec();
+    all.extend(list);
+    // one leak per install (the start, and the Android app completing what its background run installed)
+    *REGISTRY.write() = Box::leak(merge(all).into_boxed_slice());
+}
+
+fn merge(list: Vec<Source>) -> Vec<Source> {
     // duplicate ids merge hosts and pages (several services of one publisher)
     let mut merged: Vec<Source> = vec![];
     for s in list {
@@ -87,11 +94,11 @@ pub(crate) fn install(list: Vec<Source>) {
             merged.push(s);
         }
     }
-    let _ = REGISTRY.set(merged);
+    merged
 }
 
 pub fn all() -> &'static [Source] {
-    REGISTRY.get().map(|v| v.as_slice()).unwrap_or(&[])
+    *REGISTRY.read()
 }
 pub fn by_id(id: &str) -> Option<&'static Source> {
     all().iter().find(|s| s.id == id)

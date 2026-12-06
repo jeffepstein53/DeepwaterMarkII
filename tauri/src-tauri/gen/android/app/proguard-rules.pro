@@ -23,3 +23,5 @@
 -keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
 # Deepwater's own plugin, loaded by name from Rust (src-tauri/src/lib.rs)
 -keep class com.deepwater_terminal.Deepwater.DeepwaterPlugin { *; }
+# the background daemon's job: created by WorkManager by name, its native method bound by name (src-tauri/src/lib.rs)
+-keep class com.deepwater_terminal.Deepwater.RefreshWorker { *; }

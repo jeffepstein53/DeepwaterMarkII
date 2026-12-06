@@ -2,6 +2,7 @@
 //   printPdf {path, name}   the system print dialog for a PDF file (a printer, or "Save as PDF"), as Qt's
 //                           UIPrintInteractionController print sheet on iOS (AirPrint or Save to Files)
 //   displayName {uri}       the name of a file the picker returned as a content:// URI (statement import)
+//   backgroundRefresh {on}  schedules (or cancels) the background daemon's periodic job (RefreshWorker)
 // Registered from Rust (src-tauri/src/lib.rs, cfg(target_os = "android")); reached through the rpc method
 // `platform.printPdf`, never directly from the page.
 package com.deepwater_terminal.Deepwater
@@ -35,12 +36,25 @@ class PrintPdfArgs {
 }
 
 @InvokeArg
+class OnArgs {
+  var on: Boolean = true
+}
+
+@InvokeArg
 class UriArgs {
   lateinit var uri: String
 }
 
 @TauriPlugin
 class DeepwaterPlugin(private val activity: Activity) : Plugin(activity) {
+  /** The background daemon's periodic job on (scheduled, its rhythm kept) or off (cancelled). */
+  @Command
+  fun backgroundRefresh(invoke: Invoke) {
+    val args = invoke.parseArgs(OnArgs::class.java)
+    RefreshWorker.schedule(activity.applicationContext, args.on)
+    invoke.resolve()
+  }
+
   /** The name the picker showed for a content:// URI ("" when the provider gives none). */
   @Command
   fun displayName(invoke: Invoke) {

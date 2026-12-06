@@ -10,12 +10,23 @@
 //! quit path calls it). Loading a preset (35 keys) is then one write, not 35 of the whole file under the lock that every
 //! network request also takes (sources' disabled hosts).
 //!
+//! The background daemon (`Deepwater --daemon`, crates/dw-daemon) reads them and never writes: [`set_read_only`] keeps
+//! its changes in memory, so a preference the user sets in the app is never overwritten by the daemon's older copy.
+//!
 //! Test runs set `DW_PROFILE=<dir>`: reads and writes use `<dir>/settings.json` only; the one exception is API keys
 //! (`keys.*`), read (never written) from the user's own store. Sessions and other state are never borrowed.
 use parking_lot::Mutex;
 use serde_json::{Map, Value};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+
+static READ_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// From now on nothing is written to settings.json (the daemon): changes stay in this process's memory.
+pub fn set_read_only() {
+    READ_ONLY.store(true, Ordering::SeqCst);
+}
 
 struct Store {
     file: PathBuf,
@@ -34,6 +45,9 @@ impl Store {
         Store { file, values, dirty: false }
     }
     fn save(&self) {
+        if READ_ONLY.load(Ordering::SeqCst) {
+            return;
+        }
         // the map itself (the same text as the Value::Object of it), not a copy of every preference per write
         let bytes = serde_json::to_vec_pretty(&self.values).unwrap_or_default();
         // the API keys are in it: owner only (0600 on Unix) from the file's creation
@@ -169,6 +183,9 @@ fn schedule_write() {
 
 /// Writes the changes not written yet, now (the quit path; a backup about to copy the file).
 pub fn flush() {
+    if READ_ONLY.load(Ordering::SeqCst) {
+        return;
+    }
     // one writer at a time (the thread and a quit), so an older text never lands after a newer one
     static WRITING: Mutex<()> = Mutex::new(());
     let _w = WRITING.lock();

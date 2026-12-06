@@ -99,19 +99,40 @@ impl Registry {
     }
 }
 
-struct Installed {
-    methods: HashMap<String, Handler>,
-}
-static INSTALLED: OnceLock<Installed> = OnceLock::new();
+static INSTALLED: OnceLock<parking_lot::RwLock<HashMap<String, Handler>>> = OnceLock::new();
 
 /// Installs the registry (once, at startup, inside the runtime) and runs the start hooks.
 pub fn install(r: Registry) {
+    if INSTALLED.get().is_some() {
+        panic!("rpc registry installed twice");
+    }
+    add(r);
+}
+
+/// Whether a registry is installed in this process.
+pub fn installed() -> bool {
+    INSTALLED.get().is_some()
+}
+
+/// Adds the domains a first install left out, and runs their start hooks (the Android app opening in a process where
+/// its background run installed the data domains only: crates/dw-daemon). A method already there is a programming
+/// error, as in [`Registry::method`].
+pub fn extend(r: Registry) {
+    add(r);
+}
+
+fn add(r: Registry) {
     let Registry { methods, sources, tools, starts, quits } = r;
     crate::procs::add_hooks(quits);
     crate::sources::install(sources);
     crate::tools::install(tools);
-    if INSTALLED.set(Installed { methods }).is_err() {
-        panic!("rpc registry installed twice");
+    {
+        let mut table = INSTALLED.get_or_init(Default::default).write();
+        for (name, h) in methods {
+            if table.insert(name.clone(), h).is_some() {
+                panic!("rpc method {name} registered twice");
+            }
+        }
     }
     crate::startup::mark("methods");
     for (i, s) in starts.into_iter().enumerate() {
@@ -127,8 +148,8 @@ pub fn install(r: Registry) {
 
 /// Calls a method by name.
 pub async fn call(method: &str, args: Value) -> Result<Value, String> {
-    let Some(inst) = INSTALLED.get() else { return Err("registry not installed".into()) };
-    let Some(h) = inst.methods.get(method) else { return Err(format!("unknown method {method}")) };
+    let Some(table) = INSTALLED.get() else { return Err("registry not installed".into()) };
+    let Some(h) = table.read().get(method).cloned() else { return Err(format!("unknown method {method}")) };
     h(args).await
 }
 
@@ -143,7 +164,7 @@ pub async fn call_tagged(method: &str, args: Value, background: Option<String>) 
 }
 
 pub fn method_names() -> Vec<String> {
-    let mut v: Vec<String> = INSTALLED.get().map(|i| i.methods.keys().cloned().collect()).unwrap_or_default();
+    let mut v: Vec<String> = INSTALLED.get().map(|t| t.read().keys().cloned().collect()).unwrap_or_default();
     v.sort();
     v
 }
