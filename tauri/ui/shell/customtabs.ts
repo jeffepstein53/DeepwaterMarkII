@@ -46,7 +46,7 @@ const subs = new Set<() => void>()
 export function syncCustomTabs(): boolean {
   const list = customTabs()
   const next: MainTab[] = list.map((c) => ({ id: c.id, label: c.label, custom: true,
-    subs: [{ id: BOARD, label: c.label, description: 'Your own tab: widgets from every tab, placed as you like. The pencil edits it, the ‹ on the right lists the widgets.' }] }))
+    subs: [{ id: BOARD, label: c.label, description: 'Your own tab: widgets from every tab, placed as you like. The pencil edits it; in that mode the tab under the pencil opens the widget list.' }] }))
   const cur = TABS.slice(BUILTIN_TABS)
   const same = cur.length === next.length && cur.every((tb, i) => tb.id === next[i].id && tb.label === next[i].label)
   if (same) return false

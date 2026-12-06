@@ -25,9 +25,10 @@
   font: 600 13px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; color: var(--text-dim); pointer-events: none; }
 .dw-board-empty .sub { font: 13px var(--sans); letter-spacing: 0; text-transform: none; color: var(--text-mute); max-width: 420px; }
 .dw-board-empty button { pointer-events: auto; margin-top: 6px; }
-/* the ‹ on the right edge (the sketch's "volet"), and the panel it opens */
-.dw-board-handle { position: absolute; right: 0; top: 14px; z-index: 5; width: 16px; height: 52px; display: flex; align-items: center; justify-content: center;
-  border: 1px solid var(--border-hi); border-right: 0; border-radius: 4px 0 0 4px; background: var(--panel-alt); color: var(--text-dim); cursor: pointer; }
+/* the panel's tab (the sketch's "volet"), hanging from the page's top edge under the header's pencil, in the edit
+   mode only; and the panel it opens */
+.dw-board-handle { position: absolute; top: 0; z-index: 5; width: 52px; height: 16px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-hi); border-top: 0; border-radius: 0 0 4px 4px; background: var(--panel-alt); color: var(--text-dim); cursor: pointer; }
 .dw-board-handle:hover { color: var(--accent); }
 .dw-board-panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; background: var(--panel);
   border-left: 1px solid var(--border-hi); box-shadow: -8px 0 24px rgba(0,0,0,.25); }

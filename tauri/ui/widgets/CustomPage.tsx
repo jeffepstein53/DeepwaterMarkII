@@ -1,6 +1,6 @@
 // A custom tab's page (shell/customtabs.ts): the user's widgets (ui/widgets/registry) on a grid of GRID_COLS columns
-// and GRID_ROW px rows. In the header's edit mode (the pencil, or the ‹ on the right edge, which also opens the widget
-// panel) a widget moves by dragging it, resizes by its corner and leaves by its ✕; every move snaps to the grid, and the
+// and GRID_ROW px rows. In the header's edit mode (the pencil) a tab hangs from the page's top edge right under the
+// pencil: it opens the widget panel on the right. In that mode a widget moves by dragging it, resizes by its corner and leaves by its ✕; every move snaps to the grid, and the
 // widgets it lands on are pushed down. The panel lists the widgets by tab, with a search: drag one onto the grid, or
 // click it to put it in the first free place. Phones (width < 700): one column, the widgets one under another.
 import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -13,7 +13,7 @@ import { useEditing } from '../shell/editmode'
 import { GRID_COLS, GRID_ROW, WidgetContext, widgetComponent, widgetDef, widgetDefs, widgetCategories, type WidgetDef } from './registry'
 import './widgets.css'
 
-const PAD = 8, GAP = 6, PANEL_W = 300, PHONE = 700, HANDLE_W = 16
+const PAD = 8, GAP = 6, PANEL_W = 300, PHONE = 700, HANDLE_W = 52, HANDLE_H = 16
 
 class Boundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state = { error: null as string | null }
@@ -71,7 +71,23 @@ export default function CustomPage() {
     return () => ro.disconnect()
   }, [])
   const phone = W > 0 && W < PHONE
-  const gridW = Math.max(0, W - (editing && panel && !phone ? PANEL_W : HANDLE_W))
+  // the panel's tab, under the header's pencil (its centre, in the page); at the right edge when the pencil is not over
+  // this page (the other half of a split view; the ☰ menu, where the edit mode lives)
+  const [handleX, setHandleX] = useState<number | null>(null)
+  useEffect(() => {
+    if (!editing) return
+    const place = () => {
+      const pen = document.querySelector('.dw-edit')?.getBoundingClientRect()
+      const page = outer.current?.getBoundingClientRect()
+      const x = pen && page && pen.width ? pen.left + pen.width / 2 - page.left : null
+      setHandleX(x != null && page && x >= HANDLE_W / 2 && x <= page.width - HANDLE_W / 2 ? x : null)
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [editing, W])
+  const handleOn = editing && !panel
+  const gridW = Math.max(0, W - (editing && panel && !phone ? PANEL_W : 0))
   const col = (gridW - 2 * PAD + GAP) / GRID_COLS
   // a widget being moved or resized (its place follows the pointer, snapped) and one dragged in from the panel
   const [live, setLive] = useState<Placed | null>(null)
@@ -153,8 +169,8 @@ export default function CustomPage() {
   if (!tab) return <div className="dw-placeholder">{t('widgets', 'This tab no longer exists.')}</div>
   return (
     <div ref={outer} className="dw-board">
-      {/* the ‹ keeps a gutter of its own on the right: it covers no widget */}
-      <div ref={box} className={`dw-board-grid${editing ? ' editing' : ''}`} style={{ right: editing && panel && !phone ? PANEL_W : HANDLE_W }}>
+      {/* in the edit mode the grid starts under the panel's tab: it covers no widget */}
+      <div ref={box} className={`dw-board-grid${editing ? ' editing' : ''}`} style={{ right: editing && panel && !phone ? PANEL_W : 0, top: handleOn ? HANDLE_H : 0 }}>
         <div style={{ position: 'relative', height: Math.max(height, 1) }}>
           {editing && !phone ? <div className="dw-board-cells" style={{ backgroundSize: `${col}px ${GRID_ROW}px`, left: PAD, top: PAD, right: PAD - GAP, height: Math.max(height, box.current?.clientHeight ?? 0) }} /> : null}
           {ghost && !phone ? <div className="dw-wg-ghost" style={px(ghost)} /> : null}
@@ -191,13 +207,14 @@ export default function CustomPage() {
           </div>
         ) : null}
       </div>
-      {!(editing && panel) ? (
-        <button className="dw-board-handle" title={t('widgets', 'Widgets')} onClick={() => { setEditing(true); setPanel(true) }}>
-          <svg width="10" height="14" viewBox="-5 -7 10 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 -5L-2.5 0L2.5 5" /></svg>
+      {handleOn ? (
+        <button className="dw-board-handle" title={t('widgets', 'Widgets')} onClick={() => setPanel(true)}
+          style={handleX != null ? { left: handleX - HANDLE_W / 2 } : { right: 12 }}>
+          <svg width="14" height="10" viewBox="-7 -5 14 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M-5 -2.5L0 2.5L5 -2.5" /></svg>
         </button>
-      ) : (
+      ) : editing && panel ? (
         <WidgetPanel phone={phone} onClose={() => setPanel(false)} onPress={carry} />
-      )}
+      ) : null}
       {carried ? <div className="dw-wg-carried" style={{ left: carried.x + 12, top: carried.y + 8 }}>{t('widgets', carried.d.title)}</div> : null}
     </div>
   )

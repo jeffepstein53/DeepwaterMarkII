@@ -156,7 +156,7 @@
  "nav": {
   "Geo": "Géo",
   "The world of raw materials: where commodities come from, their live prices, and the sea lanes of container ships and tankers.": "Le monde des matières premières : d'où elles viennent, leurs prix en direct, et les routes maritimes des porte-conteneurs et des pétroliers.",
-  "Your own tab: widgets from every tab, placed as you like. The pencil edits it, the ‹ on the right lists the widgets.": "Votre onglet : des widgets de tous les onglets, placés à votre guise. Le crayon le modifie, le ‹ à droite liste les widgets."
+  "Your own tab: widgets from every tab, placed as you like. The pencil edits it; in that mode the tab under the pencil opens the widget list.": "Votre onglet : des widgets de tous les onglets, placés à votre guise. Le crayon le modifie ; dans ce mode, la languette sous le crayon ouvre la liste des widgets."
  },
  "sourcecat": {
   "AISStream.io (live AIS ship positions)": "AISStream.io (positions AIS des navires en direct)",
