@@ -1,5 +1,5 @@
 // The window: header + pages (one pane, or two side by side: the split view below). Navigation is saved in `ui.page`; ?page=tab/sub in the URL opens a page (tests).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Header } from './shell/Header'
 import { PageHost } from './shell/PageHost'
 import { OptionsDialog } from './shell/OptionsDialog'
@@ -11,6 +11,7 @@ import { shellHooks } from './shell/hooks'
 import { setSplitView } from './core/ipc'
 import { handle } from './shell/keymap'
 import { onPresetLoaded } from './shell/presets'
+import { CUSTOM_KEY, syncCustomTabs, useCustomTabsRevision } from './shell/customtabs'
 
 // page ids renamed 2026-11-18 in the Qt app (Facts → Data, Chains → Macro data, Markets → Charts Data → Technical data,
 // Sources › Data → Sources graph): a saved page of an older version still opens
@@ -58,8 +59,19 @@ export function App() {
   const [options, setOptions] = useState(false)
   const [language] = useSetting<string>('ui.language', 'en')
   useThemeRevision()
+  // the custom tabs (shell/customtabs.ts) follow their setting (made, renamed, deleted here, or by a preset); a pane on a
+  // tab deleted goes to the first shown page
+  const [customs] = useSetting<unknown>(CUSTOM_KEY, null)
+  useLayoutEffect(() => { syncCustomTabs() }, [customs])
+  useCustomTabsRevision()
+  useEffect(() => {
+    const { panes } = viewRef.current
+    if (panes.every((id) => findPage(id))) return
+    const ok = panes.filter((id) => findPage(id))
+    show(ok.length ? ok : [initialPage()], 0)
+  })
   const page = view.panes[view.focus]
-  const pos = findPage(page)!
+  const pos = findPage(page) ?? findPage(initialPage())!
   const show = (panes: string[], focus: number) => {
     const v = { panes, focus }
     viewRef.current = v

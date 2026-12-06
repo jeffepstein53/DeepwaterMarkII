@@ -147,7 +147,8 @@
  },
  "nav": {
   "Geo": "Géo",
-  "The world of raw materials: where commodities come from, their live prices, and the sea lanes of container ships and tankers.": "Le monde des matières premières : d'où elles viennent, leurs prix en direct, et les routes maritimes des porte-conteneurs et des pétroliers."
+  "The world of raw materials: where commodities come from, their live prices, and the sea lanes of container ships and tankers.": "Le monde des matières premières : d'où elles viennent, leurs prix en direct, et les routes maritimes des porte-conteneurs et des pétroliers.",
+  "Your own tab: widgets from every tab, placed as you like. The pencil edits it, the ‹ on the right lists the widgets.": "Votre onglet : des widgets de tous les onglets, placés à votre guise. Le crayon le modifie, le ‹ à droite liste les widgets."
  },
  "sourcecat": {
   "AISStream.io (live AIS ship positions)": "AISStream.io (positions AIS des navires en direct)",
@@ -165,7 +166,14 @@
   "Nothing is hidden.": "Rien n'est masqué.",
   "SHOW ALL": "TOUT AFFICHER",
   "EDIT": "MODIFIER",
-  "DONE": "TERMINÉ"
+  "DONE": "TERMINÉ",
+  "Click again to delete this tab and its widgets": "Cliquez encore pour supprimer cet onglet et ses widgets",
+  "Delete this tab": "Supprimer cet onglet",
+  "Double-click to rename this tab": "Double-cliquez pour renommer cet onglet",
+  "Edit the tabs: hide tabs, make your own tabs and fill them with widgets": "Modifier les onglets : masquer des onglets, créer les vôtres et les remplir de widgets",
+  "My tab": "Mon onglet",
+  "NEW TAB": "NOUVEL ONGLET",
+  "New tab, hidden tabs": "Nouvel onglet, onglets masqués"
  },
  "keymap": {
   "%1 is kept by the system.": "%1 est réservé au système.",
@@ -211,5 +219,34 @@
   "Remove from the watchlist": "Retirer du suivi",
   "WATCHLIST": "SUIVI",
   "THE WATCHLIST IS EMPTY: THE ☆ OF AN INSTRUMENT, IN ALL OR IN MARKETS WATCH, FOLLOWS IT.": "LE SUIVI EST VIDE : LE ☆ D'UN INSTRUMENT, DANS TOUS OU DANS VUE DES MARCHÉS, LE SUIT."
+ },
+ "widgets": {
+  "ADD WIDGETS": "AJOUTER DES WIDGETS",
+  "Close the panel": "Fermer le volet",
+  "Drag onto the grid, or click to add": "Glissez sur la grille, ou cliquez pour ajouter",
+  "Drag to resize": "Glissez pour redimensionner",
+  "No widget matches.": "Aucun widget ne correspond.",
+  "Open the widget panel and drag widgets onto the grid, or click one to add it.": "Ouvrez le volet des widgets et glissez-les sur la grille, ou cliquez sur l’un d’eux pour l’ajouter.",
+  "Remove this widget": "Retirer ce widget",
+  "Search widgets": "Chercher un widget",
+  "This tab is empty.": "Cet onglet est vide.",
+  "This tab no longer exists.": "Cet onglet n’existe plus.",
+  "Unknown widget: %1": "Widget inconnu : %1",
+  "Widgets": "Widgets",
+  "WIDGETS": "WIDGETS",
+  "Market tape": "Bandeau des marchés",
+  "Scrolling quotes of the majors, gold, oil and the US indices, with the four FX session clocks.": "Cours défilants des majeures, de l’or, du pétrole et des indices US, avec les horloges des quatre sessions FX.",
+  "Squawk": "Squawk",
+  "The real-time wire: headlines, data releases and price moves, in English or French.": "Le fil en temps réel : titres, publications de données et mouvements de prix, en anglais ou en français.",
+  "Risk Sentiment": "Sentiment de risque",
+  "The risk appetite gauge 0–100 and its year of history.": "La jauge d’appétit pour le risque 0–100 et son historique sur un an.",
+  "Currency Strength": "Force des devises",
+  "The eight majors’ strength from their 28 pairs, from 5 minutes to weekly.": "La force des huit majeures d’après leurs 28 paires, de 5 minutes à l’hebdomadaire.",
+  "Central Banks": "Banques centrales",
+  "The eight central banks: policy rate, next meeting and the odds of a cut, a hold or a hike.": "Les huit banques centrales : taux directeur, prochaine réunion et probabilités de baisse, de statu quo ou de hausse.",
+  "Global Map": "Carte mondiale",
+  "The rotating globe with the FX sessions open now.": "Le globe en rotation avec les sessions FX ouvertes.",
+  "Asset Registry": "Registre des actifs",
+  "The economies by region, with their central bank and your macro watchlist.": "Les économies par région, avec leur banque centrale et votre watchlist macro."
  }
 }

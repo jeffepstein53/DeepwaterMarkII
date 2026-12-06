@@ -58,3 +58,9 @@
 .dw-hidden-menu button:hover { background: var(--row-hover); }
 .dw-hidden-menu .all { justify-content: center; margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0; color: var(--accent); padding: 0 8px; }
 .dw-hidden-menu .none { padding: 6px 8px 8px; font: 12px var(--sans); color: var(--text-mute); }
+/* custom tabs (shell/customtabs.ts): renamed in place; a ✕ armed for deletion; NEW TAB in the + list */
+.dw-header input.tab.rename { height: 26px; margin: 0 4px; padding: 0 8px; font: 700 12px var(--mono); text-transform: uppercase; color: var(--accent);
+  background: var(--panel-alt); border: 1px solid var(--accent); border-radius: 3px; outline: none; }
+.dw-header .dw-x.armed { color: var(--on-accent); background: var(--down); box-shadow: none; }
+.dw-hidden-menu .new { color: var(--accent); border-bottom: 1px solid var(--border); border-radius: 0; margin-bottom: 4px; padding-bottom: 2px; }
+.drawer-armed .drawer-x { color: var(--down); }

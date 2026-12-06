@@ -9,7 +9,9 @@ import { applyTheme, setTheme } from './core/theme'
 import { loadLang } from './core/i18n'
 import { preloadPage } from './shell/registry'
 import './pages'
+import './widgets'
 import { App, initialPage } from './App'
+import { syncCustomTabs } from './shell/customtabs'
 
 async function start() {
   startupMark('modules')
@@ -23,6 +25,7 @@ async function start() {
   const q = new URLSearchParams(location.search)
   if (q.get('lang') === 'fr' || q.get('lang') === 'en') set('ui.language', q.get('lang'))
   if (q.get('theme')) setTheme(q.get('theme')!)
+  syncCustomTabs()   // the user's custom tabs, before the first page is picked (one may be it)
   const page = preloadPage(initialPage()).then(() => startupMark('page code'))
   applyTheme()
   await Promise.all([hooks, page, document.fonts.ready, loadLang()])

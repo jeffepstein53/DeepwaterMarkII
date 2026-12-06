@@ -1,6 +1,10 @@
 // Navigation table (the Qt app's src/app/Pages.cpp). Labels and descriptions are English; t('nav', …) translates them.
+// The user's custom tabs (shell/customtabs.ts) follow the built-in ones in TABS: their labels are the user's own, never
+// translated (tabLabel, subLabel).
+import { t } from '../core/i18n'
+
 export interface SubTab { id: string; label: string; description: string }
-export interface MainTab { id: string; label: string; subs: SubTab[] }
+export interface MainTab { id: string; label: string; subs: SubTab[]; custom?: boolean }
 
 export const TABS: MainTab[] = [
   { id: 'global', label: 'Global', subs: [
@@ -55,6 +59,12 @@ export const TABS: MainTab[] = [
       { id: 'sources-graph', label: 'Sources graph', description: "Where Deepwater's data comes from, and which tabs use it." },
   ] },
 ]
+
+/** How many of TABS are Deepwater's own (the custom tabs come after them). */
+export const BUILTIN_TABS = TABS.length
+export const tabLabel = (tb: MainTab) => (tb.custom ? tb.label : t('nav', tb.label))
+export const subLabel = (tb: MainTab, s: SubTab) => (tb.custom ? s.label : t('nav', s.label))
+export const subDescription = (s: SubTab) => t('nav', s.description)
 
 export const pageId = (main: string, sub: string) => `${main}/${sub}`
 export const allPageIds = () => TABS.flatMap((m) => m.subs.map((s) => pageId(m.id, s.id)))

@@ -14,7 +14,7 @@ import { installTouch, touchPageShown } from '../core/touch'
 import { t } from '../core/i18n'
 import { call, withBackground } from '../core/ipc'
 import { pageComponent, hasPage, preloadPage, pageSettled } from './registry'
-import { TABS, findPage } from './nav'
+import { TABS, findPage, subLabel, subDescription } from './nav'
 import { pageHidden } from './hidden'
 
 class Boundary extends Component<{ id: string; children: ReactNode }, { error: string | null }> {
@@ -29,7 +29,7 @@ class Boundary extends Component<{ id: string; children: ReactNode }, { error: s
 function Placeholder({ id }: { id: string }) {
   const p = findPage(id)
   const s = p ? TABS[p.main].subs[p.sub] : null
-  return <div className="dw-placeholder">{s ? `${t('nav', s.label)} — ${t('nav', s.description)}` : id}</div>
+  return <div className="dw-placeholder">{s && p ? `${subLabel(TABS[p.main], s)} — ${subDescription(s)}` : id}</div>
 }
 
 /** Measured on the Qt app (2026-11-19, fresh profile): the pages with the most requests on their first show. */

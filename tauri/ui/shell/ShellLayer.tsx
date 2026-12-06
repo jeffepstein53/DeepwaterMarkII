@@ -27,7 +27,8 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
   const pos = useRef({ main, sub })
   pos.current = { main, sub }
   const openHelp = (topic?: string, search?: string) => {
-    const [chapter, section] = (topic || TABS[pos.current.main]?.id || 'start').split('#')
+    const tb = TABS[pos.current.main]
+    const [chapter, section] = (topic || (tb && !tb.custom ? tb.id : 'start')).split('#')
     setHelp({ chapter, section, search })
   }
   useEffect(() => {

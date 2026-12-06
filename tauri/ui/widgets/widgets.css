@@ -1,0 +1,45 @@
+/* Custom tabs (widgets/CustomPage.tsx): the grid of widgets, the edit mode's frames and handles, the widget panel. */
+.dw-board { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
+.dw-board-grid { position: absolute; left: 0; top: 0; bottom: 0; overflow-y: auto; overflow-x: hidden; }
+.dw-board-cells { position: absolute; pointer-events: none; opacity: .5;
+  background-image: linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to bottom, var(--border) 1px, transparent 1px); }
+.dw-wg { position: absolute; overflow: hidden; }
+.dw-wg > :first-child { position: absolute; inset: 0; }
+.dw-wg.moving { z-index: 2; opacity: .85; }
+.dw-wg-error { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px; text-align: center;
+  font: 12px var(--sans); color: var(--down); background: var(--panel); border: 1px solid var(--border); }
+.dw-wg-edit { position: absolute; inset: 0; z-index: 3; cursor: grab; border: 1px dashed var(--accent); background: rgba(0, 0, 0, .18); }
+.dw-wg.moving .dw-wg-edit { cursor: grabbing; border-style: solid; }
+.dw-wg-name { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: calc(100% - 20px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  padding: 3px 7px; border-radius: 2px; font: 700 10px var(--mono); letter-spacing: 1.2px; text-transform: uppercase;
+  color: var(--on-accent); background: var(--accent); }
+.dw-wg-x { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; border: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--text); background: var(--panel-alt); box-shadow: 0 0 0 1px var(--border-hi); cursor: pointer; }
+.dw-wg-x:hover { color: var(--on-accent); background: var(--down); box-shadow: none; }
+.dw-wg-size { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--accent) 50%); }
+.dw-wg-ghost { position: absolute; z-index: 1; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 2px; }
+.dw-wg-carried { position: fixed; z-index: 4000; pointer-events: none; padding: 5px 10px; border-radius: 3px; font: 700 11px var(--mono); letter-spacing: 1.2px;
+  text-transform: uppercase; color: var(--on-accent); background: var(--accent); box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+.dw-board-empty { position: absolute; left: 0; right: 0; top: 30%; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 24px; text-align: center;
+  font: 600 13px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; color: var(--text-dim); pointer-events: none; }
+.dw-board-empty .sub { font: 13px var(--sans); letter-spacing: 0; text-transform: none; color: var(--text-mute); max-width: 420px; }
+.dw-board-empty button { pointer-events: auto; margin-top: 6px; }
+/* the ‹ on the right edge (the sketch's "volet"), and the panel it opens */
+.dw-board-handle { position: absolute; right: 0; top: 14px; z-index: 5; width: 16px; height: 52px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-hi); border-right: 0; border-radius: 4px 0 0 4px; background: var(--panel-alt); color: var(--text-dim); cursor: pointer; }
+.dw-board-handle:hover { color: var(--accent); }
+.dw-board-panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; background: var(--panel);
+  border-left: 1px solid var(--border-hi); box-shadow: -8px 0 24px rgba(0,0,0,.25); }
+.dw-board-panel.phone { left: 0; }
+.dw-board-panel .head { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 8px 14px; }
+.dw-board-panel .close { width: 26px; height: 26px; border: 0; border-radius: 3px; background: none; color: var(--text-dim); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.dw-board-panel .close:hover { color: var(--accent); background: var(--row-hover); }
+.dw-board-panel .search { margin: 0 10px 8px; }
+.dw-board-panel .list { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+.dw-board-panel .cat { position: sticky; top: 0; z-index: 1; padding: 10px 6px 6px; font: 700 10px var(--mono); letter-spacing: 2px; color: var(--accent); background: var(--panel); }
+.dw-board-panel .item { padding: 8px 10px; margin-bottom: 4px; border: 1px solid var(--border); border-radius: 3px; background: var(--panel-alt); cursor: grab; touch-action: none; }
+.dw-board-panel .item:hover { border-color: var(--accent); }
+.dw-board-panel .item .name { font: 700 11px var(--mono); letter-spacing: 1.2px; text-transform: uppercase; color: var(--text); }
+.dw-board-panel .item .desc { margin-top: 3px; font: 12px/1.35 var(--sans); color: var(--text-mute); }
+.dw-board-panel .none { padding: 16px 8px; font: 12px var(--sans); color: var(--text-mute); }

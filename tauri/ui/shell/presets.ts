@@ -6,8 +6,8 @@
 // A new filter kept in the settings belongs in FILTERS, so that presets carry it.
 import { get, set, setMany } from '../core/settings'
 
-/** The header's tabs and sub-tabs hidden (shell/hidden). */
-const TABS = ['ui.hidden']
+/** The header's tabs and sub-tabs hidden (shell/hidden), and the custom tabs with their widgets (shell/customtabs). */
+const TABS = ['ui.hidden', 'ui.customTabs']
 /** The markets followed (pages/market/kit/watchlist). */
 const WATCHLIST = ['market.watchlist']
 /** The pages' filters. */
