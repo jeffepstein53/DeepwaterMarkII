@@ -2,7 +2,8 @@
 // spaces adjust by themselves:
 // - a widget placed beside others takes the free span of its row (from its left neighbour to its right one, or the
 //   grid's edge) and its neighbour's height, so two widgets side by side split the width with no hole;
-// - resizing moves the shared edge: the widgets on the other side of it shrink or grow with it;
+// - resizing moves the shared edge: the widgets on the other side of it shrink or grow with it (those beside it keep
+//   their height: one grows taller alone);
 // - a widget removed leaves its place to its neighbours (those on its left widen, else those on its right);
 // - everything rises as far as free space allows (no vertical hole), the widgets a moved one lands on go down.
 import { GRID_COLS, widgetDef } from './registry'
@@ -79,7 +80,8 @@ export function place(items: Placed[], p: Placed): Placed[] {
 }
 
 /** The layout with `p` resized to `next` (its bottom-right corner dragged): the widgets across the edges it moved
- *  follow them, when they keep their minimum size and land on nothing; the others go down. */
+ *  (on its right, under it) follow them, when they keep their minimum size and land on nothing; the others go down.
+ *  The widgets beside it keep their height. */
 export function resize(items: Placed[], p: Placed, next: Placed): Placed[] {
   let out = items.map((it) => (it.uid === p.uid ? next : it))
   const change = (uid: string, f: (o: Placed) => Placed) => {
@@ -99,13 +101,7 @@ export function resize(items: Placed[], p: Placed, next: Placed): Placed[] {
   }
   if (dB) {
     const under = items.filter((o) => o.uid !== p.uid && o.y === bottom && cols(o))
-    const beside = items.filter((o) => o.uid !== p.uid && o.y + o.h === bottom && !cols(o) && rows(o))
-    const steps = [
-      ...under.map((o) => () => change(o.uid, (q) => ({ ...q, y: q.y + dB, h: q.h - dB }))),
-      ...beside.map((o) => () => change(o.uid, (q) => ({ ...q, h: q.h + dB }))),
-    ]
-    // growing: those under it shrink first; shrinking: those beside it first
-    for (const s of dB > 0 ? steps : steps.reverse()) s()
+    for (const o of under) change(o.uid, (q) => ({ ...q, y: q.y + dB, h: q.h - dB }))
   }
   return tidy(out, p.uid)
 }
