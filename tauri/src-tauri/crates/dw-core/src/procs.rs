@@ -63,6 +63,8 @@ pub fn quit() {
     for h in hs {
         h();
     }
+    // the preferences changed in the last instant (their writes are coalesced)
+    crate::settings::flush();
     let pids: Vec<u32> = tracked().lock().drain().collect();
     for p in pids {
         kill(p);

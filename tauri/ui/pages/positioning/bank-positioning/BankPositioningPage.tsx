@@ -5,7 +5,7 @@
 // DW_BANKPOS_PROGRESS=<0..1>, DW_BANKPOS_SCROLL=<px>.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useCanvas } from '../../../core/canvas'
-import { usePageActive, useEvent, hook } from '../../../core/page'
+import { usePageActive, useEvent, hook, useShownEvent } from '../../../core/page'
 import { useQuotes } from '../../../core/quotes'
 import { map, mix, alpha, isDefault, onAccent, useThemeRevision } from '../../../core/theme'
 import { t } from '../../../core/i18n'
@@ -204,17 +204,17 @@ export default function BankPositioningPage() {
   const keep = <T,>(prev: T, next: T): T => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next)
   const recompute = useCallback(async () => {
     try {
-      const st = await forecasts.state()
+      // 14 independent reads asked together, not one after another
+      const [st, f, per] = await Promise.all([
+        forecasts.state(),
+        forecasts.get(),
+        Promise.all(ASSET_CLASSES.map((c) => Promise.all([forecasts.calls(c), forecasts.summary(c)]))),
+      ])
       setIncluded((p) => keep(p, st.banksIncluded)); setFerror(st.error)
-      const f = await forecasts.get()
       setAllF((p) => keep(p, f))
       const out: Partial<Record<AssetClass, ClassSummary>> = {}
       const gs: [AssetClass, Call[]][] = []
-      for (const c of ASSET_CLASSES) {
-        const calls = await forecasts.calls(c)
-        gs.push([c, calls])
-        out[c] = await forecasts.summary(c)
-      }
+      ASSET_CLASSES.forEach((c, i) => { gs.push([c, per[i][0]]); out[c] = per[i][1] })
       setSummaries((p) => {
         const o: Partial<Record<AssetClass, ClassSummary>> = {}
         let changed = Object.keys(p).length !== Object.keys(out).length
@@ -237,7 +237,7 @@ export default function BankPositioningPage() {
     research.refresh().catch(() => {})
     research.info().then((i) => setLibrary(i.librarySize)).catch(() => {})
   }, [active, recompute])
-  useEvent('banks', (e: { kind: string }) => { if (e.kind === 'forecasts') recompute() })
+  useShownEvent('banks', (e: { kind: string }) => { if (e.kind === 'forecasts') recompute() })
   useEvent('research', () => research.info().then((i) => setLibrary(i.librarySize)).catch(() => {}))
   useEffect(() => {
     const ov = hook('DW_BANKPOS_OVERLAY')

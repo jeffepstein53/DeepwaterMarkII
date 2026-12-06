@@ -6,7 +6,7 @@
 // Charts drawn with TradingView Lightweight Charts™ 5.2.1 (Apache-2.0; attribution logo on the charts and in the settings).
 // Hooks: DW_CHARTS_STEPS="step;step" (UI steps for screenshots, see ../steps.ts).
 import { useEffect, useRef } from 'react'
-import { usePageActive, usePageFocused, hook } from '../../../core/page'
+import { usePageActive, usePageFocused, useAppVisible, hook } from '../../../core/page'
 import { useThemeRevision } from '../../../core/theme'
 import { App } from '../app'
 import { runSteps } from '../steps'
@@ -16,10 +16,13 @@ export default function ChartsPage() {
   const ref = useRef<HTMLDivElement>(null)
   const appRef = useRef<App | null>(null)
   const active = usePageActive()
+  // the window minimised or hidden pauses the charts too (live feeds, order-flow polls, the 1 s tick); paper orders
+  // still waiting keep their quotes (panels: syncQuoteTimer)
+  const shown = useAppVisible()
   const focused = usePageFocused()
   const rev = useThemeRevision()
-  const activeRef = useRef(active)
-  activeRef.current = active
+  const activeRef = useRef(active && shown)
+  activeRef.current = active && shown
   const focusedRef = useRef(focused)
   focusedRef.current = focused
   useEffect(() => {
@@ -41,7 +44,7 @@ export default function ChartsPage() {
     }).catch((e) => { console.error('[charts]', e); el.textContent = `Startup failed: ${e?.message ?? e}` })
     return () => { dead = true; app.destroy(); appRef.current = null }
   }, [])
-  useEffect(() => { appRef.current?.setVisible(active) }, [active])
+  useEffect(() => { appRef.current?.setVisible(active && shown) }, [active, shown])
   // the split view: typed letters open the symbol search only in the framed pane
   useEffect(() => { if (appRef.current) appRef.current.focused = focused }, [focused])
   useEffect(() => { if (rev) appRef.current?.restyle() }, [rev])

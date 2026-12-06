@@ -9,7 +9,7 @@ import '../global.css'
 import { t, lang as uiLang } from '../../../core/i18n'
 import { call, openWebLink } from '../../../core/ipc'
 import { map, useThemeRevision } from '../../../core/theme'
-import { hook, useEvent, useInterval, usePage, usePageActive } from '../../../core/page'
+import { hook, Ticker, useEvent, useInterval, usePage, usePageActive } from '../../../core/page'
 import { sessionsBetween, wireBetween, wireSetActive, wireStatus, type Session as WireSession, type WireItem } from '../../../api/wire'
 import { calendarEvents, calendarCached, calendarWeek } from '../../../api/calendar'
 import { Painted, useSize, useFontRev } from '../Painted'
@@ -48,7 +48,9 @@ export default function RecapPage() {
   const [heads, setHeads] = useState<WireItem[]>([])
   const [connected, setConnected] = useState(false)
   const [archiveNote, setArchiveNote] = useState(false)
-  const [blink, setBlink] = useState(true)
+  // the blinking cursors: only the painted bands that show one render again (Ticker), not the page twice a second
+  const t0 = useRef(performance.now())
+  const blinkNow = () => Math.floor((performance.now() - t0.current) / 530) % 2 === 0
   const [winRev, setWinRev] = useState(0)
   const lastLoad = useRef(0)
   const loaded = useRef(false)
@@ -77,7 +79,6 @@ export default function RecapPage() {
   }, [active])
   useEffect(() => () => { wireSetActive(owner, false).catch(() => {}) }, [owner])
   useInterval(() => { loadSessions(); reloadIfStale() }, 120_000)
-  useInterval(() => setBlink((b) => !b), 530)
 
   // ---- list
   const rows: ListRow[] = useMemo(() => {
@@ -243,10 +244,10 @@ export default function RecapPage() {
   const repaintAll = () => { listRef.current?.(); centreRef.current?.(); relRef.current?.() }
 
   const els = (b: Boxes) => <>
-    {b.head ? <Painted box={b.head} deps={[tab, headHover, blink, rev, fontRev]} paint={(g, w, h) => paintHead(g, w, h, tab, headHover, blink)}
+    {b.head ? <Ticker ms={530}>{() => { const blink = blinkNow(); return <Painted box={b.head!} deps={[tab, headHover, blink, rev, fontRev]} paint={(g, w, h) => paintHead(g, w, h, tab, headHover, blink)}
       onMove={(x, y) => setHeadHover(y >= 37 ? (x < b.head!.w / 2 ? 0 : 1) : -1)} onLeave={() => setHeadHover(-1)}
       cursor={(_x, y) => (y >= 37 ? 'pointer' : 'default')}
-      onDown={(x, y) => { if (y < 37) return; const tb = x < b.head!.w / 2 ? 0 : 1; if (tb !== tab) setTab(tb) }} /> : null}
+      onDown={(x, y) => { if (y < 37) return; const tb = x < b.head!.w / 2 ? 0 : 1; if (tb !== tab) setTab(tb) }} /> }}</Ticker> : null}
     {b.list ? <Painted box={b.list} handle={listRef} deps={[rows, sel ? winKey(sel) : '', listHover, rev, fontRev]}
       paint={(g, w, h) => paintList(g, w, h, rows, ys, sel ? winKey(sel) : '', listHover, listS.current.value, repaintAll)}
       onMove={(_x, y) => { const r = rowAt(ys, rows, y + listS.current.value); const hv = r >= 0 && !rows[r].header ? r : -1; if (hv !== listHover) setListHover(hv) }}
@@ -312,9 +313,9 @@ export default function RecapPage() {
       {B && mode === 0 ? <>{sepLines}{els(B)}</> : null}
       {B && mode === 1 ? <>
         {sepLines}
-        <Painted box={rect(0, 37, leftW, 71)} deps={[tab, headHover, blink, rev, fontRev]} paint={(g, w, h) => paintHead(g, w, h, tab, headHover, blink)}
+        <Ticker ms={530}>{() => { const blink = blinkNow(); return <Painted box={rect(0, 37, leftW, 71)} deps={[tab, headHover, blink, rev, fontRev]} paint={(g, w, h) => paintHead(g, w, h, tab, headHover, blink)}
           onMove={(x, y) => setHeadHover(y >= 37 ? (x < leftW / 2 ? 0 : 1) : -1)} onLeave={() => setHeadHover(-1)}
-          onDown={(x, y) => { if (y < 37) return; const tb = x < leftW / 2 ? 0 : 1; if (tb !== tab) setTab(tb) }} />
+          onDown={(x, y) => { if (y < 37) return; const tb = x < leftW / 2 ? 0 : 1; if (tb !== tab) setTab(tb) }} /> }}</Ticker>
         <Painted box={rect(0, 108, leftW, H - 108)} handle={listRef} deps={[rows, sel ? winKey(sel) : '', listHover, rev, fontRev]}
           paint={(g, w, h) => paintList(g, w, h, rows, ys, sel ? winKey(sel) : '', listHover, listS.current.value, repaintAll)}
           onMove={(_x, y) => { const r = rowAt(ys, rows, y + listS.current.value); const hv = r >= 0 && !rows[r].header ? r : -1; if (hv !== listHover) setListHover(hv) }}
@@ -331,8 +332,8 @@ export default function RecapPage() {
         <div style={{ position: 'absolute', left: 0, right: 0, top: B.list!.y + B.list!.h, height: 1, background: M('#3a3214') }} />
         <div style={{ position: 'absolute', left: 0, right: 0, top: B.rel.y - 3, height: 1, background: M('#3a3214') }} />
         {els(B)}</>}</PageScroll> : null}
-      <Painted box={rect(0, 0, W, 37)} deps={[blink, rev, fontRev, utcLabel, W]} paint={(g, w) => paintStrip(g, w, blink, utcLabel, compact(w))}
-        tip={() => stripTip(measureCtx(), W, utcLabel)} />
+      <Ticker ms={530}>{() => { const blink = blinkNow(); return <Painted box={rect(0, 0, W, 37)} deps={[blink, rev, fontRev, utcLabel, W]} paint={(g, w) => paintStrip(g, w, blink, utcLabel, compact(w))}
+        tip={() => stripTip(measureCtx(), W, utcLabel)} /> }}</Ticker>
     </div>
   )
 }

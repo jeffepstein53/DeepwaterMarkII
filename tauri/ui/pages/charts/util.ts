@@ -238,3 +238,13 @@ export function localeDateTime(ms: number): string {
   const h = d.getHours(), h12 = h % 12 === 0 ? 12 : h % 12
   return `${localeDate(ms)}, ${h12}:${two(d.getMinutes())}:${two(d.getSeconds())} ${h < 12 ? 'AM' : 'PM'}`
 }
+
+/** Base64 → bytes (the order-flow heatmaps' pixels, up to a few MB a frame): the browser's own decoder when it has one,
+ *  else a plain loop (Uint8Array.from with a callback per byte is several times slower). */
+export function base64Bytes(s: string): Uint8Array {
+  const native = (Uint8Array as any).fromBase64
+  if (typeof native === 'function') { try { return native(s) } catch { /* the loop below */ } }
+  const bin = atob(s), out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}

@@ -432,7 +432,8 @@ pub fn register(r: &mut Registry) {
         let d: Dataset = ds::build(spec).await;
         blocking(move || ds::with_levels(d)).await
     });
-    r.method("ml.runs", |_: Empty| async { Ok(runs::list()) });
+    // the first call reads every run's files (a few hundred JSON): not on an async worker
+    r.method("ml.runs", |_: Empty| async { blocking(runs::list).await });
     r.method("ml.run", |a: Id| async move { blocking(move || runs::with_points(&a.id)).await });
     r.method("ml.runReport", |a: Id| async move { blocking(move || runs::find(&a.id).map(|r| tools::run_report(&r))).await });
     r.method("ml.runRows", |a: RowsArgs| async move {

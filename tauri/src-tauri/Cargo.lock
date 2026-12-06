@@ -1497,6 +1497,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "dw-core",
+ "futures",
  "log",
  "parking_lot",
  "serde",

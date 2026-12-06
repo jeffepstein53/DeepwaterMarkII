@@ -145,7 +145,7 @@ export const indicatorDefaults = (id: string) => call<Record<string, any>>('char
 export const compute = (id: string, src: BarsSource, params: Record<string, any> = {}, opts: { chart?: boolean; chartSymbol?: string } = {}) =>
   call<IndResult>('charts.compute', { id, params, ...src, ...opts })
 /** Several indicators on the same bars in one call: { key: result }. */
-export const computeMany = (items: { key: string; id: string; params?: Record<string, any> }[], src: BarsSource, opts: { chart?: boolean; chartSymbol?: string } = {}) =>
+export const computeMany = (items: { key: string; id: string; params?: Record<string, any> }[], src: BarsSource, opts: { chart?: boolean; chartSymbol?: string; keep?: { key: string; base: number; ver: number; from: number } } = {}) =>
   call<Record<string, IndResult>>('charts.computeMany', { items, ...src, ...opts })
 /** The format check's structural problems of a definition object (no calc run). */
 export const validateIndicator = (def: Record<string, any>) => call<string[]>('charts.validateIndicator', def)

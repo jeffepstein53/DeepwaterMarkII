@@ -66,6 +66,13 @@ pub fn register(r: &mut Registry) {
         if a.value.is_null() { settings::remove(&a.key) } else { settings::set_value(&a.key, a.value) }
         Ok(())
     });
+    // several at once (Options › Presets): one write of the file, the keys' events as they change
+    r.method("settings.setMany", |a: Value| async move {
+        let Some(m) = a.get("values").and_then(|v| v.as_object()).cloned() else { anyhow::bail!("values: an object") };
+        anyhow::ensure!(!m.keys().any(|k| settings::is_secret(k)), "use sources.setKey");
+        settings::set_many(m);
+        Ok(())
+    });
     r.method("settings.remove", |a: Key| async move {
         anyhow::ensure!(!settings::is_secret(&a.key), "use sources.setKey");
         settings::remove(&a.key);

@@ -16,6 +16,10 @@ import time
 import traceback
 import warnings
 
+# the threads the app grants a run (OMP_NUM_THREADS: 4 for a training, 2 for references): the tree models use them all
+# (random forests and XGBoost give the same model whatever the count; LightGBM is made deterministic below)
+JOBS = max(1, int(os.environ.get("OMP_NUM_THREADS", "1") or 1))
+
 warnings.filterwarnings("ignore")
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
 FLAGS = {a for a in sys.argv[1:] if a.startswith("--")}   # --refs: add the references to a finished run (refs_only)
@@ -238,7 +242,7 @@ def make_model(job, task, n_features):
     elif algo == "random_forest":
         from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
         kw = dict(n_estimators=int(p.get("n_estimators", 300)), max_depth=(int(p["max_depth"]) or None) if p.get("max_depth") else None,
-                  min_samples_leaf=int(p.get("min_samples_leaf", 5)), random_state=seed, n_jobs=1)
+                  min_samples_leaf=int(p.get("min_samples_leaf", 5)), random_state=seed, n_jobs=JOBS)
         m = RandomForestClassifier(**kw) if cls else RandomForestRegressor(**kw)
     elif algo == "hist_gb":
         from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
@@ -248,12 +252,13 @@ def make_model(job, task, n_features):
     elif algo == "lightgbm":
         import lightgbm as lgb
         kw = dict(n_estimators=int(p.get("n_estimators", 300)), learning_rate=float(p.get("learning_rate", 0.05)),
-                  max_depth=int(p.get("max_depth", 0)) or -1, random_state=seed, n_jobs=1, verbose=-1)
+                  max_depth=int(p.get("max_depth", 0)) or -1, random_state=seed, n_jobs=JOBS, verbose=-1,
+                  deterministic=True, force_row_wise=True)
         m = lgb.LGBMClassifier(**kw) if cls else lgb.LGBMRegressor(**kw)
     elif algo == "xgboost":
         import xgboost as xgb
         kw = dict(n_estimators=int(p.get("n_estimators", 300)), learning_rate=float(p.get("learning_rate", 0.05)),
-                  max_depth=int(p.get("max_depth", 0)) or 6, random_state=seed, n_jobs=1)
+                  max_depth=int(p.get("max_depth", 0)) or 6, random_state=seed, n_jobs=JOBS)
         m = xgb.XGBClassifier(**kw) if cls else xgb.XGBRegressor(**kw)
     elif algo == "knn":
         from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
@@ -848,7 +853,7 @@ def semi_base(name, seed):
         return HistGradientBoostingClassifier(max_iter=200, learning_rate=0.05, random_state=seed)
     if name == "random_forest":
         from sklearn.ensemble import RandomForestClassifier
-        return RandomForestClassifier(n_estimators=300, min_samples_leaf=5, random_state=seed, n_jobs=1)
+        return RandomForestClassifier(n_estimators=300, min_samples_leaf=5, random_state=seed, n_jobs=JOBS)
     from sklearn.linear_model import LogisticRegression
     return make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000))
 

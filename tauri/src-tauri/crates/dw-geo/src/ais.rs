@@ -113,8 +113,15 @@ fn text(v: &Value) -> String {
 }
 
 /// One message of the stream. Err(text) when the server reports an error (a refused key): it closes the socket after.
+#[cfg(test)]
 fn on_message(st: &mut State, body: &str, now: i64) -> Result<(), String> {
     let Ok(v) = serde_json::from_str::<Value>(body) else { return Ok(()) };
+    on_value(st, &v, now)
+}
+
+/// [`on_message`] once parsed: the stream parses outside the state's lock (a world-wide stream sends hundreds a second,
+/// and `geo.ships` reads that state).
+fn on_value(st: &mut State, v: &Value, now: i64) -> Result<(), String> {
     if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
         return Err(e.to_string());
     }
@@ -208,7 +215,8 @@ pub struct ShipsView {
 }
 
 fn view(st: &State, a: &ShipsArgs, now: i64, has_key: bool) -> ShipsView {
-    let mut ships = vec![];
+    // the ships kept are picked first (length, MMSI: no copy), and only the MAX_SHIPS drawn are copied out
+    let mut picked: Vec<(u32, u64)> = vec![];
     let (mut tracked, mut classified, mut cargo, mut tankers) = (0, 0, 0, 0);
     for (&mmsi, s) in &st.vessels {
         let positioned = s.pos_ms > 0 && now - s.pos_ms < SHOW_MS;
@@ -229,13 +237,20 @@ fn view(st: &State, a: &ShipsArgs, now: i64, has_key: bool) -> ShipsView {
         if !a.kinds.contains(&kind) || (a.min_length > 0 && s.len.is_none_or(|l| l < a.min_length)) {
             continue;
         }
-        ships.push(ShipView {
-            mmsi, name: s.name.clone(), kind, lat: s.lat, lon: s.lon, sog: s.sog, cog: s.cog, length: s.len,
-            destination: s.dest.clone(), age_s: (now - s.pos_ms) / 1000,
-        });
+        picked.push((s.len.unwrap_or(0), mmsi));
     }
-    ships.sort_by(|a, b| b.length.unwrap_or(0).cmp(&a.length.unwrap_or(0)).then(a.mmsi.cmp(&b.mmsi)));
-    ships.truncate(MAX_SHIPS);
+    picked.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    picked.truncate(MAX_SHIPS);
+    let ships: Vec<ShipView> = picked
+        .iter()
+        .filter_map(|(_, mmsi)| {
+            let s = st.vessels.get(mmsi)?;
+            Some(ShipView {
+                mmsi: *mmsi, name: s.name.clone(), kind: s.kind?, lat: s.lat, lon: s.lon, sog: s.sog, cog: s.cog, length: s.len,
+                destination: s.dest.clone(), age_s: (now - s.pos_ms) / 1000,
+            })
+        })
+        .collect();
     ShipsView { feed: st.feed, error: st.error.clone(), has_key, tracked, classified, cargo, tankers, messages: st.messages, ships }
 }
 
@@ -356,7 +371,10 @@ async fn session(key: &str) -> Result<(), String> {
                     None => return Err("connection lost".into()),
                     _ => continue,
                 };
-                let r = { let mut st = state().lock(); on_message(&mut st, &body, now_ms()) };
+                let r = match serde_json::from_str::<Value>(&body) {
+                    Ok(v) => { let mut st = state().lock(); on_value(&mut st, &v, now_ms()) }
+                    Err(_) => Ok(()),
+                };
                 match r {
                     Err(e) => return Err(format!("AISStream: {e}")),
                     Ok(()) if !ok_recorded => { ok_recorded = true; set_feed(Feed::Open, ""); sources::record_result(HOST, true, "") }

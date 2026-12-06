@@ -1,7 +1,7 @@
 // Hooks every page uses. A page is mounted on its first visit and kept (hidden) afterwards: timers, polls and
 // animations must stop while it is hidden. These hooks do it from the page's visibility (PageContext, set by the shell),
 // and while the window itself is out of sight (minimised, hidden, or the app in the background on a phone: useAppVisible).
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, createElement, Fragment, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { call, on } from './ipc'
 
 /** `active`: on screen; `focused`: on screen and the one the keyboard works on (in the split view two pages are on
@@ -110,10 +110,40 @@ export function useEvent<T>(topic: string, cb: (payload: T) => void) {
   useEffect(() => on<T>(topic, (p) => ref.current(p)), [topic])
 }
 
+/** useEvent for what a page shows: while the page is hidden (a preloaded page, the other tab) an event is only noted,
+ *  and the handler runs once per distinct payload as the page comes back, so hidden pages do not reload on every
+ *  event (the macro importer and the calendar's polls send many). */
+export function useShownEvent<T>(topic: string, cb: (payload: T) => void) {
+  const active = usePageActive()
+  const ref = useRef(cb)
+  ref.current = cb
+  const activeRef = useRef(active)
+  activeRef.current = active
+  const missed = useRef(new Map<string, T>())
+  useEffect(() => on<T>(topic, (p) => {
+    if (activeRef.current) ref.current(p)
+    else missed.current.set(JSON.stringify(p ?? null), p)
+  }), [topic])
+  useEffect(() => {
+    if (!active || !missed.current.size) return
+    const all = [...missed.current.values()]
+    missed.current.clear()
+    all.forEach((p) => ref.current(p))
+  }, [active])
+}
+
 /** Page test hooks (the Qt app's DW_* env hooks): ?DW_AI_SEARCH=x in the URL, or the env var of the Tauri process. */
 let envHooks: Record<string, string> = {}
 export async function loadHooks() { try { envHooks = await call('app.env') } catch { envHooks = {} } }
 export function hook(name: string): string | null {
   const q = new URLSearchParams(location.search).get(name)
   return q ?? envHooks[name] ?? null
+}
+
+/** Renders only its children again on a timer (a blinking cursor, a pulsing dot): the page around it is not rendered
+ *  again with it. Stops with the page's timers (useInterval). `n` counts the ticks. */
+export function Ticker({ ms, children }: { ms: number; children: (n: number) => ReactNode }) {
+  const [n, setN] = useState(0)
+  useInterval(() => setN((x) => x + 1), ms)
+  return createElement(Fragment, null, children(n))
 }

@@ -54,6 +54,44 @@ struct ComputeManyArgs {
     src: BarsArg,
     chart: bool,
     chart_symbol: Option<String>,
+    /// a chart's bars kept here between calls: `bars` then holds only those from `from` on (see [`kept_bars`])
+    keep: Option<Keep>,
+}
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+struct Keep {
+    key: String,
+    /// the version this call builds on (0: none, `from` is then 0) and the one it leaves
+    base: u64,
+    ver: u64,
+    from: usize,
+}
+
+/// A live chart's bars, kept between its indicator computations (key: the pane): a tick sends the last bars only,
+/// not the whole history again every 1.5 s. None when the kept copy is not the one the call builds on (another call
+/// went first, the app restarted): the page then sends them all.
+fn kept_bars(k: &Keep, tail: Bars) -> Option<Bars> {
+    type Kept = std::collections::HashMap<String, (u64, std::sync::Arc<Bars>, std::time::Instant)>;
+    static KEPT: std::sync::OnceLock<parking_lot::Mutex<Kept>> = std::sync::OnceLock::new();
+    let mut m = KEPT.get_or_init(Default::default).lock();
+    let mut bars = if k.from == 0 {
+        Vec::with_capacity(tail.len())
+    } else {
+        let (v, b, _) = m.get(&k.key)?;
+        if *v != k.base || b.len() < k.from {
+            return None;
+        }
+        b[..k.from].to_vec()
+    };
+    bars.extend(tail);
+    if m.len() >= 64 && !m.contains_key(&k.key) {
+        // the charts closed long ago go first
+        if let Some(old) = m.iter().min_by_key(|e| e.1 .2).map(|e| e.0.clone()) {
+            m.remove(&old);
+        }
+    }
+    m.insert(k.key.clone(), (k.ver, std::sync::Arc::new(bars.clone()), std::time::Instant::now()));
+    Some(bars)
 }
 #[derive(Deserialize, Default, Clone)]
 #[serde(default)]
@@ -174,8 +212,14 @@ pub fn register(r: &mut Registry) {
         let sym = a.chart_symbol.clone().or_else(|| c.as_ref().map(|c| c.symbol.clone())).or(a.src.symbol.clone()).unwrap_or_default();
         blocking(move || Ok(compute_on(&bars, &a.id, &a.params, a.chart, &sym))).await
     });
-    r.method("charts.computeMany", |a: ComputeManyArgs| async move {
-        let (bars, c) = a.src.load().await?;
+    r.method("charts.computeMany", |mut a: ComputeManyArgs| async move {
+        let (bars, c) = match a.keep.take() {
+            Some(k) => match kept_bars(&k, a.src.bars.take().unwrap_or_default()) {
+                Some(b) => (b, None),
+                None => return Ok(json!({ "__resend": true })),
+            },
+            None => a.src.load().await?,
+        };
         let sym = a.chart_symbol.clone().or_else(|| c.as_ref().map(|c| c.symbol.clone())).or(a.src.symbol.clone()).unwrap_or_default();
         blocking(move || {
             let mut out = Map::new();
@@ -521,11 +565,15 @@ pub fn register(r: &mut Registry) {
     });
     r.method("charts.scanRule", |a: Value| async move {
         // one rule on the last bar of given bars: { bars, indicators, rule }
-        let bars: Vec<Bar> = serde_json::from_value(a["bars"].clone()).unwrap_or_default();
-        let inds = a["indicators"].as_object().cloned().unwrap_or_default();
-        let mut res = bt::Resolver::new(&bars, inds);
-        let c = res.condition(&a["rule"])?;
-        Ok(json!((0..bars.len()).filter(|&i| c.test(i as i64).unwrap_or(false)).collect::<Vec<_>>()))
+        // off the async workers: a Pine or custom JS indicator waits on its own thread
+        tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+            let bars: Vec<Bar> = serde_json::from_value(a["bars"].clone()).unwrap_or_default();
+            let inds = a["indicators"].as_object().cloned().unwrap_or_default();
+            let mut res = bt::Resolver::new(&bars, inds);
+            let c = res.condition(&a["rule"])?;
+            Ok(json!((0..bars.len()).filter(|&i| c.test(i as i64).unwrap_or(false)).collect::<Vec<_>>()))
+        })
+        .await?
     });
     // liquidity heatmap: chart `id` holds the market's depth stream; the picture of the area on screen
     r.method("charts.heatmap.open", |a: Value| async move {
@@ -604,4 +652,33 @@ pub fn def_json(d: &ind::Def) -> Value {
     let defaults: Params = d.inputs.iter().map(|i| (i.key.clone(), i.def.clone())).collect();
     v["readsAhead"] = json!(d.outputs.iter().filter(|o| ind::reads_ahead(d, &o.key, &defaults)).map(|o| o.key.clone()).collect::<Vec<_>>());
     v
+}
+
+#[cfg(test)]
+mod kept_tests {
+    use super::*;
+    fn bar(t: i64, c: f64) -> Bar {
+        Bar { time: t, open: c, high: c, low: c, close: c, volume: 1.0 }
+    }
+    fn keep(base: u64, ver: u64, from: usize) -> Keep {
+        Keep { key: "test-pane".into(), base, ver, from }
+    }
+
+    #[test]
+    fn a_tail_on_the_kept_bars_gives_the_whole_series() {
+        let all: Bars = (0..100).map(|i| bar(i, i as f64)).collect();
+        assert_eq!(kept_bars(&keep(0, 1, 0), all.clone()).unwrap(), all);
+        // a tick: the last bar changed, one more came
+        let mut next = all.clone();
+        next[99] = bar(99, 1000.0);
+        next.push(bar(100, 1001.0));
+        assert_eq!(kept_bars(&keep(1, 2, 99), next[99..].to_vec()).unwrap(), next);
+        // nothing new: an empty tail keeps them all
+        assert_eq!(kept_bars(&keep(2, 3, 101), vec![]).unwrap(), next);
+        // a call built on a version that is not the kept one is refused (the page sends them all)
+        assert!(kept_bars(&keep(1, 4, 99), next[99..].to_vec()).is_none());
+        // so is one that starts past the kept bars
+        assert!(kept_bars(&keep(3, 5, 500), vec![]).is_none());
+        assert!(kept_bars(&Keep { key: "never-seen".into(), base: 7, ver: 8, from: 3 }, vec![]).is_none());
+    }
 }

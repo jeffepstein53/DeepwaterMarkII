@@ -45,6 +45,27 @@ export function buildStrip(g: CanvasRenderingContext2D, quotes: Map<string, Quot
   return { w: Math.ceil(x - sep), spans, seps }
 }
 
+function paintStrip(g: CanvasRenderingContext2D, strip: Strip, x0: number, h: number, sx: number, sw: number) {
+  const base = h / 2 + 5
+  for (const s of strip.spans) if (x0 + s.x < sx + sw && x0 + s.x + 200 > sx) text(g, x0 + s.x, base, s.s, s.f, s.c)
+  g.fillStyle = M('#3a3530')
+  for (const p of strip.seps) g.fillRect(x0 + p, h / 2 - 6, 1, 12)
+}
+
+// the strip's bitmap: made again for a new strip (quotes, theme), height or pixel ratio
+let cache: { strip: Strip; h: number; dpr: number; img: HTMLCanvasElement } | null = null
+function stripImage(strip: Strip, h: number, dpr: number): HTMLCanvasElement | null {
+  if (cache && cache.strip === strip && cache.h === h && cache.dpr === dpr) return cache.img
+  const img = document.createElement('canvas')
+  img.width = Math.ceil(strip.w * dpr); img.height = Math.ceil(h * dpr)
+  const g = img.getContext('2d')
+  if (!g) return null
+  g.scale(dpr, dpr)
+  paintStrip(g, strip, 0, h, 0, strip.w)
+  cache = { strip, h, dpr, img }
+  return img
+}
+
 export const showClocks = (w: number) => w >= 600
 export const clocksLeft = (w: number) => (showClocks(w) ? w - 277 : w)
 
@@ -60,11 +81,11 @@ export function paintTape(g: CanvasRenderingContext2D, w: number, h: number, str
   if (strip && strip.w > 0) {
     const dpr = window.devicePixelRatio || 1
     let x0 = sx - Math.round(offset * dpr) / dpr
-    const base = h / 2 + 5
+    // the loop's text is drawn once into a bitmap, then copied at each frame's offset (30 fps)
+    const img = stripImage(strip, h, dpr)
     while (x0 < sx + sw) {
-      for (const s of strip.spans) if (x0 + s.x < sx + sw && x0 + s.x + 200 > sx) text(g, x0 + s.x, base, s.s, s.f, s.c)
-      g.fillStyle = M('#3a3530')
-      for (const p of strip.seps) g.fillRect(x0 + p, h / 2 - 6, 1, 12)
+      if (img) g.drawImage(img, x0, 0, img.width / dpr, img.height / dpr)
+      else paintStrip(g, strip, x0, h, sx, sw)
       x0 += strip.w
     }
   }

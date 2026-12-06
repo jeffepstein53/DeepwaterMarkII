@@ -194,33 +194,44 @@ fn write_file(name: &str, value: &[Value], d: &mut Disk) -> bool {
 }
 
 /// Held for the few ms of a read-modify-write; other processes wait for it (up to 2 s, then go ahead without it).
-struct Lock(Option<PathBuf>);
+/// Within this process the callers queue on a mutex (no polling); only another process's lock is polled, and that
+/// wait does not hold up an async worker (block_in_place).
+struct Lock(Option<PathBuf>, #[allow(dead_code)] parking_lot::MutexGuard<'static, ()>);
 impl Lock {
     fn take() -> Lock {
+        static HERE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+        let here = HERE.lock();
         let p = store::data_dir().join("alerts.lock");
-        let start = Instant::now();
-        loop {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
-                Ok(mut f) => {
-                    use std::io::Write;
-                    let _ = write!(f, "{}", std::process::id());
-                    return Lock(Some(p));
-                }
-                Err(_) => {
-                    // a crashed holder's lock is taken over after 10 s
-                    let stale = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|e| e > Duration::from_secs(10)).unwrap_or(false);
-                    if stale {
-                        let _ = std::fs::remove_file(&p);
-                        continue;
+        let file = move || {
+            let start = Instant::now();
+            loop {
+                match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+                    Ok(mut f) => {
+                        use std::io::Write;
+                        let _ = write!(f, "{}", std::process::id());
+                        return Some(p);
                     }
-                    if start.elapsed() > Duration::from_secs(2) {
-                        log::warn!("[charts] alerts.lock busy: changing the alerts without it");
-                        return Lock(None);
+                    Err(_) => {
+                        // a crashed holder's lock is taken over after 10 s
+                        let stale = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|e| e > Duration::from_secs(10)).unwrap_or(false);
+                        if stale {
+                            let _ = std::fs::remove_file(&p);
+                            continue;
+                        }
+                        if start.elapsed() > Duration::from_secs(2) {
+                            log::warn!("[charts] alerts.lock busy: changing the alerts without it");
+                            return None;
+                        }
+                        std::thread::sleep(Duration::from_millis(20));
                     }
-                    std::thread::sleep(Duration::from_millis(20));
                 }
             }
-        }
+        };
+        let held = match tokio::runtime::Handle::try_current() {
+            Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(file),
+            _ => file(),
+        };
+        Lock(held, here)
     }
 }
 impl Drop for Lock {
@@ -620,8 +631,14 @@ async fn evaluate_once() {
             groups[g].2.push(js_string(a.get("id")));
         }
     }
-    for (symbol, tf, ids) in &groups {
-        let r = providers::get_candles(symbol, tf, 400).await;
+    // every group's candles asked 4 at a time (as the scanner), then the alerts checked in their order: one group after
+    // another, a long watchlist alert took a round trip per symbol, as long as the check interval
+    let fetched: Vec<_> = {
+        use futures::StreamExt;
+        let asks: Vec<(String, String)> = groups.iter().map(|(s, tf, _)| (s.clone(), tf.clone())).collect();
+        futures::stream::iter(asks).map(|(s, tf)| async move { providers::get_candles(&s, &tf, 400).await }).buffered(4).collect().await
+    };
+    for ((symbol, _tf, ids), r) in groups.iter().zip(fetched) {
         // Recorded on the alerts (audit D19): an alert whose candles never load failed silently forever.
         let loaded = matches!(&r, Ok(c) if c.candles.len() >= 3);
         note_load_error(ids, &if loaded { String::new() } else if r.is_ok() { "Not enough candles to check this alert".into() } else { r.as_ref().err().unwrap().message.clone() });

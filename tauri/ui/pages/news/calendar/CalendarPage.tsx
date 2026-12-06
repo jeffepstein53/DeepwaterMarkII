@@ -4,7 +4,7 @@
 // DW_CAL_SCROLL=<px>, DW_CAL_CHART=<bars|line>,<5y|10y|20y|max>[,<hover 0..1>], DW_CAL_PANEL_CLOSE=1, DW_CAL_HOVER=x,y.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../../../core/i18n'
-import { hook, useEvent, usePageActive, usePageFocused } from '../../../core/page'
+import { hook, usePageActive, usePageFocused, useShownEvent } from '../../../core/page'
 import { map, useThemeRevision, alpha } from '../../../core/theme'
 import { calendarCached, calendarWeek, type CalEvent, type CalWeek } from '../../../api/calendar'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
@@ -128,9 +128,9 @@ export default function CalendarPage() {
   const reloadCached = useCallback(() => { if (weekRef.current) calendarCached(weekRef.current).then(take).catch(() => {}) }, [take])
   const coalesce = useRef(0)
   const soon = useCallback(() => { clearTimeout(coalesce.current); coalesce.current = window.setTimeout(reloadCached, 200) }, [reloadCached])
-  useEvent<{ week: string }>('calendar', (p) => { if (p?.week === weekRef.current) soon() })
-  useEvent('calendar.actual', soon)
-  useEvent('calendar.polled', soon)
+  useShownEvent<{ week: string }>('calendar', (p) => { if (p?.week === weekRef.current) soon() })
+  useShownEvent('calendar.actual', soon)
+  useShownEvent('calendar.polled', soon)
   useEffect(() => { if (active && weekRef.current && !all.current.length) reloadCached() }, [active, reloadCached])
 
   filters.onChanged = refill

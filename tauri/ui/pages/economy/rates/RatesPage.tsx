@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import '../economy.css'
 import './rates.css'
 import { t } from '../../../core/i18n'
-import { hook, useEvent, useInterval, usePageActive, useRpc } from '../../../core/page'
+import { hook, useInterval, usePageActive, useRpc, useShownEvent } from '../../../core/page'
 import { openWebLink } from '../../../core/ipc'
 import { useCanvas } from '../../../core/canvas'
 import { useFingerMouse } from '../../../core/touch'
@@ -76,7 +76,7 @@ export default function RatesPage() {
   useEffect(() => { banksSetActive(owner, active).catch(() => {}) }, [active])
   useEffect(() => () => { banksSetActive(owner, false).catch(() => {}) }, [])
   const [rev, setRev] = useState(0)
-  useEvent('centralbanks', () => setRev((r) => r + 1))
+  useShownEvent('centralbanks', () => setRev((r) => r + 1))
   const banks = useRpc<Bank[]>('centralbanks.list', null, [rev], 60_000)
   const checks = useRpc<Checks>('checks.list', null, [Math.floor(rev / 4)], 120_000)
   const poly = useRpc<{ reachable: boolean; status: string }>('centralbanks.polymarket', null, [rev])
@@ -85,8 +85,8 @@ export default function RatesPage() {
   const [keyData, setKeyData] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [hoverIcon, setHoverIcon] = useState(-1)
-  const [phase, setPhase] = useState(0)
-  useInterval(() => setPhase((p) => p + 1), 500)
+  // the title dot's blink: a ref and a clipped repaint (below), not a page render twice a second
+  const phase = useRef(0)
   const [mouse, setMouse] = useState<[number, number]>([-1, -1])
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -164,10 +164,11 @@ export default function RatesPage() {
   }, [geo, mouse, selected, chip, keyData, checks.data, poly.data])
   // the title's blinking dot: only its square is painted again (the page background and the dot, as paintTop draws
   // them there), not the whole page canvas
-  const blinkOn = phase % 3 !== 2
-  const firstBlink = useRef(true)
-  useEffect(() => {
-    if (firstBlink.current) { firstBlink.current = false; return }
+  useInterval(() => {
+    const was = phase.current % 3 !== 2
+    phase.current += 1
+    const blinkOn = phase.current % 3 !== 2
+    if (blinkOn === was) return
     const G = geo
     if (!G.width) return
     const L = G.L
@@ -175,7 +176,7 @@ export default function RatesPage() {
       g.fillStyle = C('#040200'); g.fillRect(0, 0, G.width, G.contentHeight)
       g.fillStyle = blinkOn ? C('#f3ce0b') : C('#6e6d22'); g.beginPath(); g.ellipse(L + 3, 22, 3, 3, 0, 0, Math.PI * 2); g.fill()
     })
-  }, [blinkOn])
+  }, 500)
 
   function infoIcon(g: CanvasRenderingContext2D, cx: number, cy: number, tipText: string) {
     g.strokeStyle = C('#4f4c45'); g.lineWidth = 1
@@ -186,7 +187,7 @@ export default function RatesPage() {
 
   function paintTop(g: CanvasRenderingContext2D, G: Geo) {
     const L = G.L, W = G.W
-    const on = phase % 3 !== 2
+    const on = phase.current % 3 !== 2
     g.fillStyle = on ? C('#f3ce0b') : C('#6e6d22'); g.beginPath(); g.ellipse(L + 3, 22, 3, 3, 0, 0, Math.PI * 2); g.fill()
     text(g, L + 13, 27, t('economy', 'Interest Rate Probability'), sans(15, 600), C('#eceae7'))
     micro(g, L, 47, t('economy', 'NEXT-MEETING OVERVIEW · 8 CENTRAL BANKS'), C('#75746e'), 9, 2)

@@ -698,15 +698,48 @@ pub fn quant_checks(bars: &[Bar], strategy: &Params, opt: &Options, cancel: Opti
         1 => axes[0].iter().map(|&v| vec![v]).collect(),
         _ => axes[0].iter().flat_map(|&a| axes[1].iter().map(move |&b| vec![a, b])).collect(),
     };
-    let mut variants = vec![];
-    for vals in grid {
-        let settings: Vec<(Tun, f64)> = tun.iter().cloned().zip(vals.iter().copied()).collect();
+    // up to 25 independent backtests: spread over the cores (as pine_strategy's grid), each worker taking the next one;
+    // a superseded run skips those not started yet. Results keep the grid's order, and the first error in that order is
+    // the one returned, as when they ran one after another.
+    let jobs: Vec<(Vec<f64>, bool)> = grid.into_iter().map(|vals| {
         let is_base = tun.iter().zip(&vals).all(|(t, v)| *v == t.base);
-        if stopped() {
-            return Ok(cancelled()); // up to 25 backtests: a superseded run stops between two
+        (vals, is_base)
+    }).collect();
+    let results: Vec<parking_lot::Mutex<Option<anyhow::Result<BtResult>>>> = jobs.iter().map(|_| parking_lot::Mutex::new(None)).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).max(1).min(jobs.len().max(1));
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            let work = || loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= jobs.len() {
+                    break;
+                }
+                if stopped() {
+                    continue;
+                }
+                let (vals, is_base) = &jobs[i];
+                let r = if *is_base {
+                    Ok(BtResult::default())
+                } else {
+                    let settings: Vec<(Tun, f64)> = tun.iter().cloned().zip(vals.iter().copied()).collect();
+                    bt::backtest(bars, &with_params(strategy, &settings), &opt.sub_bars)
+                };
+                *results[i].lock() = Some(r);
+            };
+            // the callers run the checks on large stacks (the AI's backtest thread: 16 MB); the workers get 8 MB
+            if std::thread::Builder::new().name("quant-grid".into()).stack_size(8 << 20).spawn_scoped(sc, work).is_err() {
+                work(); // no thread to be had: this one does the rest
+            }
         }
-        let result = if is_base { BtResult::default() } else { bt::backtest(bars, &with_params(strategy, &settings), &opt.sub_bars)? };
-        variants.push(RunOne { values: vals, is_base, result });
+    });
+    if stopped() {
+        return Ok(cancelled());
+    }
+    let mut variants = vec![];
+    for ((vals, is_base), r) in jobs.into_iter().zip(results) {
+        let Some(r) = r.into_inner() else { return Ok(cancelled()) };
+        variants.push(RunOne { values: vals, is_base, result: r? });
     }
     // costs: double the fees, triple the slippage (at least 0.05% a side), double the spread
     let stress_slip = js_max(or_default(strategy, "slippagePct", 0.05) * 3.0, 0.05);

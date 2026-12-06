@@ -230,6 +230,27 @@ pub fn paired_bootstrap(actual: &[f64], pred_a: &[f64], pred_b: &[f64], classifi
     let hi = (n - block) as i32;
     let mut idx = vec![0usize; n];
     let (mut below, mut above, mut used) = (0usize, 0usize, 0usize);
+    // what every resample reads, worked out once: each row's class (as an index into the sorted classes, so the per-class
+    // shares add up in ba's order) and whether each model got it right; or each row's absolute errors. A resample is then
+    // one pass with no map: the same numbers as ba / mae on the drawn rows, summed in the same order.
+    let fast = if classification {
+        let keys: Vec<i64> = actual.iter().map(|&v| lround(v)).collect();
+        let mut classes = keys.clone();
+        classes.sort_unstable();
+        classes.dedup();
+        let class: Vec<usize> = keys.iter().map(|k| classes.binary_search(k).unwrap_or(0)).collect();
+        let hit_a: Vec<bool> = (0..n).map(|i| lround(pred_a[i]) == keys[i]).collect();
+        let hit_b: Vec<bool> = (0..n).map(|i| lround(pred_b[i]) == keys[i]).collect();
+        Fast::Classes { k: classes.len(), class, hit_a, hit_b }
+    } else {
+        let ea: Vec<f64> = (0..n).map(|i| (actual[i] - pred_a[i]).abs()).collect();
+        let eb: Vec<f64> = (0..n).map(|i| (actual[i] - pred_b[i]).abs()).collect();
+        Fast::Errors { ea, eb }
+    };
+    let (mut cnt, mut ra, mut rb) = (vec![0i64; 0], vec![0i64; 0], vec![0i64; 0]);
+    if let Fast::Classes { k, .. } = &fast {
+        (cnt, ra, rb) = (vec![0; *k], vec![0; *k], vec![0; *k]);
+    }
     for _ in 0..resamples {
         let mut k = 0;
         while k < n {
@@ -241,7 +262,38 @@ pub fn paired_bootstrap(actual: &[f64], pred_a: &[f64], pred_b: &[f64], classifi
                 j += 1;
             }
         }
-        let d = score(pred_a, Some(&idx)) - score(pred_b, Some(&idx));
+        let d = match &fast {
+            Fast::Classes { class, hit_a, hit_b, .. } => {
+                cnt.iter_mut().for_each(|x| *x = 0);
+                ra.iter_mut().for_each(|x| *x = 0);
+                rb.iter_mut().for_each(|x| *x = 0);
+                for &i in &idx {
+                    let c = class[i];
+                    cnt[c] += 1;
+                    ra[c] += hit_a[i] as i64;
+                    rb[c] += hit_b[i] as i64;
+                }
+                let share = |r: &[i64]| {
+                    let (mut sum, mut m) = (0.0, 0usize);
+                    for c in 0..cnt.len() {
+                        if cnt[c] > 0 {
+                            sum += r[c] as f64 / cnt[c] as f64;
+                            m += 1;
+                        }
+                    }
+                    if m == 0 { f64::NAN } else { sum / m as f64 }
+                };
+                share(&ra) - share(&rb)
+            }
+            Fast::Errors { ea, eb } => {
+                let (mut sa, mut sb) = (0.0, 0.0);
+                for &i in &idx {
+                    sa += ea[i];
+                    sb += eb[i];
+                }
+                -(sa / n as f64) - -(sb / n as f64)
+            }
+        };
         if !d.is_finite() {
             continue;
         }
@@ -265,6 +317,11 @@ pub fn paired_bootstrap(actual: &[f64], pred_a: &[f64], pred_b: &[f64], classifi
     };
     out.p = (2.0 * far).min(1.0);
     out
+}
+
+enum Fast {
+    Classes { k: usize, class: Vec<usize>, hit_a: Vec<bool>, hit_b: Vec<bool> },
+    Errors { ea: Vec<f64>, eb: Vec<f64> },
 }
 
 /// Bonferroni: a p-value among `tries` (the trainings that tried the same question on the same market).
@@ -365,4 +422,64 @@ pub fn row_scores(actual: &[f64], predicted: &[f64], classification: bool) -> Ve
         }
     }
     out
+}
+
+#[cfg(test)]
+mod fast_bootstrap_tests {
+    use super::*;
+
+    /// The resampling loop as it was (ba / mae on every drawn row set): the single-pass one must give the same p.
+    fn reference(actual: &[f64], a: &[f64], b: &[f64], cls: bool, block: usize, resamples: usize, seed: u32) -> f64 {
+        let n = actual.len();
+        let score = |p: &[f64], idx: Option<&[usize]>| if cls { ba(actual, p, idx) } else { -mae(actual, p, idx) };
+        let diff = score(a, None) - score(b, None);
+        let block = block.clamp(1, n);
+        let mut rng = Mt19937::new(seed);
+        let hi = (n - block) as i32;
+        let mut idx = vec![0usize; n];
+        let (mut below, mut above, mut used) = (0usize, 0usize, 0usize);
+        for _ in 0..resamples {
+            let mut k = 0;
+            while k < n {
+                let s = rng.uniform(0, hi) as usize;
+                let mut j = 0;
+                while j < block && k < n {
+                    idx[k] = s + j;
+                    k += 1;
+                    j += 1;
+                }
+            }
+            let d = score(a, Some(&idx)) - score(b, Some(&idx));
+            if !d.is_finite() {
+                continue;
+            }
+            used += 1;
+            below += (d <= 0.0) as usize;
+            above += (d >= 0.0) as usize;
+        }
+        let far = if diff > 0.0 { below as f64 / used as f64 } else if diff < 0.0 { above as f64 / used as f64 } else { 1.0 };
+        (2.0 * far).min(1.0)
+    }
+
+    #[test]
+    fn single_pass_matches_the_reference() {
+        let mut x: u64 = 7;
+        let mut rnd = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x % 10_000) as f64 / 10_000.0
+        };
+        for &(n, classes) in &[(300usize, 3i64), (2000, 2), (777, 5)] {
+            let actual: Vec<f64> = (0..n).map(|_| (rnd() * classes as f64).floor()).collect();
+            let a: Vec<f64> = actual.iter().map(|&v| if rnd() < 0.6 { v } else { (rnd() * classes as f64).floor() }).collect();
+            let b: Vec<f64> = actual.iter().map(|&v| if rnd() < 0.5 { v } else { (rnd() * classes as f64).floor() }).collect();
+            let got = paired_bootstrap(&actual, &a, &b, true, 5, 300, 12345);
+            assert_eq!(got.p.to_bits(), reference(&actual, &a, &b, true, 5, 300, 12345).to_bits(), "classes n={n}");
+            let ya: Vec<f64> = actual.iter().map(|v| v + rnd() - 0.5).collect();
+            let yb: Vec<f64> = actual.iter().map(|v| v + 1.2 * (rnd() - 0.5)).collect();
+            let got = paired_bootstrap(&actual, &ya, &yb, false, 7, 300, 12345);
+            assert_eq!(got.p.to_bits(), reference(&actual, &ya, &yb, false, 7, 300, 12345).to_bits(), "errors n={n}");
+        }
+    }
 }

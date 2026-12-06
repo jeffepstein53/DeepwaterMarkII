@@ -4,7 +4,7 @@
 // pages (onPresetLoaded: App), since some pages read their filters once, as they are built.
 //
 // A new filter kept in the settings belongs in FILTERS, so that presets carry it.
-import { get, set } from '../core/settings'
+import { get, set, setMany } from '../core/settings'
 
 /** The header's tabs and sub-tabs hidden (shell/hidden). */
 const TABS = ['ui.hidden']
@@ -61,10 +61,9 @@ export function onPresetLoaded(f: () => void) { loaded = f; return () => { if (l
 export function loadPreset(name: string): boolean {
   const p = presets().find((x) => x.name === name)
   if (!p) return false
-  for (const k of PRESET_KEYS) {
-    const v = k in p.values ? p.values[k] : null
-    set(k, v === undefined ? null : v)
-  }
+  const values: Record<string, unknown> = {}
+  for (const k of PRESET_KEYS) values[k] = k in p.values && p.values[k] !== undefined ? p.values[k] : null
+  setMany(values)
   loaded?.()
   return true
 }

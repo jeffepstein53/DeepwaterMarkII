@@ -146,10 +146,14 @@ fn write_atomic_mode(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::R
         std::fs::create_dir_all(parent)?;
     }
     drop_link(path);
+    // one temporary file per write, not per process: two writes of the same file at once (two tasks) would otherwise
+    // share it, one truncating or renaming away the other's text
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let tmp = path.with_extension(format!(
-        "{}tmp{}",
+        "{}tmp{}-{}",
         path.extension().and_then(|e| e.to_str()).map(|e| format!("{e}.")).unwrap_or_default(),
-        std::process::id()
+        std::process::id(),
+        SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);

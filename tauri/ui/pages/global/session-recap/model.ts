@@ -70,6 +70,7 @@ export class Model {
   series: Series[] = ASSETS.map((a) => ({ symbol: a.symbol, interval: '15m', range: '60d', bars: [], error: '', stale: false, timezone: '' }))
   pending = 0; ok = 0; started = false; error = ''
   private gen = 0
+  private fullAt: number[] = []
   loaded() { return this.pending === 0 && this.started }
   /** (Re)fetches the 12 series; live → short cache. Calls changed() once, when all the series have answered. */
   load(live: boolean, changed: () => void) {
@@ -77,10 +78,19 @@ export class Model {
     this.pending = ASSETS.length
     this.ok = 0; this.error = ''
     const gen = ++this.gen
+    // a live refresh of a series loaded fully in the last 4 days asks only for its last 5 days (a few hundred bars, not
+    // ~4000) and puts them over the end of what it has
+    const now = Date.now()
     ASSETS.forEach((a, i) => {
-      candles(a.symbol, '15m', '60d', live ? 90 : 900).then((s) => s, (e) => ({ ...this.series[i], bars: [], error: String(e?.message ?? e) } as Series)).then((s) => {
+      const had = this.series[i], tail = live && had.bars.length > 0 && now - (this.fullAt[i] ?? 0) < 4 * 86400_000
+      candles(a.symbol, '15m', tail ? '5d' : '60d', live ? 90 : 900).then((s) => {
+        if (!tail || s.error || !s.bars.length) return s
+        const first = s.bars[0].t
+        return { ...s, range: had.range, bars: had.bars.filter((b) => b.t < first).concat(s.bars) }
+      }, (e) => ({ ...this.series[i], bars: [], error: String(e?.message ?? e) } as Series)).then((s) => {
         if (gen !== this.gen) return
         const good = !s.error && s.bars.length > 0
+        if (good && !tail) this.fullAt[i] = now
         if (good || !this.series[i].bars.length) this.series[i] = s
         if (!good && !this.error) this.error = a.name + ': ' + s.error
         this.ok = this.series.filter((x) => !x.error && x.bars.length).length

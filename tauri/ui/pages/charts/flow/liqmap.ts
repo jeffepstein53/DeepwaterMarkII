@@ -8,7 +8,7 @@
 import type { ISeriesApi, SeriesType, SeriesAttachedParameter, Time, IPrimitivePaneView, ISeriesPrimitive } from 'lightweight-charts'
 import { call } from '../../../core/ipc'
 import type { ChartPane } from '../pane'
-import { tr, tx, tfSeconds } from '../util'
+import { base64Bytes, tr, tx, tfSeconds } from '../util'
 import { v, withAlpha } from '../style'
 
 /** parts: the legend's status, [English template, args…] each (joined by " · "); dots: [timeMs, price, qty, 1 long liquidated / 0 short]. */
@@ -71,7 +71,7 @@ export class LiqMapLayer implements ISeriesPrimitive<Time> {
       this.dots = f.dots ?? []
       this.error = ''
       if (f.ready && f.cols && f.rows) {
-        const bytes = Uint8Array.from(atob(f.idx), (c) => c.charCodeAt(0))
+        const bytes = base64Bytes(f.idx)
         const img = new ImageData(f.cols, f.rows), d = img.data
         for (let i = 0; i < bytes.length; i++) {
           const c = f.colours[bytes[i]], o = i * 4

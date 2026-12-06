@@ -295,7 +295,15 @@ fn state() -> &'static Mutex<Option<RiskData>> {
 /// Fetches the inputs (a cached answer younger than ttl is used) and recomputes. Concurrent callers share one load.
 pub async fn load(ttl: u64) -> RiskData {
     static L: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    let asked = Utc::now();
     let _g = L.get_or_init(Default::default).lock().await;
+    // a load that ended while this caller waited for its turn is this caller's answer too (the page, the background
+    // tick and a preload asking at once: one load, one event), as cot::history does
+    if let Some(d) = state().lock().clone() {
+        if d.updated.map(|u| u >= asked).unwrap_or(false) {
+            return d;
+        }
+    }
     let series = futures::future::join_all(INPUTS.iter().map(|s| dw_market::candles::candles(s, "1d", "5y", Some(ttl)))).await;
     let mut inp = HashMap::new();
     for (k, ser) in INPUTS.iter().zip(series) {

@@ -872,6 +872,26 @@ pub async fn image(url: &str) -> Option<String> {
     if let Some(d) = image_cache().lock().1.get(url) {
         return Some(d.clone());
     }
+    // the same picture asked twice at once (the split view, a page built again) is downloaded once: the second waits for
+    // the first and finds it in the cache
+    static IN_FLIGHT: OnceLock<Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    let flights = IN_FLIGHT.get_or_init(Default::default);
+    let one = flights.lock().entry(url.to_string()).or_default().clone();
+    let _same = one.lock().await;
+    struct Leave<'a>(&'a Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>, &'a str);
+    impl Drop for Leave<'_> {
+        fn drop(&mut self) {
+            let mut m = self.0.lock();
+            // the last one out removes the entry (the map holds one Arc, each waiter another)
+            if m.get(self.1).map(|a| std::sync::Arc::strong_count(a) <= 2).unwrap_or(false) {
+                m.remove(self.1);
+            }
+        }
+    }
+    let _leave = Leave(flights, url);
+    if let Some(d) = image_cache().lock().1.get(url) {
+        return Some(d.clone());
+    }
     // a page of stories asks for many at once: a few at a time
     static GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
     let _turn = GATE.acquire().await.ok()?;

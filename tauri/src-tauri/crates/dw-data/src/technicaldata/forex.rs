@@ -357,12 +357,15 @@ impl ForexCollector {
         if t.need_hour && self.store.state(market, 3600).count > 0 {
             for &tf in &t.derived_tfs {
                 if self.store.state(market, tf).count == 0 {
-                    let hours = self.store.range(market, 3600, 0, i64::MAX, -1);
-                    let until = hours.last().map(|h| h.t + 3600).unwrap_or(0);
-                    let agg = aggregate(&hours, tf, until);
-                    if !agg.is_empty() {
-                        let _ = self.store.add(market, tf, agg);
-                    }
+                    // every stored hour since 2003 (~140k rows) read and folded: not on an async worker's time
+                    off_worker(|| {
+                        let hours = self.store.range(market, 3600, 0, i64::MAX, -1);
+                        let until = hours.last().map(|h| h.t + 3600).unwrap_or(0);
+                        let agg = aggregate(&hours, tf, until);
+                        if !agg.is_empty() {
+                            let _ = self.store.add(market, tf, agg);
+                        }
+                    });
                 }
             }
         }
@@ -459,7 +462,7 @@ impl ForexCollector {
                     }
                 };
                 me.set_status(trf("data", "%1: hours of %2 (Dukascopy's monthly files)", &[t.inst.symbol, &f.day.format("%Y-%m").to_string()]));
-                me.write_hours(t, &bars, day_start(f.day + Duration::days(1)));
+                off_worker(|| me.write_hours(t, &bars, day_start(f.day + Duration::days(1))));
                 t.hours = f.day;
                 let _ = me.store.set_meta(&key("hours", &m), &iso(f.day));
                 *me.st.lock().files.entry(m).or_insert(0) += 1;
@@ -521,7 +524,7 @@ impl ForexCollector {
                 };
                 me.set_status(trf("data", "%1: hours of %2 (Dukascopy's minute files)", &[t.inst.symbol, &iso(f.day)]));
                 let end = day_start(f.day + Duration::days(1));
-                me.write_hours(t, &aggregate(&minutes, 3600, end), end);
+                off_worker(|| me.write_hours(t, &aggregate(&minutes, 3600, end), end));
                 t.recent = Some(f.day);
                 let _ = me.store.set_meta(&key("recent", &m), &iso(f.day));
                 *me.st.lock().files.entry(m).or_insert(0) += 1;
@@ -775,5 +778,14 @@ impl ForexCollector {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         false
+    }
+}
+
+/// Runs blocking work (a wait for the store's writer, a long read) from async code without holding up an async worker:
+/// on the multi-thread runtime its other tasks move to other workers meanwhile (block_in_place); elsewhere it just runs.
+fn off_worker<R>(f: impl FnOnce() -> R) -> R {
+    match tokio::runtime::Handle::try_current() {
+        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(f),
+        _ => f(),
     }
 }

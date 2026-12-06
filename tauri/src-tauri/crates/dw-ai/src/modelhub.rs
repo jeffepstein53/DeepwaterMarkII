@@ -466,6 +466,22 @@ async fn run_download(key: String, gen: u64) {
             Ok(f) => f,
             Err(e) => return fail(&key, &e.to_string()),
         };
+        // the SHA-256 computed as the bytes arrive, so a finished download is not read again (several GB) to verify it;
+        // a resumed .part's prefix is read once now
+        let mut hasher = if append {
+            let pp2 = pp.clone();
+            tokio::task::spawn_blocking(move || {
+                let mut h = Sha256::new();
+                let mut f = std::fs::File::open(&pp2).ok()?;
+                std::io::copy(&mut f, &mut h).ok()?;
+                Some(h)
+            })
+            .await
+            .ok()
+            .flatten()
+        } else {
+            Some(Sha256::new())
+        };
         let mut resp = resp;
         let mut rate_t = std::time::Instant::now();
         let mut rate_b = 0i64;
@@ -478,6 +494,9 @@ async fn run_download(key: String, gen: u64) {
                 Ok(Some(chunk)) => {
                     if let Err(e) = out.write_all(&chunk).await {
                         return fail(&key, &e.to_string());
+                    }
+                    if let Some(h) = hasher.as_mut() {
+                        h.update(&chunk);
                     }
                     rate_b += chunk.len() as i64;
                     let el = rate_t.elapsed().as_millis();
@@ -508,6 +527,9 @@ async fn run_download(key: String, gen: u64) {
         }
         let _ = out.flush().await;
         drop(out);
+        if let Some(h) = hasher {
+            digests().lock().insert(key.clone(), hex::encode(h.finalize()));
+        }
         return verify_and_install(key, false).await;
     }
 }
@@ -548,6 +570,12 @@ fn restart_from_zero(key: &str) {
     finish_active(key);
 }
 
+/// The SHA-256 of downloads that just finished, computed while they arrived (download → verify_and_install).
+fn digests() -> &'static parking_lot::Mutex<std::collections::HashMap<String, String>> {
+    static D: OnceLock<parking_lot::Mutex<std::collections::HashMap<String, String>>> = OnceLock::new();
+    D.get_or_init(Default::default)
+}
+
 async fn verify_and_install(key: String, restart_on_mismatch: bool) {
     let Some((repo, file, expected, license)) = find(&key, |d| {
         d.state = DlState::Verifying;
@@ -556,16 +584,20 @@ async fn verify_and_install(key: String, restart_on_mismatch: bool) {
     notify("downloads");
     let pp = part_path(&repo, &file);
     let pp2 = pp.clone();
-    let got = tokio::task::spawn_blocking(move || {
-        let mut f = std::fs::File::open(&pp2).ok()?;
-        let mut h = Sha256::new();
-        std::io::copy(&mut f, &mut h).ok()?;
-        Some(hex::encode(h.finalize()))
-    })
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or_default();
+    let known = digests().lock().remove(&key);
+    let got = match known {
+        Some(d) => d,
+        None => tokio::task::spawn_blocking(move || {
+            let mut f = std::fs::File::open(&pp2).ok()?;
+            let mut h = Sha256::new();
+            std::io::copy(&mut f, &mut h).ok()?;
+            Some(hex::encode(h.finalize()))
+        })
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default(),
+    };
     if find(&key, |_| ()).is_none() {
         return finish_active(&key); // cancelled while verifying: the queue must not stall
     }

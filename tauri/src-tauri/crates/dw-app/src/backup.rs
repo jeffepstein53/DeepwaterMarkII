@@ -122,7 +122,9 @@ pub fn run_now() {
     });
 }
 
+/// The settings file, with the changes of the last instant written first (they are coalesced: dw_core::settings).
 fn settings_file() -> PathBuf {
+    dw_core::settings::flush();
     match dw_core::paths::profile_dir() {
         Some(p) => p.join("settings.json"),
         None => dw_core::paths::data("").join("settings.json"),

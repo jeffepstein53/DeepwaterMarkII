@@ -413,7 +413,11 @@ fn picker_items() -> Vec<PickerItem> {
 pub fn register(r: &mut Registry) {
     // local inputs, not network sources (the Sources graph draws them as such)
     r.on_start(|| {
-        let _ = journal(); // loaded at launch: a load problem is ready for the first visit
+        // loaded at launch (a load problem is ready for the first visit), off the start: the window does not wait for a
+        // journal of thousands of trades to be read; a call that comes first waits for the same load (OnceLock)
+        tokio::task::spawn_blocking(|| {
+            let _ = journal();
+        });
         bridge::start(); // live MT4/MT5/cTrader sync runs from launch, not from the first visit
     });
 

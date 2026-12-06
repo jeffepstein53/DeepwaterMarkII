@@ -225,10 +225,16 @@ fn recorded(e: &Event, base: &Series) -> Series {
     s
 }
 
+/// [`recorded`] on a blocking thread: it reads the recorded calendar weeks from disk.
+async fn recorded_off(e: &Event, base: &Series) -> Series {
+    let (e2, b2) = (e.clone(), base.clone());
+    tokio::task::spawn_blocking(move || recorded(&e2, &b2)).await.unwrap_or_else(|_| recorded(e, base))
+}
+
 /// The release history of the event's indicator.
 pub async fn fetch(e: &Event) -> Series {
     let base = Series { title: e.name.clone(), country: calendar::country_of(&e.currency), ..Default::default() };
-    let Some(d) = def_for(e) else { return recorded(e, &base) };
+    let Some(d) = def_for(e) else { return recorded_off(e, &base).await };
     let now = Utc::now().timestamp_millis();
     {
         let mut c = cache().lock();
@@ -286,7 +292,7 @@ pub async fn fetch(e: &Event) -> Series {
         }
     }
     if s.values.is_empty() {
-        s = recorded(e, &base);
+        s = recorded_off(e, &base).await;
         if !err.is_empty() && s.values.is_empty() {
             s.error = trf("news", "Official series unavailable (%1).", &[&err]);
         }

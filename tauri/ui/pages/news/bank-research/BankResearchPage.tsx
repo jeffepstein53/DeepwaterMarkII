@@ -5,7 +5,7 @@
 // DW_GLOBE_LON=<deg> freezes the globe.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { openWebLink } from '../../../core/ipc'
-import { hook, useEvent, useInterval, useAnimationFrame, usePageActive, usePageFocused } from '../../../core/page'
+import { hook, useInterval, useAnimationFrame, usePageActive, usePageFocused, useShownEvent } from '../../../core/page'
 import { useThemeRevision } from '../../../core/theme'
 import { banks as banksApi, research, typeLabel, type Bank, type Note, type Assets, type Filing, type ResearchInfo } from '../../../api/banks'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
@@ -173,8 +173,8 @@ export default function BankResearchPage() {
     loadNotes(); loadAssets()
   }, [active, loadNotes, loadAssets])
   useEffect(() => { if (tab === 3) banksApi.filings().then(setFilings).catch(() => {}) }, [tab])
-  useEvent('research', loadNotes)
-  useEvent<{ kind: string }>('banks', (e) => { if (e?.kind === 'assets') loadAssets(); else if (e?.kind === 'filings') { banksApi.filings().then(setFilings).catch(() => {}); loadNotes() } })
+  useShownEvent('research', loadNotes)
+  useShownEvent<{ kind: string }>('banks', (e) => { if (e?.kind === 'assets') loadAssets(); else if (e?.kind === 'filings') { banksApi.filings().then(setFilings).catch(() => {}); loadNotes() } })
 
   // blink (500 ms) and the globe (15 fps)
   useInterval(() => { blink.on = !blink.on; strip.update(); registry.update(); blink.subs.forEach((f) => f()) }, 500)

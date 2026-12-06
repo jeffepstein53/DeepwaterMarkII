@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../economy.css'
 import { t } from '../../../core/i18n'
-import { hook, useEvent, useInterval, usePageActive, useRpc } from '../../../core/page'
+import { hook, Ticker, useEvent, useInterval, usePageActive, useRpc, useShownEvent } from '../../../core/page'
 import { get, set } from '../../../core/settings'
 import { onAccent } from '../../../core/theme'
 import { economies, groups, macroSnapshot, macroStatus, toggleWatch, watchlist, macroEnsure, type Economy, type Group, type Ind } from '../../../api/macro'
@@ -20,12 +20,13 @@ const GROUPS: Group[] = ['G20', 'America', 'Europe', 'Africa', 'Asia', 'Oceania'
 
 export default function MacroPage() {
   const active = usePageActive()
-  const [phase, setPhase] = useState(0)
-  useInterval(() => setPhase((p) => p + 1), 500)
-  const on = phase % 2 === 0
+  // the blinking dots and cursors: one clock for both; the top bar (Ticker) and the registry's title band are painted
+  // again, the page is not rendered again twice a second
+  const t0 = useRef(performance.now())
+  const phaseNow = () => Math.floor((performance.now() - t0.current) / 500)
   const [rev, setRev] = useState(0)
-  useEvent('macro', () => setRev((r) => r + 1))
-  useEvent('centralbanks', () => setRev((r) => r + 1))
+  useShownEvent('macro', () => setRev((r) => r + 1))
+  useShownEvent('centralbanks', () => setRev((r) => r + 1))
   useEffect(() => { if (active) macroEnsure().catch(() => {}) }, [active])
   const status = useRpc<Awaited<ReturnType<typeof macroStatus>>>('macro.status', { deep: false }, [rev], 30_000)
   const all = useRpc<Economy[]>('macro.economies', {}, [])
@@ -85,7 +86,8 @@ export default function MacroPage() {
   }
 
   // ---------------------------------------------------------------------------------------------- top bar
-  const paintTop = (g: CanvasRenderingContext2D, w: number, h: number) => {
+  const paintTop = (g: CanvasRenderingContext2D, w: number, h: number, phase: number) => {
+    const on = phase % 2 === 0
     const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, C('#150f03')); gr.addColorStop(1, C('#0d0800'))
     g.fillStyle = gr; g.fillRect(0, 0, w, h)
     g.fillStyle = C('#444124'); g.fillRect(0, h - 1, w, 1)
@@ -137,12 +139,15 @@ export default function MacroPage() {
   }
   // the registry's title dot and cursor blink: only its title band is painted again (the paint clipped), not the list
   const regHandle = useRef<((r?: Rect) => void) | null>(null)
-  const firstBlink = useRef(true)
-  useEffect(() => {
-    if (firstBlink.current) { firstBlink.current = false; return }
-    regHandle.current?.(R(0, 0, regBox.w, 34 * k))
-  }, [on, phase % 3])
+  const regPhase = useRef(0)
+  useInterval(() => {
+    const p = phaseNow(), was = regPhase.current
+    if (p === was) return
+    regPhase.current = p
+    if (p % 2 !== was % 2 || (p % 3 === 2) !== (was % 3 === 2)) regHandle.current?.(R(0, 0, regBox.w, 34 * k))
+  }, 500)
   const paintReg = (g: CanvasRenderingContext2D) => {
+    const phase = regPhase.current, on = phase % 2 === 0
     g.fillStyle = C('#060401'); g.fillRect(0, 0, regBox.w, regBox.h)
     g.save(); g.scale(k, k)
     const [mx, my] = reg.current.mouse
@@ -260,8 +265,9 @@ export default function MacroPage() {
   return (
     <div className="eco-page eco-macro" ref={root} onClick={() => menu && setMenu(null)}>
       <div className="eco-topbar-box">
-        <Painted box={R(0, 0, W, 36)} paint={paintTop} deps={[on, phase % 3, cov?.economies, cov?.monthly, cov?.liveFeeds]}
-          tip={() => t('economy', 'Economies in the registry · economies with monthly official series · economies with a daily policy-rate feed (central bank or BIS; the euro area counts once)')} />
+        <Ticker ms={500}>{() => { const phase = phaseNow(); return (
+        <Painted box={R(0, 0, W, 36)} paint={(g, w, h) => paintTop(g, w, h, phase)} deps={[phase % 2, phase % 3, cov?.economies, cov?.monthly, cov?.liveFeeds]}
+          tip={() => t('economy', 'Economies in the registry · economies with monthly official series · economies with a daily policy-rate feed (central bank or BIS; the euro area counts once)')} />) }}</Ticker>
       </div>
       <div className="eco-stack">
         <div className="eco-globeview" hidden={!!file}>

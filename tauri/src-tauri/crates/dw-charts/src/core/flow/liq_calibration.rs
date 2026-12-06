@@ -400,10 +400,23 @@ pub fn calibrate(input: &LiqInput, base: &LiqParams, events: &[LiqEvent], top_sh
     c.rank_test_default = def.test_rank.rank;
     let all = calibration_mixes();
     c.candidates = all.len() as i32;
+    // the mixes are independent: scored over the cores, then read in their order, so the tie rule is unchanged
+    let scored: Vec<parking_lot::Mutex<Option<StreamScores>>> = all.iter().map(|_| parking_lot::Mutex::new(None)).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(all.len().max(1));
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(m) = all.get(i) else { break };
+                *scored[i].lock() = Some(score(m));
+            });
+        }
+    });
     let mut best_rank = -1.0;
     let mut best_s = StreamScores::default();
-    for m in &all {
-        let s = score(m);
+    for (m, s) in all.iter().zip(scored) {
+        let s = s.into_inner().unwrap_or_default();
         if s.train_rank.rank > best_rank + 1e-12 {
             // ties: the first one tried keeps it
             best_rank = s.train_rank.rank;

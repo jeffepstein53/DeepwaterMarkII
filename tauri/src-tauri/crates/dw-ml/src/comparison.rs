@@ -226,10 +226,44 @@ fn score_of(it: &Item) -> Score {
 #[derive(Default)]
 struct Cache {
     preds: HashMap<String, cmp::Preds>,
+    /// Each run's bootstraps (against its no skill, against persistence), done once: a run can sit in two groups.
+    stats: HashMap<String, (f64, VsPersistence)>,
 }
 impl Cache {
     fn of(&mut self, it: &Item) -> &cmp::Preds {
         self.preds.entry(it.id.clone()).or_insert_with(|| cmp::read_predictions(&it.predictions))
+    }
+    /// Reads the predictions of the runs that will be scored and does their bootstraps, the runs spread over the cores
+    /// (each is independent and seeded: the results are those of one run after another).
+    fn warm(&mut self, items: &[Item]) {
+        let mut seen = HashSet::new();
+        let todo: Vec<&Item> = items
+            .iter()
+            .filter(|it| matches!(kind_of(it), Kind::Predict | Kind::Probe) && !self.stats.contains_key(&it.id) && seen.insert(it.id.clone()))
+            .collect();
+        if todo.is_empty() {
+            return;
+        }
+        type Done = (String, cmp::Preds, f64, VsPersistence);
+        let out: Vec<parking_lot::Mutex<Option<Done>>> = todo.iter().map(|_| parking_lot::Mutex::new(None)).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(todo.len());
+        let cached = &self.preds;
+        std::thread::scope(|sc| {
+            for _ in 0..threads {
+                sc.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(it) = todo.get(i) else { break };
+                    let p = cached.get(&it.id).cloned().unwrap_or_else(|| cmp::read_predictions(&it.predictions));
+                    let (np, vp) = (p_vs_no_skill_of(it, &p), vs_persistence_of(it, &p));
+                    *out[i].lock() = Some((it.id.clone(), p, np, vp));
+                });
+            }
+        });
+        for (id, p, np, vp) in out.into_iter().filter_map(|m| m.into_inner()) {
+            self.stats.insert(id.clone(), (np, vp));
+            self.preds.insert(id, p);
+        }
     }
 }
 fn resamples(rows: usize) -> usize {
@@ -244,7 +278,12 @@ const SEED: u32 = 12345;
 /// A run against its no skill, on its own test rows: the no_skill column when the file has it, else the constant from
 /// result.json; NaN when neither is known.
 fn p_vs_no_skill(it: &Item, cache: &mut Cache) -> f64 {
-    let p = cache.of(it).clone();
+    if let Some((np, _)) = cache.stats.get(&it.id) {
+        return *np;
+    }
+    p_vs_no_skill_of(it, cache.of(it))
+}
+fn p_vs_no_skill_of(it: &Item, p: &cmp::Preds) -> f64 {
     if !p.ok() {
         return NAN;
     }
@@ -262,14 +301,20 @@ fn p_vs_no_skill(it: &Item, cache: &mut Cache) -> f64 {
     cmp::paired_bootstrap(&p.actual, &p.predicted, &reference, cls, it.horizon.max(5) as usize, resamples(p.actual.len()), SEED).p
 }
 
+#[derive(Clone, Copy)]
 struct VsPersistence {
     score: f64,
     edge: f64,
     p: f64,
 }
 fn vs_persistence(it: &Item, cache: &mut Cache) -> VsPersistence {
+    if let Some((_, vp)) = cache.stats.get(&it.id) {
+        return *vp;
+    }
+    vs_persistence_of(it, cache.of(it))
+}
+fn vs_persistence_of(it: &Item, p: &cmp::Preds) -> VsPersistence {
     let mut v = VsPersistence { score: NAN, edge: NAN, p: NAN };
-    let p = cache.of(it).clone();
     if !p.ok() || p.persistence.len() != p.actual.len() {
         return v;
     }
@@ -773,6 +818,7 @@ pub fn similar_to(run_id: &str) -> Vec<String> {
 
 pub fn build(inp: &Input) -> Report {
     let mut cache = Cache::default();
+    cache.warm(&inp.items);
     let mut rep = Report { compared: inp.items.len() as i64, left_out: inp.left_out.clone(), ..Default::default() };
     let mut placed: HashSet<String> = HashSet::new();
     let items = &inp.items;

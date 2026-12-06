@@ -198,6 +198,10 @@ export class ChartPane {
   private loadToken = 0
   private renderSeq = 0
   private indSeq = 0
+  // the bars Rust keeps for this pane's indicators (charts.computeMany keep): the last ones sent, and their version
+  private keptKey = newUid()
+  private kept: { ver: number; sent: Bar[] } = { ver: 0, sent: [] }
+  private static keptSeq = 0
   private hoverIndex = -1
   private barColorAt = new Map<number, string>()
   private kagiColors: string[] = []
@@ -207,6 +211,7 @@ export class ChartPane {
   private liveStoppedAt = 0
   private gapReloadBar = 0
   private lastFull = 0
+  private fullTimer = 0
   private mtfCheckedAt = 0
   private replayTimer = 0
   private replayStartedAt = 0
@@ -631,13 +636,30 @@ export class ChartPane {
         } else plain.push(ind)
       }
       if (plain.length) {
-        jobs.push(api.computeMany(plain.map((x) => ({ key: x.uid, id: x.id, params: x.params || {} })), { bars }, opts).then((r) => { Object.assign(out, r) }, (e) => {
+        jobs.push(this.computeKept(plain.map((x) => ({ key: x.uid, id: x.id, params: x.params || {} })), bars, opts).then((r) => { Object.assign(out, r) }, (e) => {
           for (const x of plain) out[x.uid] = { error: String(e?.message ?? e) }
         }))
       }
       await Promise.all(jobs)
     }
     return out
+  }
+
+  /** computeMany on bars Rust keeps from the last call: only those from the first one that changed are sent (a live
+   *  tick: the last one or two), not the whole history every 1.5 s. Bars are compared by identity (a tick replaces the
+   *  object). Rust answers __resend when its copy is not the one this call builds on: then they are all sent. */
+  private async computeKept(items: { key: string; id: string; params: Record<string, any> }[], bars: Bar[], opts: { chart: boolean; chartSymbol: string }) {
+    const k = this.kept
+    let from = 0
+    if (k.ver) { const n = Math.min(k.sent.length, bars.length); while (from < n && k.sent[from] === bars[from]) from++ }
+    const send = (from: number, base: number) => {
+      const ver = ++ChartPane.keptSeq
+      this.kept = { ver, sent: bars.slice() }
+      return api.computeMany(items, { bars: from ? bars.slice(from) : bars }, { ...opts, keep: { key: this.keptKey, base, ver, from } })
+    }
+    let r = await send(from, from ? k.ver : 0)
+    if ((r as any).__resend) r = await send(0, 0)
+    return r
   }
 
   private async loadMtf(tf: string) {
@@ -1100,10 +1122,18 @@ export class ChartPane {
       this.mtfCheckedAt = now
       for (const [tf, hh] of Object.entries(this.mtf)) if (now - hh.at > 60000) { delete this.mtf[tf]; void this.loadMtf(tf) }
     }
-    if (!simple || now - this.lastFull > 1500) {
+    if (simple && now - this.lastFull > 1500) {
       this.lastFull = now
-      if (simple) { void this.renderIndicators(); this.updateLegend(this.hoverIndex) }
-      else void this.render(false)
+      void this.renderIndicators(); this.updateLegend(this.hoverIndex)
+    } else if (!simple && !this.fullTimer) {
+      // a transformed type (Renko, Kagi, Heikin Ashi…) is built again with its indicators: once a second at most, the
+      // last tick always drawn (a busy market sends several a second)
+      this.fullTimer = window.setTimeout(() => {
+        this.fullTimer = 0
+        if (this.destroyed) return
+        this.lastFull = Date.now()
+        void this.render(false)
+      }, Math.max(0, this.lastFull + 1000 - now))
     }
     this.flow.onLive()
   }
@@ -1261,6 +1291,7 @@ export class ChartPane {
     this.destroyed = true
     this.sizeObs?.disconnect()
     clearTimeout(this.retryTimer)
+    clearTimeout(this.fullTimer)
     this.stopLive()
     clearInterval(this.replayTimer)
     this.flow.destroy()

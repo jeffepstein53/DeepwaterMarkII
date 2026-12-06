@@ -28,9 +28,6 @@ pub struct Quote {
     pub time: i64,
     pub currency: String,
     pub exchange_tz: String,
-    /// Today's intraday 5-minute closes (UTC seconds).
-    pub spark_t: Vec<i64>,
-    pub spark: Vec<f64>,
     /// From a cached answer served because the poll failed (offline): not a live quote.
     pub stale: bool,
 }
@@ -63,6 +60,9 @@ fn now_ms() -> i64 {
 pub(crate) fn start() {
     tokio::spawn(async {
         let mut tick = tokio::time::interval(std::time::Duration::from_millis(INTERVAL_MS));
+        // a poll that took longer than the interval (a busy Yahoo queue) is followed by the next one a full interval
+        // later, not by catch-up polls back to back
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         tick.tick().await;
         loop {
             tick.tick().await;
@@ -80,8 +80,10 @@ async fn poll() {
         }
         s.into_iter().map(|a| yahoo_of(&a)).collect()
     };
+    // the symbols of pages on screen: ahead of the host's ordinary queue (a Technical Heatmap scan queues ~150 Yahoo
+    // charts; behind them the quotes would be a minute late). About 7 requests every 20 s.
     if !want.is_empty() {
-        request(want, true, false).await;
+        request(want, true, true).await;
     }
 }
 
@@ -144,8 +146,9 @@ pub async fn set_active(owner: &str, active: bool) {
     if !fresh.is_empty() {
         tokio::spawn(async move { request(fresh, false, urgent).await });
     }
+    // a page coming back on screen: its refresh goes ahead like the poll's
     if !stale.is_empty() {
-        tokio::spawn(async move { request(stale, true, false).await });
+        tokio::spawn(async move { request(stale, true, true).await });
     }
 }
 
@@ -217,21 +220,14 @@ async fn request(symbols: Vec<String>, force: bool, priority: bool) {
         }
         changed
     });
-    for c in futures_join(futs).await {
+    // all chunks queue at once (net's per-host queue still sends them one by one, paced): awaited in turn, each would
+    // join the queue only once the previous had answered, behind everything queued meanwhile
+    for c in futures::future::join_all(futs).await {
         all_changed.extend(c);
     }
     if batch && !all_changed.is_empty() {
         dw_core::events::emit("quotes", serde_json::json!({ "quotes": all_changed }));
     }
-}
-
-async fn futures_join<F: std::future::Future>(futs: impl Iterator<Item = F>) -> Vec<F::Output> {
-    let mut out = vec![];
-    // chunks go through net's per-host queue anyway; awaiting them in order keeps one task
-    for f in futs {
-        out.push(f.await);
-    }
-    out
 }
 
 fn absorb(rep: &net::Reply) -> Vec<Quote> {
@@ -277,14 +273,7 @@ fn absorb(rep: &net::Reply) -> Vec<Quote> {
         q.time = m.get("regularMarketTime").and_then(|x| x.as_f64()).unwrap_or(0.0) as i64;
         q.currency = m.get("currency").and_then(|x| x.as_str()).unwrap_or("").into();
         q.exchange_tz = m.get("exchangeTimezoneName").and_then(|x| x.as_str()).unwrap_or("").into();
-        let ts: &[serde_json::Value] = r0["timestamp"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
-        let cl: &[serde_json::Value] = r0.pointer("/indicators/quote/0/close").and_then(|c| c.as_array()).map(|a| a.as_slice()).unwrap_or(&[]);
-        for (t, c) in ts.iter().zip(cl.iter()) {
-            if let (Some(t), Some(c)) = (t.as_f64(), c.as_f64()) {
-                q.spark_t.push(t as i64);
-                q.spark.push(c);
-            }
-        }
+        // the answer's 5-minute closes are not kept: nothing draws them, and they were ~95% of every quote pushed
         if q.price.is_none() {
             continue;
         }
@@ -311,10 +300,14 @@ pub async fn daily_closes(symbols: &[String], range: &str) -> Vec<DailyCloses> {
     y.sort();
     y.dedup();
     let mut out = vec![];
-    for chunk in y.chunks(20) {
+    // the chunks queue together (see request), read in their order
+    let reps = futures::future::join_all(y.chunks(20).map(|chunk| {
         let mut u = url::Url::parse("https://query1.finance.yahoo.com/v7/finance/spark").unwrap();
         u.query_pairs_mut().append_pair("symbols", &chunk.join(",")).append_pair("range", range).append_pair("interval", "1d");
-        let rep = net::fetch(net::Request::get(u.to_string()).ttl(1800)).await;
+        net::fetch(net::Request::get(u.to_string()).ttl(1800))
+    }))
+    .await;
+    for rep in reps {
         if !rep.ok() {
             continue;
         }

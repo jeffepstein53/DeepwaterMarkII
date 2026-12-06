@@ -57,6 +57,10 @@ pub fn keep_aside(name: &str) -> Option<PathBuf> {
 /// when nothing was saved). A state.json that exists but can't be read or parsed is never merged into: an unparsable
 /// one is copied aside and removed, so the next save starts afresh (audit D22).
 pub fn merge_state(patch: &Map<String, Value>) -> (Map<String, Value>, Option<String>) {
+    // one save at a time (the page's statePut and the local API's PUT /api/state can meet): read, merged and written as
+    // one step, so neither loses the other's change
+    static SAVING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _one = SAVING.lock();
     let (old, rs) = read("state", Value::Object(Map::new()));
     match rs {
         ReadState::Unparsable => {

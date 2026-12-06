@@ -275,10 +275,9 @@ export function AssetFile({ iso, onClose, rev, top = 36 }: { iso: string; onClos
     }, delay)
     return () => clearTimeout(id)
   }, [])
-  // blink of the caret after ASSET FILE
-  const [blink, setBlink] = useState(0)
-  useInterval(() => setBlink((b) => b + 1), 500)
-  const on = blink % 2 === 0
+  // blink of the caret after ASSET FILE: only its square is painted again (below), not the whole file twice a second
+  const blink = useRef(0)
+  const caretX = useRef(-1)
 
   const info = (i: Ind) => sh?.indicators.find((x) => x.info.ind === i)
   const series = (i: Ind): MacroSeries | undefined => { const s = info(i)?.series; return s && s.pts.length ? s : undefined }
@@ -345,7 +344,8 @@ export function AssetFile({ iso, onClose, rev, top = 36 }: { iso: string; onClos
     const [mx, my] = mouse
     // header
     const adv = micro(g, o.x - 1, 33, t('economy', 'ASSET FILE'), C('#58554d'), 10, 4)
-    if (on) { g.fillStyle = eco.amber(); g.fillRect(o.x + adv + 3, 24, 6, 11) }
+    caretX.current = o.x + adv + 3
+    if (blink.current % 2 === 0) { g.fillStyle = eco.amber(); g.fillRect(caretX.current, 24, 6, 11) }
     if (econ) {
       drawImage(g, econ.flag, o.x, 60, 44, 28, redraw)
       const name = econ.displayLongName.toUpperCase()
@@ -366,7 +366,15 @@ export function AssetFile({ iso, onClose, rev, top = 36 }: { iso: string; onClos
       g.beginPath(); g.moveTo(cx - 4.5, cy - 4.5); g.lineTo(cx + 4.5, cy + 4.5); g.moveTo(cx + 4.5, cy - 4.5); g.lineTo(cx - 4.5, cy + 4.5); g.stroke()
     }
     if (detail) paintDetail(g, o, mx, my); else paintDashboard(g, o, mx, my)
-  }, [geo, sh, curve.data, bankData, mouse, on, detail, tab, cmp, window_, focus, keep.cardRange, keep.detRange, keep.area, keep.std, drag.current?.x1])
+  }, [geo, sh, curve.data, bankData, mouse, detail, tab, cmp, window_, focus, keep.cardRange, keep.detRange, keep.area, keep.std, drag.current?.x1])
+  useInterval(() => {
+    blink.current += 1
+    if (caretX.current < 0) return
+    ref.repaintRect(caretX.current, 24, 6, 11, (g) => {
+      g.fillStyle = eco.pageBg(); g.fillRect(caretX.current - 1, 23, 8, 13)
+      if (blink.current % 2 === 0) { g.fillStyle = eco.amber(); g.fillRect(caretX.current, 24, 6, 11) }
+    })
+  }, 500)
 
   function paintDashboard(g: CanvasRenderingContext2D, o: Geo, mx: number, my: number) {
     sectionHeading(g, o.x, 148, o.x + o.w, t('economy', 'SUMMARY'))

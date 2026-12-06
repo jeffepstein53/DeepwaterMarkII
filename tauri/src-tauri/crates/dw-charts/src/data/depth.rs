@@ -703,7 +703,7 @@ pub fn frame(a: &Value) -> Result<Value, String> {
     let (w, h) = (xt.len() - 1, prices.len() - 1);
     let from = (a["from"].as_u64().unwrap_or(0) as usize).min(w);
     let cutoff = a["cutoffMs"].as_i64().unwrap_or(i64::MAX);
-    let st = s.shared.state.lock();
+    let mut st = s.shared.state.lock();
     let status = status_text(&st);
     if !st.scale.valid() || (st.live.is_empty() && st.hist.is_empty()) {
         return Ok(json!({ "ready": false, "status": status }));
@@ -733,10 +733,14 @@ pub fn frame(a: &Value) -> Result<Value, String> {
     let newest = (cutoff - 1).min(st.live.back().or(st.hist.back()).map(|r| r.time_ms).unwrap_or(0));
     let live_start = st.live.front().map(|r| r.time_ms).unwrap_or(i64::MAX);
     let hist_start = st.hist.front().map(|r| r.time_ms).unwrap_or(i64::MAX);
-    // older than the history in memory: the recorded files
+    // older than the history in memory: the recorded files, read with the stream's lock let go (a few MB an hour of
+    // view: the socket and the 100 ms sampler wait on that lock, and a sample missed is a hole in the live heatmap)
     let disk: Vec<Record> = if xt[from] < hist_start.min(live_start) {
         let head = header(&m, &st.scale.tick, 1000);
-        load_range(&record_dir(&m), xt[from], hist_start.min(live_start).min(xt[w]), Some(&head))
+        drop(st);
+        let d = load_range(&record_dir(&m), xt[from], hist_start.min(live_start).min(xt[w]), Some(&head));
+        st = s.shared.state.lock();
+        d
     } else {
         vec![]
     };

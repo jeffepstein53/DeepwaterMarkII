@@ -1563,7 +1563,14 @@ pub async fn get_quotes(symbols: &[String]) -> Quotes {
         }
     }
     let rest: Vec<Symbol> = resolved.iter().flatten().filter(|r| !out.contains_key(&r.id)).cloned().collect();
-    let got = join_all(rest.iter().map(|r| get_candles(&r.id, "1D", 3))).await;
+    // at most 6 at a time: a watchlist sends up to 200 symbols every 5 s, and the 1D cache lives 60 s; all at once,
+    // a burst would hit Yahoo with ~200 requests and one 429 turns Yahoo off app-wide for 10 minutes
+    let got: Vec<_> = {
+        use futures::StreamExt;
+        // owned ids: a future borrowing `rest` inside the stream would not be Send for every lifetime (axum, rpc)
+        let ids: Vec<String> = rest.iter().map(|r| r.id.clone()).collect();
+        futures::stream::iter(ids).map(|id| async move { get_candles(&id, "1D", 3).await }).buffered(6).collect().await
+    };
     for (r, c) in rest.iter().zip(got) {
         let q = match c {
             Err(e) => Quote { error: e.message, ..Default::default() },

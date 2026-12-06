@@ -7,7 +7,7 @@ import type { ISeriesApi, SeriesType, SeriesAttachedParameter, Time, IPrimitiveP
 import { call } from '../../../core/ipc'
 import type { ChartPane } from '../pane'
 import { v } from '../style'
-import { tr, tx } from '../util'
+import { base64Bytes, tr, tx } from '../util'
 
 interface HeatFrame {
   ready: boolean; status: string; w: number; h: number; from: number; low: number; high: number; newest: number
@@ -97,7 +97,7 @@ export class HeatmapLayer implements ISeriesPrimitive<Time> {
       this.error = ''
       if (f.ready && f.w === W && f.h === H) {
         if (full || !this.img) { this.img = new ImageData(W, H); this.bid = new Array(W).fill(null); this.ask = new Array(W).fill(null) }
-        const bytes = Uint8Array.from(atob(f.idx), (c) => c.charCodeAt(0))
+        const bytes = base64Bytes(f.idx)
         const cw = W - f.from, d = this.img.data
         const lut = f.colours
         for (let y = 0; y < H; y++) for (let x = f.from; x < W; x++) {

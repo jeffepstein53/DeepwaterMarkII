@@ -5,7 +5,7 @@
 // Hooks: DW_FUND_CCY=<ccy>, DW_FUND_SCROLL=<px>, DW_FUND_HOVER=x,y (page coordinates: a history chart or a heatmap cell),
 // DW_FUND_DETAIL=1, DW_FUND_OTHER=<ccy>, DW_FUND_FRESH=1 (keep the gold "just selected" border), DW_FUND_REVEAL=<0..1>.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { hook, useEvent, useInterval, usePage } from '../../../core/page'
+import { hook, Ticker, useInterval, usePage, useShownEvent } from '../../../core/page'
 import { useSetting } from '../../../core/settings'
 import { useThemeRevision } from '../../../core/theme'
 import { locale } from '../../../core/i18n'
@@ -47,7 +47,6 @@ export default function FundamentalPage() {
   const [range, setRange] = useState(1)
   const [detail, setDetail] = useState(false)
   const [replay, setReplay] = useState(0)
-  const [tick, setTick] = useState(0)
   const [hoverHook, setHoverHook] = useState<{ x: number; y: number } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [rootRef, PW] = useSize<HTMLDivElement>()
@@ -57,9 +56,8 @@ export default function FundamentalPage() {
     checksList().then((c) => setChecks(new Map(c.items.map((i) => [i.ccy + '|' + i.figure, { differs: i.verdict === 'Differ', tip: i.tip }])))).catch(() => {})
   }
   useEffect(() => { if (page.active) { macroEnsure().catch(() => {}); load() } }, [page.active])
-  useEvent('macro', load)
-  useEvent('centralbanks', load)
-  useInterval(() => setTick((n) => n + 1), 250)
+  useShownEvent('macro', load)
+  useShownEvent('centralbanks', load)
 
   const ready = !!data?.ready
   const scores = useMemo(() => {
@@ -114,9 +112,9 @@ export default function FundamentalPage() {
   const meta = data?.metas.find((m) => m.ccy === sel)
   const status = ready ? tw('No releases for %1', sel) : data?.status ?? ''
   const t0 = useRef(performance.now())
-  const el = performance.now() - t0.current
-  void tick
-  const cursorOn = Math.floor(el / 500) % 2 === 0, cursor2 = Math.floor((el + 350) / 500) % 2 === 0, pulse = (el / 1000) * Math.PI
+  // the blinking cursors and the pulsing dot: only the strip (Ticker) and the label's block are painted again, the
+  // page is not rendered again 4 times a second
+  const elapsed = () => performance.now() - t0.current
 
   // ------------------------------------------------------------------ layout (Content::place)
   const width = PW || 1600
@@ -194,16 +192,19 @@ export default function FundamentalPage() {
   // the label's blinking cursor: only its block is painted again (by the page canvas's own paint, clipped), not the
   // whole page canvas twice a second
   const fileCanvas = useRef<CanvasRef | null>(null)
-  const firstCursor = useRef(true)
-  useEffect(() => {
-    if (firstCursor.current) { firstCursor.current = false; return }
+  const cursor2 = useRef(true)
+  useInterval(() => {
+    const on = Math.floor((elapsed() + 350) / 500) % 2 === 0
+    if (on === cursor2.current) return
+    cursor2.current = on
     const lab = tw('MACRO FILE · %1', meta ? tw(meta.country) : sel)
     fileCanvas.current?.repaintRect(x0 + 14 + Math.floor(adv(mono(10, 400, 3), lab)) + 2, 120 + dy, 7, 12)
-  }, [cursor2])
+  }, 250)
   return (
     <div className="mk-page" style={{ background: c.page }}>
       <div ref={rootRef} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} />
       <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 37 }}>
+        <Ticker ms={250}>{() => { const el = elapsed(), cursorOn = Math.floor(el / 500) % 2 === 0, pulse = (el / 1000) * Math.PI; return (
         <Painted deps={[cursorOn, Math.round(pulse * 4), width]} tip={(x, y2) => (y2 < 36 && x > width - 360 ? tw(RULES) : '')} paint={(g, W) => {
           const gr = g.createLinearGradient(0, 0, 0, 36); gr.addColorStop(0, M('#110c03')); gr.addColorStop(1, M('#161004'))
           fill(g, R(0, 0, W, 36), gr); fill(g, R(0, 36, W, 1), c.stripRule)
@@ -225,7 +226,7 @@ export default function FundamentalPage() {
           const ir = R(br.x - 22, 11, 14, 14)
           ellipse(g, ir.x + 7, ir.y + 7, 6.5, 6.5, null, M('#6a6458'), 1)
           textIn(g, mono(9, 700), M('#6a6458'), R(ir.x, ir.y, ir.w, ir.h - 0.5), AL.C, 'i')
-        }} />
+        }} />) }}</Ticker>
       </div>
       <div ref={scrollRef} className="mk-scroll" style={{ position: 'absolute', left: 0, right: 0, top: 37, bottom: 0 }}>
         <div style={{ position: 'relative', height }}>
@@ -238,7 +239,7 @@ export default function FundamentalPage() {
                 const lab = tw('MACRO FILE · %1', meta ? tw(meta.country) : sel), lf = mono(10, 400, 3)
                 textIn(g, lf, c.label, R(14, 118 + dy, 600, 16), AL.L | AL.VC, lab)
                 const cx = 14 + Math.floor(adv(lf, lab)) + 2
-                if (cursor2) fill(g, R(cx, 120 + dy, 7, 12), c.gold)
+                if (cursor2.current) fill(g, R(cx, 120 + dy, 7, 12), c.gold)
                 drawFlag(g, sel, 14, 150 + dy, 20, 14)
                 textIn(g, sans(32, 800, 3), M('#f3f2ef'), R(44, 136 + dy, 300, 42), AL.L | AL.VC, sel)
                 const gr = g.createLinearGradient(14, 0, 14 + leftW, 0)

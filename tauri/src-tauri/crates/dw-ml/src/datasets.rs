@@ -20,7 +20,8 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SourceKind {
@@ -898,6 +899,24 @@ fn market_table(spec: &DatasetSpec, path: &Path) -> Dataset {
 // ------------------------------------------------------------------------------------------------ build
 /// Fetches if needed, writes the CSV, describes it (and keeps the folder under its size).
 pub async fn build(spec: DatasetSpec) -> Dataset {
+    // one build per data set at a time: a second ask for the same one (the AI's tool detached after 25 s and called
+    // again, the page building the same spec) waits for the running build and gets its answer, instead of writing the
+    // same .csv.part at once
+    type Running = HashMap<String, Arc<tokio::sync::OnceCell<Dataset>>>;
+    static RUNNING: OnceLock<parking_lot::Mutex<Running>> = OnceLock::new();
+    let id = spec.id();
+    let cell = RUNNING.get_or_init(Default::default).lock().entry(id.clone()).or_default().clone();
+    let d = cell.get_or_init(|| build_once(spec)).await.clone();
+    {
+        let mut m = RUNNING.get_or_init(Default::default).lock();
+        if m.get(&id).map(|c| Arc::ptr_eq(c, &cell)).unwrap_or(false) {
+            m.remove(&id); // the next ask builds again (the data may have moved on)
+        }
+    }
+    d
+}
+
+async fn build_once(spec: DatasetSpec) -> Dataset {
     let dir = datasets_dir();
     let path = dir.join(format!("{}.csv", spec.id()));
     let d = build_inner(&spec, &path).await;

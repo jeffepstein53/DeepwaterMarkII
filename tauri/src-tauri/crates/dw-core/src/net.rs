@@ -628,7 +628,11 @@ pub fn cached(r: &Request) -> Option<Reply> {
 
 /// The cached answer when its metadata passes `keep`; the body (up to tens of MB) is read only then.
 fn cached_if(r: &Request, keep: impl FnOnce(&Meta) -> bool) -> Option<Reply> {
-    let (m, b) = cache_paths(&r.key());
+    cached_key_if(&r.key(), keep)
+}
+
+fn cached_key_if(key: &str, keep: impl FnOnce(&Meta) -> bool) -> Option<Reply> {
+    let (m, b) = cache_paths(key);
     let meta: Meta = serde_json::from_slice(&std::fs::read(m).ok()?).ok()?;
     if !keep(&meta) {
         return None;
@@ -685,20 +689,37 @@ pub fn without_credentials(url: &str) -> String {
 }
 
 fn store_cache(r: &Request, rep: &Reply) {
-    let (m, b) = cache_paths(&r.key());
+    let (key, meta, body) = cache_entry(r, rep);
+    write_cache(&key, &meta, &body);
+}
+
+fn cache_entry(r: &Request, rep: &Reply) -> (String, Meta, Arc<Vec<u8>>) {
     let meta = Meta { status: rep.status, fetched: rep.fetched.unwrap_or_else(Utc::now), url: without_credentials(&r.url), content_type: rep.content_type.clone() };
-    if crate::paths::write_atomic(&b, &rep.body).is_ok() {
-        let _ = crate::paths::write_atomic(&m, &serde_json::to_vec(&meta).unwrap_or_default());
+    (r.key(), meta, rep.body.clone())
+}
+
+fn write_cache(key: &str, meta: &Meta, body: &[u8]) {
+    let (m, b) = cache_paths(key);
+    if crate::paths::write_atomic(&b, body).is_ok() {
+        let _ = crate::paths::write_atomic(&m, &serde_json::to_vec(meta).unwrap_or_default());
     }
 }
 
-/// The fresh cached answer of `r` (younger than its TTL, not refused), if any.
-fn fresh_cached(r: &Request) -> Option<Reply> {
+/// [`store_cache`] on a blocking thread: the async workers do not wait for the disk (bodies up to tens of MB).
+async fn store_cache_off(r: &Request, rep: &Reply) {
+    let (key, meta, body) = cache_entry(r, rep);
+    if tokio::task::spawn_blocking(move || write_cache(&key, &meta, &body)).await.is_err() {
+        store_cache(r, rep);
+    }
+}
+
+/// The fresh cached answer of `r` (younger than its TTL, not refused), if any; the files read on a blocking thread.
+async fn fresh_cached_off(r: &Request) -> Option<Reply> {
     if r.ttl_sec == 0 {
         return None;
     }
-    // an expired or refused entry is known from its metadata: its body is not read for nothing
-    let c = cached_if(r, |m| (Utc::now() - m.fetched).num_seconds() < r.ttl_sec as i64 && m.status < 300)?;
+    let (key, ttl) = (r.key(), r.ttl_sec as i64);
+    let c = tokio::task::spawn_blocking(move || cached_key_if(&key, |m| (Utc::now() - m.fetched).num_seconds() < ttl && m.status < 300)).await.ok().flatten()?;
     r.refused_if.as_ref().map(|f| f(&c.body).is_none()).unwrap_or(true).then_some(c)
 }
 
@@ -769,7 +790,7 @@ pub async fn fetch(mut r: Request) -> Reply {
     if let Some(rep) = testing::intercept(&r, &host).await {
         return rep;
     }
-    if let Some(c) = fresh_cached(&r) {
+    if let Some(c) = fresh_cached_off(&r).await {
         return c;
     }
     let shareable = r.method == "GET" || r.method == "HEAD";
@@ -960,7 +981,7 @@ async fn network(r: &Request, host: &str, merge: &str) -> Reply {
         return Reply::fail(0, why);
     }
     // an identical request answered while this one waited: its fresh cached answer is served (the next one goes)
-    if let Some(c) = fresh_cached(r) {
+    if let Some(c) = fresh_cached_off(r).await {
         return c;
     }
     let sent = Instant::now();
@@ -1033,7 +1054,7 @@ async fn network(r: &Request, host: &str, merge: &str) -> Reply {
         return stale_or(r, f);
     }
     if !r.no_store {
-        store_cache(r, &rep);
+        store_cache_off(r, &rep).await;
     }
     rep
 }

@@ -105,18 +105,30 @@ pub fn auto_read(title: &str, text: &str) -> AutoRead {
     out.countries = rank(country_rules(), 5).into_iter().map(|c| tr("news", c)).collect();
     let mut syms: Vec<String> = rank(symbol_rules(), 6).into_iter().map(str::to_string).collect();
     const FIRST_OK: &[&str] = &["JPMorgan", "Exxon", "Goldman", "Procter", "Coca-Cola", "Johnson"];
-    for inst in instruments::instruments() {
-        if inst.category != Category::Stock || syms.len() >= 8 {
+    // each stock's two patterns (its ticker, its name) built once, not at every read (~60 compiled per call)
+    type StockRe = (&'static str, usize, Regex, Regex);
+    static STOCKS: OnceLock<Vec<StockRe>> = OnceLock::new();
+    let stocks = STOCKS.get_or_init(|| {
+        instruments::instruments()
+            .into_iter()
+            .filter(|inst| inst.category == Category::Stock)
+            .map(|inst| {
+                let tick = Regex::new(&format!(r"(\(|\$|:){}\b", regex::escape(inst.symbol))).unwrap();
+                let first = inst.name.split(' ').next().unwrap_or("");
+                let one = !inst.name.contains(' ');
+                let alt = if FIRST_OK.contains(&first) { format!("|{}", regex::escape(first)) } else { String::new() };
+                let ci = if one && inst.name.len() >= 5 { "(?i)" } else { "" };
+                let name = Regex::new(&format!(r"{ci}\b({}{alt})\b", regex::escape(inst.name))).unwrap();
+                (inst.symbol, inst.name.len(), tick, name)
+            })
+            .collect()
+    });
+    for (symbol, name_len, tick, name) in stocks {
+        if syms.len() >= 8 {
             continue;
         }
-        let tick = Regex::new(&format!(r"(\(|\$|:){}\b", regex::escape(inst.symbol))).unwrap();
-        let first = inst.name.split(' ').next().unwrap_or("");
-        let one = !inst.name.contains(' ');
-        let alt = if FIRST_OK.contains(&first) { format!("|{}", regex::escape(first)) } else { String::new() };
-        let ci = if one && inst.name.len() >= 5 { "(?i)" } else { "" };
-        let name = Regex::new(&format!(r"{ci}\b({}{alt})\b", regex::escape(inst.name))).unwrap();
-        if (tick.is_match(&all) || (inst.name.len() > 2 && name.is_match(&all))) && !syms.iter().any(|s| s == inst.symbol) {
-            syms.push(inst.symbol.to_string());
+        if (tick.is_match(&all) || (*name_len > 2 && name.is_match(&all))) && !syms.iter().any(|s| s == symbol) {
+            syms.push(symbol.to_string());
         }
     }
     for (bank, sym) in [("Fed", "DXY"), ("ECB", "EURUSD"), ("BoJ", "USDJPY"), ("BoE", "GBPUSD")] {
@@ -185,8 +197,10 @@ pub fn auto_read(title: &str, text: &str) -> AutoRead {
     let low = all.to_lowercase();
     let mut cnt: BTreeMap<&str, i32> = BTreeMap::new();
     let mut tone = 0;
-    for (w, s) in WORDS {
-        let n = Regex::new(&format!(r"\b{w}\b")).unwrap().find_iter(&low).count() as i32;
+    static WORD_RE: OnceLock<Vec<Regex>> = OnceLock::new();
+    let word_re = WORD_RE.get_or_init(|| WORDS.iter().map(|(w, _)| Regex::new(&format!(r"\b{w}\b")).unwrap()).collect());
+    for ((w, s), re) in WORDS.iter().zip(word_re) {
+        let n = re.find_iter(&low).count() as i32;
         if n > 0 {
             cnt.insert(w, n * s);
             tone += n * s;

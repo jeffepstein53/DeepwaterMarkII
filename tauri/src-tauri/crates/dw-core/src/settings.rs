@@ -5,6 +5,11 @@
 //! Windows: the registry key `HKCU\Software\deepwater-terminal\Deepwater`; Linux: `~/.config/deepwater-terminal/Deepwater.conf`;
 //! see qt_prefs.rs), so a user keeps theme, language, keys, layouts.
 //!
+//! Writes are coalesced: a change is in memory (and announced by the event `settings` = `{key, value}`) at once, and the
+//! file is written by one writer thread ~250 ms after the last change, outside the lock ([`flush`] writes it now; the
+//! quit path calls it). Loading a preset (35 keys) is then one write, not 35 of the whole file under the lock that every
+//! network request also takes (sources' disabled hosts).
+//!
 //! Test runs set `DW_PROFILE=<dir>`: reads and writes use `<dir>/settings.json` only; the one exception is API keys
 //! (`keys.*`), read (never written) from the user's own store. Sessions and other state are never borrowed.
 use parking_lot::Mutex;
@@ -15,6 +20,8 @@ use std::sync::OnceLock;
 struct Store {
     file: PathBuf,
     values: Map<String, Value>,
+    /// Changed since the file was last written.
+    dirty: bool,
 }
 
 impl Store {
@@ -24,7 +31,7 @@ impl Store {
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
-        Store { file, values }
+        Store { file, values, dirty: false }
     }
     fn save(&self) {
         // the map itself (the same text as the Value::Object of it), not a copy of every preference per write
@@ -132,34 +139,129 @@ pub fn string_list(key: &str) -> Vec<String> {
     }
 }
 
-pub fn set_value(key: &str, v: Value) {
-    let mut s = store().lock();
-    let marker = s.values.remove(&format!("{REMOVED}{key}")).is_some();
-    if s.values.get(key) == Some(&v) {
-        if marker {
-            s.save();
+/// The file written soon (by the writer thread, after a quiet 250 ms).
+fn schedule_write() {
+    static TX: OnceLock<std::sync::mpsc::Sender<()>> = OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let spawned = std::thread::Builder::new().name("dw-settings".into()).spawn(move || {
+            while rx.recv().is_ok() {
+                // a burst of changes (a preset, a slider) is one write
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    if rx.try_recv().is_err() {
+                        break;
+                    }
+                    while rx.try_recv().is_ok() {}
+                }
+                flush();
+            }
+        });
+        if let Err(e) = spawned {
+            log::warn!("[settings] no writer thread ({e}): changes are written as they come");
         }
-        return;
+        tx
+    });
+    if tx.send(()).is_err() {
+        flush();
     }
-    s.values.insert(key.to_string(), v);
-    s.save();
-    drop(s);
-    crate::events::emit("settings", serde_json::json!({ "key": key }));
 }
 
-/// Removes a preference. In a test profile a removed `keys.*` stays removed (no fallback to the user's key).
-pub fn remove(key: &str) {
-    let mut s = store().lock();
+/// Writes the changes not written yet, now (the quit path; a backup about to copy the file).
+pub fn flush() {
+    // one writer at a time (the thread and a quit), so an older text never lands after a newer one
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _w = WRITING.lock();
+    let (file, bytes) = {
+        let mut s = store().lock();
+        if !s.dirty {
+            return;
+        }
+        s.dirty = false;
+        // the map itself (the same text as the Value::Object of it), not a copy of every preference per write
+        (s.file.clone(), serde_json::to_vec_pretty(&s.values).unwrap_or_default())
+    };
+    // outside the lock: readers and setters never wait for the disk
+    if let Err(e) = crate::paths::write_atomic_private(&file, &bytes) {
+        log::warn!("[settings] cannot write {}: {e}", file.display());
+        store().lock().dirty = true;
+    }
+}
+
+/// The event announcing a change, with the new value (none for a secret: the interface never reads those).
+fn announce(key: &str) {
+    let mut p = serde_json::json!({ "key": key });
+    if !is_secret(key) {
+        p["value"] = value(key).unwrap_or(Value::Null);
+    }
+    crate::events::emit("settings", p);
+}
+
+/// Puts a value in the map; whether the stored value changed (a removal marker dropped makes it dirty only).
+fn put(s: &mut Store, key: &str, v: Value) -> bool {
+    if s.values.remove(&format!("{REMOVED}{key}")).is_some() {
+        s.dirty = true;
+    }
+    if s.values.get(key) == Some(&v) {
+        return false;
+    }
+    s.values.insert(key.to_string(), v);
+    s.dirty = true;
+    true
+}
+
+/// Takes a key out of the map (a test profile keeps a marker: no fallback to the user's key); whether anything changed.
+fn take(s: &mut Store, key: &str) -> bool {
     let mut changed = s.values.remove(key).is_some();
     if is_test_profile() {
         changed |= s.values.insert(format!("{REMOVED}{key}"), Value::Bool(true)).is_none();
     }
-    if !changed {
-        return;
+    s.dirty |= changed;
+    changed
+}
+
+pub fn set_value(key: &str, v: Value) {
+    let (changed, dirty) = {
+        let mut s = store().lock();
+        let c = put(&mut s, key, v);
+        (c, s.dirty)
+    };
+    if dirty {
+        schedule_write();
     }
-    s.save();
-    drop(s);
-    crate::events::emit("settings", serde_json::json!({ "key": key }));
+    if changed {
+        announce(key);
+    }
+}
+
+/// Several preferences at once (a preset): a null value removes the key. One write; one event per key changed.
+pub fn set_many(values: Map<String, Value>) {
+    let (changed, dirty) = {
+        let mut s = store().lock();
+        let mut changed = vec![];
+        for (k, v) in values {
+            let c = if v.is_null() { take(&mut s, &k) } else { put(&mut s, &k, v) };
+            if c {
+                changed.push(k);
+            }
+        }
+        (changed, s.dirty)
+    };
+    if dirty {
+        schedule_write();
+    }
+    for k in changed {
+        announce(&k);
+    }
+}
+
+/// Removes a preference. In a test profile a removed `keys.*` stays removed (no fallback to the user's key).
+pub fn remove(key: &str) {
+    let changed = take(&mut store().lock(), key);
+    if changed {
+        schedule_write();
+        announce(key);
+    }
 }
 
 pub fn contains(key: &str) -> bool {
@@ -352,12 +454,34 @@ mod tests {
         assert!(!snap.keys().any(|k| super::is_secret(k)));
     }
 
+    // a change is in memory at once and on disk after flush (or the writer thread's quiet 250 ms); several at once
+    // (a preset) land together, a null removing its key
+    #[test]
+    fn writes_are_coalesced_and_flushed() {
+        super::set_value("dwtest.coalesce.a", serde_json::json!(1));
+        let mut m = serde_json::Map::new();
+        m.insert("dwtest.coalesce.b".into(), serde_json::json!([1, 2]));
+        m.insert("dwtest.coalesce.a".into(), serde_json::Value::Null);
+        super::set_many(m);
+        assert_eq!(super::value("dwtest.coalesce.b"), Some(serde_json::json!([1, 2])));
+        assert_eq!(super::value("dwtest.coalesce.a"), None);
+        super::flush();
+        let file = super::store().lock().file.clone();
+        let on_disk: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(on_disk["dwtest.coalesce.b"], serde_json::json!([1, 2]));
+        assert!(on_disk.get("dwtest.coalesce.a").is_none());
+        assert!(!super::store().lock().dirty);
+        super::remove("dwtest.coalesce.b");
+        super::flush();
+    }
+
     // settings.json holds the keys: owner only (0600) from its creation, and an older file readable by others is tightened.
     #[cfg(unix)]
     #[test]
     fn settings_file_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         super::set_value("keys.dwtestmode", serde_json::json!("k"));
+        super::flush();
         let file = super::store().lock().file.clone();
         assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
         let dir = std::env::temp_dir().join(format!("dw-settings-mode-{}", std::process::id()));
@@ -369,13 +493,14 @@ mod tests {
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
         crate::paths::make_private(&f);
         assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
-        // a leftover temporary file readable by others does not pass its mode on
+        // a leftover temporary file readable by others (an older version's name) does not pass its mode on: every write
+        // has a temporary file of its own
         let tmp = dir.join(format!("new.json.tmp{}", std::process::id()));
         std::fs::write(&tmp, b"old").unwrap();
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
         crate::paths::write_atomic_private(&dir.join("new.json"), b"{}").unwrap();
         assert_eq!(std::fs::metadata(dir.join("new.json")).unwrap().permissions().mode() & 0o777, 0o600);
-        assert!(!tmp.exists());
+        assert_eq!(std::fs::read(dir.join("new.json")).unwrap(), b"{}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -850,7 +850,11 @@ impl Engine {
         };
         tokio::spawn(async move {
             let mut any_ok = false;
-            for call in calls {
+            // several calls that only read (the read_data skill: quotes, news, calendar, banks…) run together: a round
+            // then lasts as long as its slowest call, not the sum. Their answers keep the calls' order.
+            let reads_only = calls.len() > 1
+                && calls.iter().all(|c| clock::find(c["name"].as_str().unwrap_or("")).map(|t| t.skill == "read_data").unwrap_or(false));
+            if reads_only {
                 {
                     let mut s = self.s.lock();
                     if gen != s.gen {
@@ -866,24 +870,56 @@ impl Engine {
                         return;
                     }
                 }
-                let name = call["name"].as_str().unwrap_or("").to_string();
-                let tool = clock::find(&name);
-                let mask = clock::mask_for(self.index as i32); // blind trials: masked both ways
-                let refused = |text: String| dw_core::tools::ToolResult { ok: false, text: crate::blind::out(&mask, &text) };
-                let r = match tool {
-                    None => refused(if name.is_empty() { "error: the tool call is not valid JSON {\"name\": …, \"arguments\": {…}}".to_string() } else { format!("error: there is no tool named \"{name}\"") }),
-                    // checked again at the call, not only in the prompt
-                    Some(t) if !slots::has_skill(self.index, &t.skill) => refused(format!("refused: this environment does not grant the skill \"{}\" any more", t.skill)),
-                    Some(t) => match clock::clock_gate(t, slots::as_of(self.index)) {
-                        Some(why) => refused(why), // the evaluation clock
-                        None => {
-                            let model = self.s.lock().model_file.clone();
-                            self.begin_tool(&call);
-                            // masked both ways, its time limit, third parties' text marked (clock::run)
-                            clock::run(t, call.get("arguments").cloned().unwrap_or(json!({})), clock::caller(self.index as i32, &model), &mask).await
-                        }
-                    },
-                };
+                self.begin_tool(&calls[0]); // the page shows the first call while they all run
+                let done = futures::future::join_all(calls.iter().map(|call| {
+                    let me = self.clone();
+                    async move {
+                        let t0 = std::time::Instant::now();
+                        let r = me.run_call(call, false).await;
+                        (r, t0.elapsed().as_millis() as i64)
+                    }
+                }))
+                .await;
+                self.end_tool();
+                let cur = self.s.lock().gen;
+                for (call, (r, ms)) in calls.iter().zip(done) {
+                    if gen != cur {
+                        self.journal(call, r.ok, &r.text, ms); // the calls ran: journaled, but their round is over
+                        continue;
+                    }
+                    {
+                        let mut s = self.s.lock();
+                        let mut m = Msg::new("tool", &r.text);
+                        m.call = call.clone();
+                        m.ok = r.ok;
+                        s.messages.push(m);
+                        self.save_locked(&s);
+                    }
+                    any_ok |= r.ok;
+                    self.journal(call, r.ok, &r.text, ms);
+                }
+                if gen != cur {
+                    return;
+                }
+                self.emit("messages");
+            }
+            for call in if reads_only { vec![] } else { calls } {
+                {
+                    let mut s = self.s.lock();
+                    if gen != s.gen {
+                        return;
+                    }
+                    if s.cancel_tools || s.runner.is_none() {
+                        s.cancel_tools = false;
+                        self.save_locked(&s);
+                        let st = if s.runner.is_some() { State::Ready } else { State::Off };
+                        self.set_state(&mut s, st, "");
+                        drop(s);
+                        self.emit("engine");
+                        return;
+                    }
+                }
+                let r = self.run_call(&call, true).await;
                 self.end_tool();
                 let ms = self.s.lock().active_since.map(|t| (Utc::now() - t).num_milliseconds()).unwrap_or(0);
                 let cur = self.s.lock().gen;
@@ -936,6 +972,31 @@ impl Engine {
             drop(s);
             self.send_pending();
         });
+    }
+
+    /// One tool call checked and run: the tool known, its skill still granted, the evaluation clock's gate, then the
+    /// call itself (masked both ways, its time limit, third parties' text marked: clock::run). `show`: the page's
+    /// active tool follows it.
+    async fn run_call(&self, call: &Value, show: bool) -> dw_core::tools::ToolResult {
+        let name = call["name"].as_str().unwrap_or("").to_string();
+        let tool = clock::find(&name);
+        let mask = clock::mask_for(self.index as i32); // blind trials: masked both ways
+        let refused = |text: String| dw_core::tools::ToolResult { ok: false, text: crate::blind::out(&mask, &text) };
+        match tool {
+            None => refused(if name.is_empty() { "error: the tool call is not valid JSON {\"name\": …, \"arguments\": {…}}".to_string() } else { format!("error: there is no tool named \"{name}\"") }),
+            // checked again at the call, not only in the prompt
+            Some(t) if !slots::has_skill(self.index, &t.skill) => refused(format!("refused: this environment does not grant the skill \"{}\" any more", t.skill)),
+            Some(t) => match clock::clock_gate(t, slots::as_of(self.index)) {
+                Some(why) => refused(why), // the evaluation clock
+                None => {
+                    let model = self.s.lock().model_file.clone();
+                    if show {
+                        self.begin_tool(call);
+                    }
+                    clock::run(t, call.get("arguments").cloned().unwrap_or(json!({})), clock::caller(self.index as i32, &model), &mask).await
+                }
+            },
+        }
     }
 
     pub fn begin_tool(&self, call: &Value) {

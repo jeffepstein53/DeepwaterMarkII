@@ -20,7 +20,10 @@ pub async fn scan(symbols: &[Value], tf: &str, indicators: &Params, rules: &[Val
                 Err(e) => return json!({ "symbol": symbol, "error": e.message }),
             };
             let candles = c.candles;
-            let res: anyhow::Result<Value> = (|| {
+            // the rules' indicators (built-in, or Pine / custom JS that wait on their own threads) off the async workers
+            let sym = symbol.clone();
+            let res = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+                let symbol = sym;
                 let mut resolver = bt::Resolver::new(&candles, inds);
                 let i = candles.len() as i64 - 1;
                 if i < 0 {
@@ -34,7 +37,9 @@ pub async fn scan(symbols: &[Value], tf: &str, indicators: &Params, rules: &[Val
                     all = all && p;
                 }
                 Ok(json!({ "symbol": symbol, "pass": all, "passes": passes, "close": jnum(candles[i as usize].close) }))
-            })();
+            })
+            .await
+            .unwrap_or_else(|e| Err(anyhow::anyhow!("{e}")));
             res.unwrap_or_else(|e| json!({ "symbol": symbol, "error": e.to_string() }))
         }
     }))

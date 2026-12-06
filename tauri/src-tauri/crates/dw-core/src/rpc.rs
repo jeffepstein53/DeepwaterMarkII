@@ -49,10 +49,12 @@ impl Registry {
         let h: Handler = Arc::new(move |v: Value| {
             let f = f.clone();
             Box::pin(async move {
-                let a: A = match serde_json::from_value(v.clone()) {
+                // the arguments moved, not copied (an imported file arrives as a base64 text of MB)
+                let was_null = v.is_null();
+                let a: A = match serde_json::from_value(v) {
                     Ok(a) => a,
                     Err(e) => {
-                        if v.is_null() {
+                        if was_null {
                             serde_json::from_value(Value::Object(Default::default())).map_err(|_| format!("bad arguments: {e}"))?
                         } else {
                             return Err(format!("bad arguments: {e}"));
