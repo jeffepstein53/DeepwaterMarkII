@@ -1,4 +1,4 @@
-// A custom tab's page (shell/customtabs.ts): the user's widgets (ui/widgets/registry) on a grid of GRID_COLS columns
+// A custom tab's sub-tab (shell/customtabs.ts; each sub-tab is a page of its own): the user's widgets (ui/widgets/registry) on a grid of GRID_COLS columns
 // and GRID_ROW px rows. In the header's edit mode (the pencil) a tab hangs from the page's top edge right under the
 // pencil: it opens the widget panel on the right. In that mode a widget moves by dragging it, resizes by its corner and leaves by its ✕; every move snaps to the grid, and the
 // widgets it lands on are pushed down. The panel lists the widgets by tab, with a search: drag one onto the grid, or
@@ -8,7 +8,7 @@ import { t } from '../core/i18n'
 import { usePage } from '../core/page'
 import { useSetting } from '../core/settings'
 import { TABS, tabLabel } from '../shell/nav'
-import { CUSTOM_KEY, customTab, setWidgets, newUid, type Placed } from '../shell/customtabs'
+import { CUSTOM_KEY, customBoard, setWidgets, newUid, type Placed } from '../shell/customtabs'
 import { useEditing } from '../shell/editmode'
 import { GRID_COLS, GRID_ROW, WidgetContext, widgetComponent, widgetDef, widgetDefs, widgetCategories, type WidgetDef } from './registry'
 import './widgets.css'
@@ -50,15 +50,15 @@ function clampTo(d: WidgetDef | undefined, p: Placed): Placed {
 
 export default function CustomPage() {
   const { id: pageId, active } = usePage()
-  const tabId = pageId.split('/')[0]
+  const [tabId, subId] = pageId.split('/')
   const [raw] = useSetting<unknown>(CUSTOM_KEY, null)
-  const tab = useMemo(() => customTab(tabId), [raw, tabId])
+  const tab = useMemo(() => customBoard(tabId, subId), [raw, tabId, subId])
   const items = tab?.widgets ?? []
   const [editing, setEditing] = useEditing()
   const [panel, setPanel] = useState(false)
   useEffect(() => { if (!editing) setPanel(false) }, [editing])
-  // an empty tab just made: the panel opens with the edit mode
-  useEffect(() => { if (active && tab && !tab.widgets.length) { setEditing(true); setPanel(true) } }, [active, tabId])
+  // an empty tab or sub-tab just made: the panel opens with the edit mode
+  useEffect(() => { if (active && tab && !tab.widgets.length) { setEditing(true); setPanel(true) } }, [active, tabId, subId])
   const box = useRef<HTMLDivElement>(null)     // the grid's scroller
   const outer = useRef<HTMLDivElement>(null)   // the page (its width: W)
   const [W, setW] = useState(0)
@@ -92,7 +92,7 @@ export default function CustomPage() {
   // a widget being moved or resized (its place follows the pointer, snapped) and one dragged in from the panel
   const [live, setLive] = useState<Placed | null>(null)
   const [ghost, setGhost] = useState<Placed | null>(null)
-  const save = (next: Placed[]) => { if (tab) setWidgets(tab.id, next) }
+  const save = (next: Placed[]) => { if (tab) setWidgets(tabId, subId, next) }
   const shown = live ? settle(items.map((it) => (it.uid === live.uid ? live : it)), live.uid) : ghost ? settle([...items, ghost], ghost.uid) : items
   const px = (p: Placed) => ({ left: PAD + p.x * col, top: PAD + p.y * GRID_ROW, width: p.w * col - GAP, height: p.h * GRID_ROW - GAP })
   // phones: one column in the grid's order

@@ -17,7 +17,7 @@ import { useAppVisible, useEvent, useRpc } from '../core/page'
 import { TipBox } from '../kit'
 import { createPortal } from 'react-dom'
 import { TABS, pageId, findPage, tabLabel, subLabel, subDescription, type MainTab } from './nav'
-import { isCustomTab, createTab, renameTab, deleteTab, nextLabel } from './customtabs'
+import { isCustomTab, createTab, renameTab, deleteTab, nextLabel, addSub, renameSub, deleteSub, nextSubLabel } from './customtabs'
 import { useEditing } from './editmode'
 import { useHidden, hiddenNow, visibleMains, visibleSubs, fallback, canHideMain, canHideSub, mainKey, subKey, hide, show, showAll, restorable } from './hidden'
 import { preloadPage } from './registry'
@@ -210,8 +210,9 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   const [menuMode] = useSetting<string>('ui.menu', 'classic')
   const [editing, setEditing] = useEditing()
   const [plusAt, setPlusAt] = useState<DOMRect | null>(null)
-  // a custom tab: renamed in place (a double click in the edit mode), deleted by a second click on its ✕ within 3 s
-  const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null)
+  // a custom tab or one of its sub-tabs: renamed in place (a double click in the edit mode), deleted by a second click on
+  // its ✕ within 3 s (`armed`: the tab's id, or the sub-tab's page id)
+  const [renaming, setRenaming] = useState<{ id: string; sub?: string; text: string } | null>(null)
   const [armed, setArmed] = useState('')
   useEffect(() => { if (!armed) return; const h = setTimeout(() => setArmed(''), 3000); return () => clearTimeout(h) }, [armed])
   useEffect(() => { if (!editing) { setRenaming(null); setArmed('') } }, [editing])
@@ -231,7 +232,29 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     const p = to ? findPage(to) : null
     if (p) onNavigate(p.main, p.sub)
   }
-  const commitRename = () => { if (renaming) renameTab(renaming.id, renaming.text); setRenaming(null) }
+  const commitRename = () => {
+    if (renaming) { if (renaming.sub) renameSub(renaming.id, renaming.sub, renaming.text); else renameTab(renaming.id, renaming.text) }
+    setRenaming(null)
+  }
+  /** A new sub-tab at the end of the current custom tab, opened. */
+  const newSub = () => {
+    setTip(null)
+    const id = TABS[main].id
+    const page = addSub(id, nextSubLabel(id, t('header', 'Sub-tab')))
+    const p = page ? findPage(page) : null
+    if (p) onNavigate(p.main, p.sub)
+  }
+  /** Deletes a custom tab's sub-tab (a second click confirms); the page shown stays, or moves to a neighbour. */
+  const removeSub = (m: number, j: number) => {
+    const tb = TABS[m]
+    const key = pageId(tb.id, tb.subs[j].id)
+    if (armed !== key) { setArmed(key); return }
+    setArmed(''); setTip(null)
+    const to = m === main && j === sub ? pageId(tb.id, tb.subs[j > 0 ? j - 1 : 1].id) : pageId(TABS[main].id, TABS[main].subs[sub].id)
+    deleteSub(tb.id, tb.subs[j].id)
+    const p = findPage(to)
+    if (p) onNavigate(p.main, p.sub)
+  }
   useEffect(() => {   // Esc leaves the edit mode (the + list closes first)
     if (!editing) { setPlusAt(null); return }
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as HTMLElement)?.closest?.('input')) setEditing(false) }
@@ -347,7 +370,9 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
           <div className="right">{extra}{icons}</div>
         </div>
         <NavDrawer open={drawer} main={main} sub={sub} onPick={onNavigate} onClose={() => { setDrawer(false); setEditing(false) }}
-          editing={editing} setEditing={setEditing} hidden={hidden} onHide={hideIt} onNew={newTab} onDelete={removeTab} armed={armed} />
+          editing={editing} setEditing={setEditing} hidden={hidden} onHide={hideIt} onNew={newTab} onDelete={removeTab} armed={armed}
+          onNewSub={(m) => { const id = TABS[m].id; const page = addSub(id, nextSubLabel(id, t('header', 'Sub-tab'))); const p = page ? findPage(page) : null; if (p) onNavigate(p.main, p.sub) }}
+          onDeleteSub={removeSub} />
         {layer}{tipEl}
       </div>
     )
@@ -362,7 +387,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
             const tb = TABS[i]
             const hid = !visibleMains(hidden).includes(i)
             const custom = isCustomTab(tb.id)
-            if (renaming && renaming.id === tb.id) return (
+            if (renaming && !renaming.sub && renaming.id === tb.id) return (
               <input key={tb.id} className="tab rename" autoFocus value={renaming.text} maxLength={40} size={Math.max(6, renaming.text.length + 1)}
                 style={{ letterSpacing: fit.sp }} onChange={(e) => setRenaming({ id: tb.id, text: e.target.value })} onBlur={commitRename}
                 onKeyDown={(e) => { if (e.key === 'Enter') commitRename(); else if (e.key === 'Escape') { e.stopPropagation(); setRenaming(null) } }} />
@@ -394,14 +419,29 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
           {subsIdx.map((j) => {
             const s = allSubs[j]
             const hid = !visibleSubs(hidden, main).includes(j)
+            const customMain = isCustomTab(TABS[main].id)
+            const key = pageId(TABS[main].id, s.id)
+            if (customMain && renaming && renaming.id === TABS[main].id && renaming.sub === s.id) return (
+              <input key={s.id} className="sub-rename" autoFocus value={renaming.text} maxLength={40} size={Math.max(6, renaming.text.length + 1)}
+                style={{ letterSpacing: sfit.sp, fontSize: sfit.px }} onChange={(e) => setRenaming({ ...renaming, text: e.target.value })} onBlur={commitRename}
+                onKeyDown={(e) => { if (e.key === 'Enter') commitRename(); else if (e.key === 'Escape') { e.stopPropagation(); setRenaming(null) } }} />
+            )
             return (
               <button key={s.id} className={`sub${j === sub ? ' on' : ''}${hid ? ' hid' : ''}`} style={{ padding: `0 ${sfit.pad / 2}px`, letterSpacing: sfit.sp, fontSize: sfit.px }}
-                onPointerDown={() => warm(main, j)} onClick={() => onNavigate(main, j)} {...(hid ? tipOn(t('header', 'Hidden: shown while you are on it')) : {})}>
+                onPointerDown={() => warm(main, j)} onClick={() => onNavigate(main, j)}
+                onDoubleClick={editing && customMain ? () => { setTip(null); setRenaming({ id: TABS[main].id, sub: s.id, text: subLabel(TABS[main], s) }) } : undefined}
+                {...(hid ? tipOn(t('header', 'Hidden: shown while you are on it')) : editing && customMain ? tipOn(t('header', 'Double-click to rename this sub-tab')) : {})}>
                 {subLabel(TABS[main], s).toUpperCase()}
-                {editing && !hid && !isCustomTab(TABS[main].id) && canHideSub(hidden, main, j) ? <XMark onHide={() => hideIt(subKey(main, j))} tip={tipOn(t('header', 'Hide this sub-tab'))} /> : null}
+                {editing && !hid && customMain && allSubs.length > 1 ? <XMark armed={armed === key} onHide={() => removeSub(main, j)} tip={tipOn(armed === key ? t('header', 'Click again to delete this sub-tab and its widgets') : t('header', 'Delete this sub-tab'))} />
+                  : editing && !hid && !customMain && canHideSub(hidden, main, j) ? <XMark onHide={() => hideIt(subKey(main, j))} tip={tipOn(t('header', 'Hide this sub-tab'))} /> : null}
               </button>
             )
           })}
+          {editing && isCustomTab(TABS[main].id) ? (
+            <button className="sub dw-subplus" onClick={newSub} {...tipOn(t('header', 'New sub-tab'))}>
+              <svg width="10" height="10" viewBox="-5 -5 10 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M0 -4V4M-4 0H4" /></svg>
+            </button>
+          ) : null}
         </nav>
         {/* the page's description right of the sub-tabs, when it keeps more than 120 px */}
         {width - subsRight - 24 - 16 > 120 ? <span className="desc">{subDescription(allSubs[sub])}</span> : null}

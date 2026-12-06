@@ -62,5 +62,10 @@
 .dw-header input.tab.rename { height: 26px; margin: 0 4px; padding: 0 8px; font: 700 12px var(--mono); text-transform: uppercase; color: var(--accent);
   background: var(--panel-alt); border: 1px solid var(--accent); border-radius: 3px; outline: none; }
 .dw-header .dw-x.armed { color: var(--on-accent); background: var(--down); box-shadow: none; }
+.dw-header input.sub-rename { height: 24px; margin: 0 2px; padding: 0 8px; font-family: var(--mono); font-weight: 500; font-size: 12px; text-transform: uppercase; color: var(--accent);
+  background: var(--accent-dim); border: 1px solid var(--accent); border-radius: 2px; outline: none; }
+/* the + after a custom tab's sub-tabs (the edit mode): a new sub-tab */
+.dw-header .sub.dw-subplus { width: 24px; padding: 0 !important; margin-left: 4px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-mute); outline-style: dashed; }
+.dw-header .sub.dw-subplus:hover { color: var(--accent); }
 .dw-hidden-menu .new { color: var(--accent); border-bottom: 1px solid var(--border); border-radius: 0; margin-bottom: 4px; padding-bottom: 2px; }
 .drawer-armed .drawer-x { color: var(--down); }

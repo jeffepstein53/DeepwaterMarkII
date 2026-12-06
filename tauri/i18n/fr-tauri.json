@@ -156,7 +156,7 @@
  "nav": {
   "Geo": "Géo",
   "The world of raw materials: where commodities come from, their live prices, and the sea lanes of container ships and tankers.": "Le monde des matières premières : d'où elles viennent, leurs prix en direct, et les routes maritimes des porte-conteneurs et des pétroliers.",
-  "Your own tab: widgets from every tab, placed as you like. The pencil edits it; in that mode the tab under the pencil opens the widget list.": "Votre onglet : des widgets de tous les onglets, placés à votre guise. Le crayon le modifie ; dans ce mode, la languette sous le crayon ouvre la liste des widgets."
+  "Your own tab: widgets from every tab, placed as you like. The pencil edits it; in that mode the tab under the pencil opens the widget list, the + after the sub-tabs adds one.": "Votre onglet : des widgets de tous les onglets, placés à votre guise. Le crayon le modifie ; dans ce mode, la languette sous le crayon ouvre la liste des widgets, le + après les sous-onglets en ajoute un."
  },
  "sourcecat": {
   "AISStream.io (live AIS ship positions)": "AISStream.io (positions AIS des navires en direct)",
@@ -181,7 +181,13 @@
   "Edit the tabs: hide tabs, make your own tabs and fill them with widgets": "Modifier les onglets : masquer des onglets, créer les vôtres et les remplir de widgets",
   "My tab": "Mon onglet",
   "NEW TAB": "NOUVEL ONGLET",
-  "New tab, hidden tabs": "Nouvel onglet, onglets masqués"
+  "New tab, hidden tabs": "Nouvel onglet, onglets masqués",
+  "Sub-tab": "Sous-onglet",
+  "Double-click to rename this sub-tab": "Double-cliquez pour renommer ce sous-onglet",
+  "Click again to delete this sub-tab and its widgets": "Cliquez encore pour supprimer ce sous-onglet et ses widgets",
+  "Delete this sub-tab": "Supprimer ce sous-onglet",
+  "New sub-tab": "Nouveau sous-onglet",
+  "NEW SUB-TAB": "NOUVEAU SOUS-ONGLET"
  },
  "keymap": {
   "%1 is kept by the system.": "%1 est réservé au système.",

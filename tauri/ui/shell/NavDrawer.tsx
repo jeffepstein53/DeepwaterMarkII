@@ -2,7 +2,8 @@
 // Every main tab with its sub-tabs (the current one marked); a tap on a sub-tab opens it and closes the drawer, a tap
 // beside the drawer closes it. Hidden tabs and sub-tabs (shell/hidden.ts) are left out, but for the current page; EDIT
 // at the top is the header's edit mode: a ✕ on each row hides it (a custom tab: deletes it, a second tap confirms), + lists
-// what is hidden and brings it back, + NEW TAB makes a custom tab (shell/customtabs.ts).
+// what is hidden and brings it back, + NEW TAB makes a custom tab (shell/customtabs.ts); a custom tab's sub-tabs have
+// a ✕ (deletes it, a second tap confirms; not its last one) and a + NEW SUB-TAB row after them.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '../core/i18n'
 import { map, pal } from '../core/theme'
@@ -12,10 +13,11 @@ import { visibleMains, visibleSubs, canHideMain, canHideSub, mainKey, subKey, sh
 import { preloadPage } from './registry'
 import './help.css'
 
-export function NavDrawer({ open, main, sub, onPick, onClose, editing, setEditing, hidden, onHide, onNew, onDelete, armed }: {
+export function NavDrawer({ open, main, sub, onPick, onClose, editing, setEditing, hidden, onHide, onNew, onDelete, armed, onNewSub, onDeleteSub }: {
   open: boolean; main: number; sub: number; onPick: (m: number, s: number) => void; onClose: () => void
   editing: boolean; setEditing: (on: boolean) => void; hidden: string[]; onHide: (key: string) => void
   onNew: () => void; onDelete: (main: number) => void; armed: string
+  onNewSub: (main: number) => void; onDeleteSub: (main: number, sub: number) => void
 }) {
   const [plus, setPlus] = useState(false)
   useEffect(() => { if (!editing) setPlus(false) }, [editing])
@@ -90,10 +92,13 @@ export function NavDrawer({ open, main, sub, onPick, onClose, editing, setEditin
                 return (
                   <div key={s.id} className={`drawer-sub${i === main && j === sub ? ' on' : ''}`} onPointerDown={() => preloadPage(pageId(tb.id, s.id))} onClick={() => { onPick(i, j); onClose() }}>
                     <span>{subLabel(tb, s).toUpperCase()}</span>
-                    {editing && !isCustomTab(tb.id) && vis.includes(j) && mains.includes(i) && canHideSub(hidden, i, j) ? x(t('header', 'Hide this sub-tab'), () => onHide(subKey(i, j))) : null}
+                    {editing && isCustomTab(tb.id) && mains.includes(i) && tb.subs.length > 1
+                      ? <span className={armed === pageId(tb.id, s.id) ? 'drawer-armed' : ''}>{x(armed === pageId(tb.id, s.id) ? t('header', 'Click again to delete this sub-tab and its widgets') : t('header', 'Delete this sub-tab'), () => onDeleteSub(i, j))}</span>
+                      : editing && !isCustomTab(tb.id) && vis.includes(j) && mains.includes(i) && canHideSub(hidden, i, j) ? x(t('header', 'Hide this sub-tab'), () => onHide(subKey(i, j))) : null}
                   </div>
                 )
               })}
+              {editing && isCustomTab(tb.id) && mains.includes(i) ? <div className="drawer-sub" onClick={() => { onNewSub(i); onClose() }}>+ {t('header', 'NEW SUB-TAB')}</div> : null}
             </div>
           )
         })}
