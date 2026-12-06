@@ -2,5 +2,6 @@
 // Only this file lists the tabs that have widgets.
 import { setBoardLoader } from '../shell/customtabs'
 import '../pages/global/widgets'
+import '../pages/news/widgets'
 
 setBoardLoader(() => import('./CustomPage'))

@@ -137,12 +137,12 @@ function CalendarPane({ w, h, rowsRef }: { w: number; h: number; rowsRef: React.
   )
 }
 
-// ================================================================================================ the page
-export default function SquawkPage() {
+// ================================================================================================ the wire
+/** The wire (the page's left column, a widget too): price-move ticker, ALL / DATA / MOVERS / RELEASES, the list. */
+export function WirePane({ w, h }: { w: number; h: number }) {
   useThemeRevision()
   const active = usePageActive()
   const owner = 'news/squawk#' + useId()
-  const [root, W, H] = useSize<HTMLDivElement>()
   const header = useWidget(() => new Header())
   const ticker = useWidget(() => new MoveTicker())
   const tabs = useWidget(() => new FilterTabs())
@@ -153,7 +153,6 @@ export default function SquawkPage() {
   const fr = useRef(new Map<string, string>())
   const pending = useRef(new Set<string>())
   const hooksDone = useRef(false)
-  const calRows = useRef<CalendarRows | null>(null)
 
   useEffect(() => {
     const t0 = hook('DW_SQUAWK_TAB')
@@ -217,6 +216,53 @@ export default function SquawkPage() {
   useEffect(() => { if (!active) lastT.current = 0 }, [active])
   tabs.onChange = (i) => { set('news.squawk.filter', i); list.scrollToTop(); refresh() }
   header.onToggle = () => { const s = langState.current; if (!s.avail) return; s.want = s.lang === 'EN' ? 'FR' : 'EN'; updateLanguage() }
+  void bump
+
+  // hooks (wire coordinates: the wire is at the page's top left)
+  useEffect(() => {
+    if (hooksDone.current || !active || !w) return
+    hooksDone.current = true
+    const ms = +(hook('DW_SQUAWK_HOOK_MS') ?? '') || 5000
+    setTimeout(() => {
+      const sc = (hook('DW_SQUAWK_SCROLL') ?? '').split(',').filter(Boolean)
+      if (sc.length >= 1) list.scrollBy(+sc[0])
+      const hv = (hook('DW_SQUAWK_HOVER') ?? '').split(',').filter(Boolean)
+      if (hv.length === 2) setTimeout(() => {
+        const x = +hv[0], y = +hv[1], listH = Math.max(0, h - 45 - 34 - 42 - 28)
+        if (x < w && y >= 45 + 34 && y < 45 + 34 + 42) tabs.setHoverAt(x, y - 79)
+        if (x < w && y >= 121 && y < 121 + listH) list.setHoverAt(x, y - 121)
+      }, 400)
+    }, ms)
+  })
+
+  return (
+    <div style={{ position: 'relative', width: w, height: h, display: 'flex', flexDirection: 'column', background: L.page() }}>
+      <Canvas widget={header} style={{ width: '100%', height: 45, flex: 'none' }} />
+      <Canvas widget={ticker} style={{ width: '100%', height: 34, flex: 'none' }} />
+      <Canvas widget={tabs} style={{ width: '100%', height: 42, flex: 'none' }} />
+      <Canvas widget={list} style={{ width: '100%', flex: 1, minHeight: 0 }} />
+      <Canvas widget={footer} style={{ width: '100%', height: 28, flex: 'none' }} />
+    </div>
+  )
+}
+
+// ================================================================================================ widgets
+/** Widgets (ui/widgets): the wire, Terminal TV and the compact calendar, each alone in its box. */
+export function WireWidget({ w, h }: { w: number; h: number }) { return <WirePane w={w} h={h} /> }
+export function TvWidget({ w, h }: { w: number; h: number }) { return <TvPane w={w} h={h} onIdleChanged={() => {}} /> }
+export function CalendarWidget({ w, h }: { w: number; h: number }) {
+  const rows = useRef<CalendarRows | null>(null)
+  return <CalendarPane w={w} h={h} rowsRef={rows} />
+}
+
+// ================================================================================================ the page
+export default function SquawkPage() {
+  useThemeRevision()
+  const active = usePageActive()
+  const [root, W, H] = useSize<HTMLDivElement>()
+  const [, bump] = useState(0)
+  const hooksDone = useRef(false)
+  const calRows = useRef<CalendarRows | null>(null)
   const onIdle = useCallback(() => bump((n) => n + 1), [])
 
   // ------------------------------------------------------------------------------------------------ layout
@@ -242,22 +288,18 @@ export default function SquawkPage() {
     cal = { x: rx + (rw - cw) / 2, y: tvh + 2, w: cw, h: HH - tvh - 2 }
     total = HH
   }
-  const listH = Math.max(0, leftH - 45 - 34 - 42 - 28)
 
-  // hooks
+  // hooks (the calendar's; the wire plays its own)
   useEffect(() => {
     if (hooksDone.current || !active || !W) return
     hooksDone.current = true
     const ms = +(hook('DW_SQUAWK_HOOK_MS') ?? '') || 5000
     setTimeout(() => {
       const sc = (hook('DW_SQUAWK_SCROLL') ?? '').split(',').filter(Boolean)
-      if (sc.length >= 1) list.scrollBy(+sc[0])
       if (sc.length >= 2) calRows.current?.scrollBy(+sc[1])
       const hv = (hook('DW_SQUAWK_HOVER') ?? '').split(',').filter(Boolean)
       if (hv.length === 2) setTimeout(() => {
         const x = +hv[0], y = +hv[1]
-        if (x < lw && y >= 45 + 34 && y < 45 + 34 + 42) tabs.setHoverAt(x, y - 79)
-        if (x < lw && y >= 121 && y < 121 + listH) list.setHoverAt(x, y - 121)
         const cr = calRows.current
         if (cr && x >= cal.x && y >= cal.y + ROWS_TOP) cr.setHoverAt(x - cal.x, y - cal.y - ROWS_TOP)
       }, 400)
@@ -266,13 +308,7 @@ export default function SquawkPage() {
 
   const body = (
     <div style={{ position: 'relative', width: W, height: total, background: scrollMode ? L.divider() : undefined }}>
-      <div style={{ position: 'absolute', left: 0, top: 0, width: lw, height: leftH, display: 'flex', flexDirection: 'column', background: L.page() }}>
-        <Canvas widget={header} style={{ width: '100%', height: 45, flex: 'none' }} />
-        <Canvas widget={ticker} style={{ width: '100%', height: 34, flex: 'none' }} />
-        <Canvas widget={tabs} style={{ width: '100%', height: 42, flex: 'none' }} />
-        <Canvas widget={list} style={{ width: '100%', flex: 1, minHeight: 0 }} />
-        <Canvas widget={footer} style={{ width: '100%', height: 28, flex: 'none' }} />
-      </div>
+      <div style={{ position: 'absolute', left: 0, top: 0 }}><WirePane w={lw} h={leftH} /></div>
       {!scrollMode ? <>
         <div style={{ position: 'absolute', left: lw, top: 0, width: 2, height: H, background: L.divider() }} />
         <div style={{ position: 'absolute', left: tv.x, top: tv.h, width: tv.w, height: 2, background: map('#100c06') }} />

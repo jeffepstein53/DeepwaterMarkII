@@ -5656,7 +5656,19 @@
   "Global Map": "Carte mondiale",
   "The rotating globe with the FX sessions open now.": "Le globe en rotation avec les sessions FX ouvertes.",
   "Asset Registry": "Registre des actifs",
-  "The economies by region, with their central bank and your macro watchlist.": "Les économies par région, avec leur banque centrale et votre watchlist macro."
+  "The economies by region, with their central bank and your macro watchlist.": "Les économies par région, avec leur banque centrale et votre watchlist macro.",
+  "Economic calendar": "Calendrier économique",
+  "The week’s releases with filters, each one’s history and the economists’ range.": "Les publications de la semaine avec leurs filtres, l’historique de chacune et la fourchette des économistes.",
+  "Market wire": "Fil des marchés",
+  "The news feed: sources, lead story, topics and the latest headlines; a story opens the reader.": "Le flux d’actualités : sources, article phare, thèmes et derniers titres ; un article s’ouvre dans le lecteur.",
+  "Squawk wire": "Fil Squawk",
+  "The full wire: price moves, headlines, data releases and movers, in English or French.": "Le fil complet : mouvements de prix, titres, publications de données et movers, en anglais ou en français.",
+  "Terminal TV": "Terminal TV",
+  "The business channels’ live streams.": "Les directs des chaînes économiques.",
+  "Release countdown": "Compte à rebours des publications",
+  "The compact calendar: this week’s releases by day, with a countdown to the next ones.": "Le calendrier compact : les publications de la semaine par jour, avec le compte à rebours des prochaines.",
+  "Bank research": "Recherche des banques",
+  "The banks’ research notes with the PDF reader, the globe of their head offices and the systemic banks.": "Les notes de recherche des banques avec le lecteur PDF, le globe de leurs sièges et les banques systémiques."
 },
 "wire": {
   "TOKYO": "TOKYO",
