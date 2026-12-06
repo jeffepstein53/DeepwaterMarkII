@@ -1,51 +1,30 @@
 // A custom tab's sub-tab (shell/customtabs.ts; each sub-tab is a page of its own): the user's widgets (ui/widgets/registry) on a grid of GRID_COLS columns
 // and GRID_ROW px rows. In the header's edit mode (the pencil) a tab hangs from the page's top edge right under the
-// pencil: it opens the widget panel on the right. In that mode a widget moves by dragging it, resizes by its corner and leaves by its ✕; every move snaps to the grid, and the
-// widgets it lands on are pushed down. The panel lists the widgets by tab, with a search: drag one onto the grid, or
-// click it to put it in the first free place. Phones (width < 700): one column, the widgets one under another.
+// pencil: it opens the widget panel, a window floating over the grid (moved by its title row; the grid keeps its
+// width). In that mode a widget moves by dragging it, resizes by its corner and leaves by its ✕; every change snaps to
+// the grid and the empty spaces adjust by themselves (layout.ts). The panel lists the widgets by tab, with a search:
+// drag one onto the grid (the panel fades meanwhile), click one for a small preview beside the panel (dragged from
+// there too, or added by its button). Phones (width < 700): one column, the widgets one under another; the panel
+// fills the page and a click adds the widget.
 import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { t } from '../core/i18n'
 import { usePage } from '../core/page'
 import { useSetting } from '../core/settings'
 import { TABS, tabLabel } from '../shell/nav'
 import { CUSTOM_KEY, customBoard, setWidgets, newUid, type Placed } from '../shell/customtabs'
+import { clampTo, freeSpot, place, remove as removeAt, resize } from './layout'
 import { useEditing } from '../shell/editmode'
 import { GRID_COLS, GRID_ROW, WidgetContext, widgetComponent, widgetDef, widgetDefs, widgetCategories, type WidgetDef } from './registry'
 import './widgets.css'
 
-const PAD = 8, GAP = 6, PANEL_W = 300, PHONE = 700, HANDLE_W = 52, HANDLE_H = 16
+const PAD = 8, GAP = 6, PANEL_W = 300, PANEL_H = 680, PHONE = 700, HANDLE_W = 52, HANDLE_H = 16, PEEK_W = 380, PEEK_H = 300
+// where the panel was last left (its top-left in the page), for the next time it opens
+let panelAt: { x: number; y: number } | null = null
 
 class Boundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state = { error: null as string | null }
   static getDerivedStateFromError(e: unknown) { return { error: String((e as Error)?.message ?? e) } }
   render() { return this.state.error ? <div className="dw-wg-error">{this.state.error}</div> : this.props.children }
-}
-
-const overlap = (a: Placed, b: Placed) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
-/** The layout after `moved` took its place: the widgets it lands on go down, under what is above them. */
-function settle(items: Placed[], moved?: string): Placed[] {
-  const order = [...items].sort((a, b) => (a.uid === moved ? -1 : b.uid === moved ? 1 : a.y - b.y || a.x - b.x))
-  const out: Placed[] = []
-  for (const it of order) {
-    let p = it, hit: Placed | undefined
-    while ((hit = out.find((o) => overlap(p, o)))) p = { ...p, y: hit.y + hit.h }
-    out.push(p)
-  }
-  return out
-}
-/** The first place (top to bottom, left to right) where a w × h widget fits. */
-function freeSpot(items: Placed[], w: number, h: number): { x: number; y: number } {
-  const bottom = items.reduce((m, it) => Math.max(m, it.y + it.h), 0)
-  for (let y = 0; y <= bottom; y++) for (let x = 0; x + w <= GRID_COLS; x++) {
-    const p = { uid: '', type: '', x, y, w, h }
-    if (!items.some((o) => overlap(p, o))) return { x, y }
-  }
-  return { x: 0, y: bottom }
-}
-function clampTo(d: WidgetDef | undefined, p: Placed): Placed {
-  const minW = d?.min.w ?? 2, minH = d?.min.h ?? 2
-  const w = Math.max(minW, Math.min(GRID_COLS, p.w)), h = Math.max(minH, Math.min(200, p.h))
-  return { ...p, w, h, x: Math.max(0, Math.min(GRID_COLS - w, p.x)), y: Math.max(0, p.y) }
 }
 
 export default function CustomPage() {
@@ -61,15 +40,16 @@ export default function CustomPage() {
   useEffect(() => { if (active && tab && !tab.widgets.length) { setEditing(true); setPanel(true) } }, [active, tabId, subId])
   const box = useRef<HTMLDivElement>(null)     // the grid's scroller
   const outer = useRef<HTMLDivElement>(null)   // the page (its width: W)
-  const [W, setW] = useState(0)
+  const [size, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
     const el = outer.current
     if (!el) return
-    const ro = new ResizeObserver(() => setW(el.clientWidth))
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
     ro.observe(el)
-    setW(el.clientWidth)
+    setSize({ w: el.clientWidth, h: el.clientHeight })
     return () => ro.disconnect()
   }, [])
+  const W = size.w
   const phone = W > 0 && W < PHONE
   // the panel's tab, under the header's pencil (its centre, in the page); at the right edge when the pencil is not over
   // this page (the other half of a split view; the ☰ menu, where the edit mode lives)
@@ -87,13 +67,15 @@ export default function CustomPage() {
     return () => window.removeEventListener('resize', place)
   }, [editing, W])
   const handleOn = editing && !panel
-  const gridW = Math.max(0, W - (editing && panel && !phone ? PANEL_W : 0))
+  const gridW = W
   const col = (gridW - 2 * PAD + GAP) / GRID_COLS
   // a widget being moved or resized (its place follows the pointer, snapped) and one dragged in from the panel
-  const [live, setLive] = useState<Placed | null>(null)
+  const [live, setLive] = useState<{ p: Placed; cur: Placed; mode: 'move' | 'size' } | null>(null)
   const [ghost, setGhost] = useState<Placed | null>(null)
   const save = (next: Placed[]) => { if (tab) setWidgets(tabId, subId, next) }
-  const shown = live ? settle(items.map((it) => (it.uid === live.uid ? live : it)), live.uid) : ghost ? settle([...items, ghost], ghost.uid) : items
+  const layout = (l: NonNullable<typeof live>) => (l.mode === 'move' ? place(items, l.cur) : resize(items, l.p, l.cur))
+  const shown = live ? layout(live) : ghost ? place(items, ghost) : items
+  const ghostAt = ghost ? shown.find((p) => p.uid === '__ghost') ?? null : null
   const px = (p: Placed) => ({ left: PAD + p.x * col, top: PAD + p.y * GRID_ROW, width: p.w * col - GAP, height: p.h * GRID_ROW - GAP })
   // phones: one column in the grid's order
   const stacked = useMemo(() => {
@@ -111,29 +93,31 @@ export default function CustomPage() {
   const grab = (e: React.PointerEvent, p: Placed, mode: 'move' | 'size') => {
     if (phone || e.button !== 0) return
     e.preventDefault(); e.stopPropagation()
-    const x0 = e.clientX, y0 = e.clientY, d = widgetDef(p.type)
+    const x0 = e.clientX, y0 = e.clientY
     let cur = p
     const move = (ev: PointerEvent) => {
       const dx = Math.round((ev.clientX - x0) / col), dy = Math.round((ev.clientY - y0) / GRID_ROW)
-      const next = clampTo(d, mode === 'move' ? { ...p, x: p.x + dx, y: p.y + dy } : { ...p, w: p.w + dx, h: p.h + dy })
-      if (next.x !== cur.x || next.y !== cur.y || next.w !== cur.w || next.h !== cur.h) { cur = next; setLive(next) }
+      const next = clampTo(mode === 'move' ? { ...p, x: p.x + dx, y: p.y + dy } : { ...p, w: p.w + dx, h: p.h + dy })
+      if (next.x !== cur.x || next.y !== cur.y || next.w !== cur.w || next.h !== cur.h) { cur = next; setLive({ p, cur: next, mode }) }
     }
     const up = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
       setLive(null)
-      if (cur !== p) save(settle(items.map((it) => (it.uid === p.uid ? cur : it)), p.uid))
+      if (cur !== p) save(layout({ p, cur, mode }))
     }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
-    setLive(p)
+    setLive({ p, cur: p, mode })
   }
-  const remove = (uid: string) => save(items.filter((it) => it.uid !== uid))
+  const remove = (uid: string) => save(removeAt(items, uid))
   const add = (type: string, at?: { x: number; y: number }) => {
     const d = widgetDef(type)
     if (!d) return
     const spot = at ?? freeSpot(items, Math.min(GRID_COLS, d.size.w), d.size.h)
-    const p = clampTo(d, { uid: newUid(), type, x: spot.x, y: spot.y, w: d.size.w, h: d.size.h })
-    save(settle([...items, p], p.uid))
-    if (!at) requestAnimationFrame(() => box.current?.scrollTo({ top: Math.max(0, PAD + p.y * GRID_ROW - 40), behavior: 'smooth' }))
+    const uid = newUid()
+    const next = place(items, { uid, type, x: spot.x, y: spot.y, w: d.size.w, h: d.size.h })
+    save(next)
+    const p = next.find((it) => it.uid === uid)
+    if (!at && p) requestAnimationFrame(() => box.current?.scrollTo({ top: Math.max(0, PAD + p.y * GRID_ROW - 40), behavior: 'smooth' }))
   }
   // a widget dragged in from the panel (pointer events: the webview's own drag and drop is the system's file drop):
   // its place under the pointer, snapped (its top-left cell at the pointer); null outside the grid
@@ -143,10 +127,14 @@ export default function CustomPage() {
     const b = el.getBoundingClientRect()
     if (cx < b.left || cx > b.right || cy < b.top || cy > b.bottom) return null
     const x = Math.floor((cx - b.left - PAD) / col), y = Math.floor((cy - b.top + el.scrollTop - PAD) / GRID_ROW)
-    return clampTo(d, { uid: '__ghost', type: d.id, x, y, w: d.size.w, h: d.size.h })
+    return clampTo({ uid: '__ghost', type: d.id, x, y, w: d.size.w, h: d.size.h })
   }
   const [carried, setCarried] = useState<{ d: WidgetDef; x: number; y: number } | null>(null)
-  const carry = (e: React.PointerEvent, d: WidgetDef) => {
+  // the widget previewed beside the panel, and where (its item's top, in the panel)
+  const [peek, setPeek] = useState<{ id: string; top: number } | null>(null)
+  useEffect(() => { if (!panel) setPeek(null) }, [panel])
+  /** A press on a widget of the panel (or its preview): a drag carries it to the grid, a click calls `click`. */
+  const carry = (e: React.PointerEvent, d: WidgetDef, click: () => void) => {
     if (e.button !== 0) return
     const x0 = e.clientX, y0 = e.clientY
     let moved = false, g: Placed | null = null
@@ -160,7 +148,7 @@ export default function CustomPage() {
     const up = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
       setCarried(null); setGhost(null)
-      if (!moved) add(d.id)
+      if (!moved) click()
       else if (g) add(d.id, { x: g.x, y: g.y })
     }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
@@ -170,17 +158,17 @@ export default function CustomPage() {
   return (
     <div ref={outer} className="dw-board">
       {/* in the edit mode the grid starts under the panel's tab: it covers no widget */}
-      <div ref={box} className={`dw-board-grid${editing ? ' editing' : ''}`} style={{ right: editing && panel && !phone ? PANEL_W : 0, top: handleOn ? HANDLE_H : 0 }}>
+      <div ref={box} className={`dw-board-grid${editing ? ' editing' : ''}`} style={{ right: 0, top: handleOn ? HANDLE_H : 0 }}>
         <div style={{ position: 'relative', height: Math.max(height, 1) }}>
           {editing && !phone ? <div className="dw-board-cells" style={{ backgroundSize: `${col}px ${GRID_ROW}px`, left: PAD, top: PAD, right: PAD - GAP, height: Math.max(height, box.current?.clientHeight ?? 0) }} /> : null}
-          {ghost && !phone ? <div className="dw-wg-ghost" style={px(ghost)} /> : null}
+          {ghostAt && !phone ? <div className="dw-wg-ghost" style={px(ghostAt)} /> : null}
           {shown.filter((p) => p.uid !== '__ghost').map((p) => {
             const d = widgetDef(p.type)
             const C = widgetComponent(p.type)
             const r = rectOf(p)
             const w = Math.max(0, Math.floor(r.width)), h = Math.max(0, Math.floor(r.height))
             return (
-              <div key={p.uid} className={`dw-wg${live?.uid === p.uid ? ' moving' : ''}`} style={r}>
+              <div key={p.uid} className={`dw-wg${live?.p.uid === p.uid ? ' moving' : ''}`} style={r}>
                 <WidgetContext.Provider value={{ uid: p.uid }}>
                   <Boundary>
                     <Suspense fallback={null}>{C && w > 0 && h > 0 ? <C w={w} h={h} /> : !C ? <div className="dw-wg-error">{t('widgets', 'Unknown widget: %1', p.type)}</div> : null}</Suspense>
@@ -202,7 +190,7 @@ export default function CustomPage() {
         {!items.length && !ghost ? (
           <div className="dw-board-empty">
             <div>{t('widgets', 'This tab is empty.')}</div>
-            <div className="sub">{t('widgets', 'Open the widget panel and drag widgets onto the grid, or click one to add it.')}</div>
+            <div className="sub">{t('widgets', 'Open the widget panel and drag widgets onto the grid; click one to preview it.')}</div>
             <button className="dw-btn" onClick={() => { setEditing(true); setPanel(true) }}>{t('widgets', 'ADD WIDGETS')}</button>
           </div>
         ) : null}
@@ -213,15 +201,21 @@ export default function CustomPage() {
           <svg width="14" height="10" viewBox="-7 -5 14 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M-5 -2.5L0 2.5L5 -2.5" /></svg>
         </button>
       ) : editing && panel ? (
-        <WidgetPanel phone={phone} onClose={() => setPanel(false)} onPress={carry} />
+        <WidgetPanel phone={phone} page={size} col={col} faded={!!carried || !!live} peek={peek} setPeek={setPeek}
+          onClose={() => setPanel(false)} onPress={carry} onAdd={(id) => add(id)} />
       ) : null}
       {carried ? <div className="dw-wg-carried" style={{ left: carried.x + 12, top: carried.y + 8 }}>{t('widgets', carried.d.title)}</div> : null}
     </div>
   )
 }
 
-/** The widget panel: every widget by tab (the header's order), a search over names and descriptions. */
-function WidgetPanel({ phone, onClose, onPress }: { phone: boolean; onClose: () => void; onPress: (e: React.PointerEvent, d: WidgetDef) => void }) {
+/** The widget panel: every widget by tab (the header's order), a search over names and descriptions. A window over
+ *  the grid, moved by its title row; on a phone it fills the page. */
+function WidgetPanel({ phone, page, col, faded, peek, setPeek, onClose, onPress, onAdd }: {
+  phone: boolean; page: { w: number; h: number }; col: number; faded: boolean
+  peek: { id: string; top: number } | null; setPeek: (p: { id: string; top: number } | null) => void
+  onClose: () => void; onPress: (e: React.PointerEvent, d: WidgetDef, click: () => void) => void; onAdd: (id: string) => void
+}) {
   const [q, setQ] = useState('')
   const all = widgetDefs()
   const needle = q.trim().toLowerCase()
@@ -231,22 +225,42 @@ function WidgetPanel({ phone, onClose, onPress }: { phone: boolean; onClose: () 
     ...widgetCategories().map((c) => ({ id: c.id, label: t('widgets', c.label) })),
     ...TABS.filter((tb) => !tb.custom).map((tb) => ({ id: tb.id, label: tabLabel(tb) })),
   ].map((c) => ({ ...c, list: all.filter((d) => d.category === c.id && match(d)) })).filter((s) => s.list.length)
+  // its place: where it was left, else the page's top right corner; always within the page
+  const [at, setAt] = useState(() => panelAt ?? { x: page.w - PANEL_W - 12, y: 12 })
+  const x = Math.max(0, Math.min(page.w - PANEL_W, at.x)), y = Math.max(0, Math.min(page.h - 120, at.y))
+  const h = Math.min(PANEL_H, page.h - y - 12)
+  const drag = (e: React.PointerEvent) => {
+    if (phone || e.button !== 0 || (e.target as HTMLElement).closest('button')) return
+    e.preventDefault()
+    const x0 = e.clientX - x, y0 = e.clientY - y
+    const move = (ev: PointerEvent) => { const p = { x: ev.clientX - x0, y: ev.clientY - y0 }; panelAt = p; setAt(p) }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  const self = useRef<HTMLDivElement>(null)
+  const peekDef = peek ? widgetDef(peek.id) : undefined
+  const toggle = (d: WidgetDef, el: HTMLElement) => {
+    if (phone) { onAdd(d.id); return }
+    const top = el.getBoundingClientRect().top - (self.current?.getBoundingClientRect().top ?? 0)
+    setPeek(peek?.id === d.id ? null : { id: d.id, top })
+  }
   return (
-    <div className={`dw-board-panel${phone ? ' phone' : ''}`} style={phone ? undefined : { width: PANEL_W }}>
-      <div className="head">
+    <div ref={self} className={`dw-board-panel${phone ? ' phone' : ''}${faded ? ' faded' : ''}`}
+      style={phone ? undefined : { left: x, top: y, width: PANEL_W, height: h }}>
+      <i className="br tl" /><i className="br tr" /><i className="br bl" /><i className="br br2" />
+      <div className="head" onPointerDown={drag} style={phone ? undefined : { cursor: 'move' }}>
         <span className="dw-micro">{t('widgets', 'WIDGETS')}</span>
-        <button className="close" title={t('widgets', 'Close the panel')} onClick={onClose}>
-          <svg width="10" height="14" viewBox="-5 -7 10 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M-2.5 -5L2.5 0L-2.5 5" /></svg>
-        </button>
+        <button className="close" title={t('widgets', 'Close the panel')} onClick={onClose}><XMark /></button>
       </div>
       <input className="search" placeholder={t('widgets', 'Search widgets')} value={q} onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); if (q) setQ(''); else onClose() } }} />
-      <div className="list">
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); if (peek) setPeek(null); else if (q) setQ(''); else onClose() } }} />
+      <div className="list" onScroll={() => { if (peek) setPeek(null) }}>
         {sections.map(({ id, label, list }) => (
           <div key={id} className="section">
             <div className="cat">{label.toUpperCase()}</div>
             {list.map((d) => (
-              <div key={d.id} className="item" onPointerDown={(e) => onPress(e, d)} title={phone ? undefined : t('widgets', 'Drag onto the grid, or click to add')}>
+              <div key={d.id} className={`item${peek?.id === d.id ? ' on' : ''}`} title={phone ? undefined : t('widgets', 'Drag onto the grid, or click to preview')}
+                onPointerDown={(e) => { const el = e.currentTarget; onPress(e, d, () => toggle(d, el)) }}>
                 <div className="name">{t('widgets', d.title)}</div>
                 <div className="desc">{t('widgets', d.description)}</div>
               </div>
@@ -254,6 +268,50 @@ function WidgetPanel({ phone, onClose, onPress }: { phone: boolean; onClose: () 
           </div>
         ))}
         {!sections.length ? <div className="none">{t('widgets', 'No widget matches.')}</div> : null}
+      </div>
+      {peekDef && !phone ? (
+        <Peek d={peekDef} col={col} top={peek!.top} panelY={y} pageH={page.h} left={x > PEEK_W + 24}
+          onClose={() => setPeek(null)} onPress={onPress} onAdd={() => { onAdd(peekDef.id); setPeek(null) }} />
+      ) : null}
+    </div>
+  )
+}
+
+const XMark = () => <svg width="10" height="10" viewBox="-5 -5 10 10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M-3.2 -3.2L3.2 3.2M3.2 -3.2L-3.2 3.2" /></svg>
+
+/** A widget's preview beside the panel (on its left, else its right): the widget itself, live, at its size on this
+ *  grid and scaled down to fit. Dragged onto the grid like the panel's items, or added by its button. */
+function Peek({ d, col, top, panelY, pageH, left, onClose, onPress, onAdd }: {
+  d: WidgetDef; col: number; top: number; panelY: number; pageH: number; left: boolean
+  onClose: () => void; onPress: (e: React.PointerEvent, d: WidgetDef, click: () => void) => void; onAdd: () => void
+}) {
+  const C = widgetComponent(d.id)
+  const w0 = Math.max(200, Math.round(d.size.w * Math.max(col, 20) - GAP)), h0 = Math.max(120, d.size.h * GRID_ROW - GAP)
+  const s = Math.min(1, PEEK_W / w0, PEEK_H / h0)
+  const vw = Math.round(w0 * s), vh = Math.round(h0 * s)
+  const H = vh + 84   // its title row and its foot
+  // level with its item, within the page
+  const y = Math.max(12 - panelY, Math.min(pageH - panelY - H - 12, top - 8))
+  return (
+    <div className="dw-wg-peek" style={{ top: y, width: Math.max(vw, 240) + 20, ...(left ? { right: 'calc(100% + 10px)' } : { left: 'calc(100% + 10px)' }) }}>
+      <div className="head">
+        <span className="name">{t('widgets', d.title)}</span>
+        <button className="close" title={t('widgets', 'Close the preview')} onClick={onClose}><XMark /></button>
+      </div>
+      <div className="view" style={{ width: vw, height: vh }} title={t('widgets', 'Drag onto the grid')} onPointerDown={(e) => onPress(e, d, () => {})}>
+        <div style={{ position: 'relative', width: w0, height: h0, transform: `scale(${s})`, transformOrigin: '0 0', pointerEvents: 'none' }}>
+          <div className="dw-wg" style={{ left: 0, top: 0, width: w0, height: h0 }}>
+            <WidgetContext.Provider value={{ uid: '__peek' }}>
+              <Boundary>
+                <Suspense fallback={null}>{C ? <C w={w0} h={h0} /> : null}</Suspense>
+              </Boundary>
+            </WidgetContext.Provider>
+          </div>
+        </div>
+      </div>
+      <div className="foot">
+        <span className="hint">{t('widgets', 'Drag it onto the grid')}</span>
+        <button className="dw-btn" onClick={onAdd}>{t('widgets', 'ADD')}</button>
       </div>
     </div>
   )

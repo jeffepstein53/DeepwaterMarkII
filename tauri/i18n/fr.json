@@ -5724,10 +5724,8 @@
 "widgets": {
   "ADD WIDGETS": "AJOUTER DES WIDGETS",
   "Close the panel": "Fermer le volet",
-  "Drag onto the grid, or click to add": "Glissez sur la grille, ou cliquez pour ajouter",
   "Drag to resize": "Glissez pour redimensionner",
   "No widget matches.": "Aucun widget ne correspond.",
-  "Open the widget panel and drag widgets onto the grid, or click one to add it.": "Ouvrez le volet des widgets et glissez-les sur la grille, ou cliquez sur l’un d’eux pour l’ajouter.",
   "Remove this widget": "Retirer ce widget",
   "Search widgets": "Chercher un widget",
   "This tab is empty.": "Cet onglet est vide.",
@@ -5817,7 +5815,13 @@
   "Risk regime": "Régime de risque",
   "Each central bank hawkish or dovish from its market-implied path and how it is being repriced, and the pairs’ rate differential.": "Chaque banque centrale restrictive ou accommodante d’après sa trajectoire implicite et sa révision, et le différentiel de taux des paires.",
   "Each currency’s releases better or worse than forecast: the surprise index over 90 days and its latest releases.": "Les publications de chaque devise meilleures ou pires que prévu : l’indice de surprise sur 90 jours et ses dernières publications.",
-  "The risk-on / risk-off regime and which majors it favours, from each one’s measured sensitivity.": "Le régime risk-on / risk-off et les devises majeures qu’il favorise, d’après la sensibilité mesurée de chacune."
+  "The risk-on / risk-off regime and which majors it favours, from each one’s measured sensitivity.": "Le régime risk-on / risk-off et les devises majeures qu’il favorise, d’après la sensibilité mesurée de chacune.",
+  "Drag onto the grid, or click to preview": "Glissez sur la grille, ou cliquez pour un aperçu",
+  "Open the widget panel and drag widgets onto the grid; click one to preview it.": "Ouvrez le volet des widgets et glissez-les sur la grille ; cliquez sur l’un d’eux pour un aperçu.",
+  "Close the preview": "Fermer l’aperçu",
+  "Drag onto the grid": "Glissez sur la grille",
+  "Drag it onto the grid": "Glissez-le sur la grille",
+  "ADD": "AJOUTER"
 },
 "wire": {
   "TOKYO": "TOKYO",

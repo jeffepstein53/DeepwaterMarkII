@@ -2,7 +2,7 @@
 // in an isolated test profile (never the user's preferences or data). The Qt app's tools/shot.sh, for the new app.
 //
 //   node tools/shot.mjs <page id> <out.png> [delay ms=8000] [size=1600x1042] [--lang fr] [--theme glacier] [--hook K=V]…
-//                       [--hover x,y] [--click x,y[;x,y…]]… [--dblclick x,y]… [--type text]… [--grab-modal <dialog.png>] [--scale 2]
+//                       [--hover x,y] [--click x,y[;x,y…]]… [--dblclick x,y]… [--type text]… [--drag x,y;x,y…]… [--hold x,y;x,y…] [--grab-modal <dialog.png>] [--scale 2]
 //
 // --click: window coordinates; several clicks (one flag with "x,y;x,y", or the flag repeated) are made 0.4 s apart, as
 // the Qt app's DW_CLICK (open a menu, then pick an entry). --grab-modal: the open dialog alone saved to that file once
@@ -92,6 +92,11 @@ const clicks = all('--click').flatMap((c) => c.split(';')).filter((c) => c.inclu
 for (let i = 0; i < clicks.length; i++) { const [x, y] = xy(clicks[i]); await pg.mouse.click(x, y); await pg.waitForTimeout(i + 1 < clicks.length ? 400 : 800) }
 // --dblclick x,y then --type text (typed, then Enter): a rename in place, after the clicks
 for (const d of all('--dblclick')) { const [x, y] = xy(d); await pg.mouse.dblclick(x, y); await pg.waitForTimeout(400) }
+// --drag "x,y;x,y" (pressed at the first point, moved in steps to the next, released) and --hold "x,y;x,y" (the same,
+// still pressed at the shot): a drag and drop, after the clicks
+const path = (d) => d.split(';').map(xy)
+for (const d of all('--drag')) { const [p0, ...ps] = path(d); await pg.mouse.move(...p0); await pg.mouse.down(); for (const p of ps) await pg.mouse.move(...p, { steps: 12 }); await pg.waitForTimeout(300); await pg.mouse.up(); await pg.waitForTimeout(700) }
+for (const d of all('--hold')) { const [p0, ...ps] = path(d); await pg.mouse.move(...p0); await pg.mouse.down(); for (const p of ps) await pg.mouse.move(...p, { steps: 12 }); await pg.waitForTimeout(500) }
 for (const k of all('--type')) { await pg.keyboard.press('Meta+A'); await pg.keyboard.type(k); await pg.keyboard.press('Enter'); await pg.waitForTimeout(600) }
 if (opt('--grab-modal')) {
   const dlg = pg.locator('[role=dialog], .dw-modal, .td-dialog, .ml-modal').last()
