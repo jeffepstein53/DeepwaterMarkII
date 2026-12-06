@@ -2,7 +2,7 @@
 // over a scrolling grid of cards. Each card loads on its own: chart (candles), technical tiles (technical.read), index
 // performance (computed here), seasonality (seasonality.paths), retail (retail.state), COT (cot.history), data compare
 // (macro.forCurrency + checks.list), meeting compare (centralbanks.get).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { t, locale } from '../../../core/i18n'
 import { hook, useEvent, usePage } from '../../../core/page'
 import { useThemeRevision } from '../../../core/theme'
@@ -282,9 +282,9 @@ export function InstrumentSheet({ symbol, onClose }: { symbol: string; onClose: 
   useEvent('retail', () => feedRetail())
   useEvent('macro', () => feedMacro())
   useEvent('centralbanks', () => feedMeetings())
+  const owner = 'market/markets-watch#sheet#' + useId()   // one per sheet (the page's, a Markets Watch widget's)
   useEffect(() => {
     if (!page.active) return
-    const owner = 'market/markets-watch#sheet'
     retail.setActive(owner, true).catch(() => {})
     return () => { retail.setActive(owner, false).catch(() => {}) }
   }, [page.active])

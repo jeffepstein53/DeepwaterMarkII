@@ -18,7 +18,7 @@ const cache = new Map<string, Promise<Chapter[]>>()
 function loadChapters(l: string): Promise<Chapter[]> {
   let p = cache.get(l)
   if (!p) {
-    const ids = ['start', ...TABS.map((x) => x.id), 'claude']
+    const ids = ['start', ...TABS.filter((x) => !x.custom).map((x) => x.id), 'claude']   // the custom tabs have no chapter
     p = Promise.all(ids.map(async (id) => {
       let r = await fetch(`/help/${l}/${id}.md`).catch(() => null)
       if (!r || !r.ok) r = await fetch(`/help/en/${id}.md`).catch(() => null)

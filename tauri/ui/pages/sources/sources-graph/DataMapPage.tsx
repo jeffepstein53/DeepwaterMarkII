@@ -83,10 +83,10 @@ export default function DataMapPage() {
 
   // the graph's nodes (registry + local inputs), grouped by the tab of the first page each feeds
   const model = useMemo(() => {
-    const tabs = TABS.filter((tb) => tb.id !== 'sources').map((tb) => ({ id: tb.id, label: t('nav', tb.label).toUpperCase() }))
+    const tabs = TABS.filter((tb) => tb.id !== 'sources' && !tb.custom).map((tb) => ({ id: tb.id, label: t('nav', tb.label).toUpperCase() }))
     const subs: Sub[] = []
     const subIndex = new Map<string, number>()
-    for (const tb of TABS) if (tb.id !== 'sources') for (const s of tb.subs) { subIndex.set(`${tb.id}/${s.id}`, subs.length); subs.push({ page: `${tb.id}/${s.id}`, tab: tb.id, label: t('nav', s.label) }) }
+    for (const tb of TABS) if (tb.id !== 'sources' && !tb.custom) for (const s of tb.subs) { subIndex.set(`${tb.id}/${s.id}`, subs.length); subs.push({ page: `${tb.id}/${s.id}`, tab: tb.id, label: t('nav', s.label) }) }
     const tabOrder = tabs.map((x) => x.id)
     const rows = data?.sources ?? []
     const byId = new Map(rows.map((r) => [r.id, r]))

@@ -3,5 +3,13 @@
 import { setBoardLoader } from '../shell/customtabs'
 import '../pages/global/widgets'
 import '../pages/news/widgets'
+import '../pages/economy/widgets'
+import '../pages/geo/widgets'
+import '../pages/positioning/widgets'
+import '../pages/market/widgets'
+import '../pages/account/widgets'
+import '../pages/data/widgets'
+import '../pages/ai/widgets'
+import '../pages/sources/widgets'
 
 setBoardLoader(() => import('./CustomPage'))

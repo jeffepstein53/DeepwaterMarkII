@@ -125,3 +125,46 @@ export default function MarketHoursPage() {
     </div>
   )
 }
+
+// ------------------------------------------------------------------------------------------------ widgets
+// The page's three parts alone in a box (ui/widgets: custom tabs): the dial, the timeline, the four session cards.
+/** The 24 h dial with the session arcs and its radar sweep (20 fps). */
+export function SessionClockWidget({ w, h }: { w: number; h: number }) {
+  const rev = useThemeRevision()
+  const { list, ready } = useSessionList()
+  const { state } = useSessionState(ready, true)
+  const zone = userZone()
+  const ref = useRef<(() => void) | null>(null)
+  const caches = useRef(newClockCaches())
+  const t0 = useRef(performance.now())
+  useAnimationFrame(() => ref.current?.(), 20, ready)
+  return <Painted box={rect(0, 0, w, h)} handle={ref} deps={[state, list, zone, rev]}
+    paint={(g, cw, ch) => paintClock(g, cw, ch, caches.current, nowMs(), zone, list, state, performance.now() - t0.current)} />
+}
+/** The 24-hour timeline: today's sessions and their overlaps. */
+export function SessionTimelineWidget({ w, h }: { w: number; h: number }) {
+  const rev = useThemeRevision()
+  const { list, ready } = useSessionList()
+  const { state, day } = useSessionState(ready, true)
+  const now = useSecond()
+  const zone = userZone()
+  const ref = useRef<(() => void) | null>(null)
+  const minute = Math.floor(now / 60000)
+  return <Painted box={rect(0, 0, w, h)} handle={ref} deps={[minute, state, day, list, zone, rev]}
+    paint={(g, cw, ch) => paintTimeline(g, cw, ch, nowMs(), zone, list, day, () => ref.current?.())} />
+}
+/** The four session cards with their countdowns: one row, 2 × 2 or one column as the box allows. */
+export function SessionCardsWidget({ w, h }: { w: number; h: number }) {
+  const rev = useThemeRevision()
+  const { list, ready } = useSessionList()
+  const { state } = useSessionState(ready, true)
+  const now = useSecond()
+  const gap = 8
+  const cols = w >= 4 * 300 ? 4 : w >= 2 * 280 ? 2 : 1
+  const rows = Math.ceil(4 / cols)
+  const cw = (w - (cols - 1) * gap) / cols, ch = Math.max(60, (h - (rows - 1) * gap) / rows)
+  return <>{list.map((s, i) => {
+    const r = rect(Math.round((i % cols) * (cw + gap)), Math.round(Math.floor(i / cols) * (ch + gap)), Math.round(cw), Math.round(ch))
+    return <Painted key={s.id} box={r} deps={[now, state, rev, r.w, r.h]} paint={(g, pw, ph) => paintCard(g, pw, ph, s, state?.sessions[i], nowMs(), () => {})} />
+  })}</>
+}

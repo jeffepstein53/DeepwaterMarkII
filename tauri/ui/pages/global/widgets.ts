@@ -24,3 +24,17 @@ registerWidget({ id: 'global/map', category: 'global', title: 'Global Map',
 registerWidget({ id: 'global/registry', category: 'global', title: 'Asset Registry',
   description: 'The economies by region, with their central bank and your macro watchlist.',
   size: { w: 7, h: 15 }, min: { w: 4, h: 10 }, load: () => overview().then((m) => ({ default: m.RegistryWidget })) })
+
+const hours = () => import('./market-hours/MarketHoursPage')
+registerWidget({ id: 'global/session-recap', category: 'global', title: 'Session recap',
+  description: 'The post-mortem of each Tokyo, London and New York session: its read, timeline, moves, releases and headlines.',
+  size: { w: 20, h: 30 }, min: { w: 10, h: 16 }, load: () => import('./session-recap/RecapPage') })
+registerWidget({ id: 'global/session-clock', category: 'global', title: 'Session clock',
+  description: 'The 24-hour dial with the four FX sessions on your own clock.',
+  size: { w: 7, h: 20 }, min: { w: 4, h: 12 }, load: () => hours().then((m) => ({ default: m.SessionClockWidget })) })
+registerWidget({ id: 'global/session-timeline', category: 'global', title: 'Sessions timeline',
+  description: 'Today’s sessions and their overlaps on a 24-hour timeline.',
+  size: { w: 16, h: 20 }, min: { w: 8, h: 10 }, load: () => hours().then((m) => ({ default: m.SessionTimelineWidget })) })
+registerWidget({ id: 'global/session-cards', category: 'global', title: 'Session cards',
+  description: 'One card per FX session, open or closed, with its countdown.',
+  size: { w: 24, h: 8 }, min: { w: 5, h: 6 }, load: () => hours().then((m) => ({ default: m.SessionCardsWidget })) })

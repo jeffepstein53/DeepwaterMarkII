@@ -4,7 +4,7 @@
 // Phones: one scrolling column upright; registry | scrolling file turned (shorter than 600 px).
 // Page hooks (tests): DW_RECAP_SCROLL=<px>  DW_RECAP_HOVER=<x in the centre view>  DW_RECAP_TRACE=<asset 0..11>
 //                     DW_RECAP_LANG=FR  DW_RECAP_TAB=1 (weeks)  DW_RECAP_PICK=<row n of the registry>  DW_RECAP_HOOK_MS
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import '../global.css'
 import { t, lang as uiLang } from '../../../core/i18n'
 import { call, openWebLink } from '../../../core/ipc'
@@ -31,7 +31,7 @@ export default function RecapPage() {
   const active = usePageActive()
   const rev = useThemeRevision()
   const fontRev = useFontRev()
-  const owner = `${id}#recap`
+  const owner = `${id}#recap#${useId()}`   // one per instance (the page, its widgets on custom tabs)
   const pageRef = useRef<HTMLDivElement>(null)
   const size = useSize(pageRef)
   const W = size.w, H = size.h
