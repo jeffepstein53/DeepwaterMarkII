@@ -1,9 +1,13 @@
-// Options (gear, Cmd+, and macOS's Deepwater › Settings…): the Qt app's OptionsDialog. Language, zoom, theme (each card
-// drawn in its own theme's colours), data kept fresh in the background, alerts (system notifications), the keymap (the
-// keyboard shortcuts: KeymapSection), the presets (tabs, filters and watchlist saved by name: PresetsSection), the menu (classic header or always the ☰ accordion: setting `ui.menu`), the daily
-// backup.
-// Changes apply immediately and are saved. Esc closes. Its width follows the window (640 at most; a phone: the window's
-// width less a margin) and its content scrolls when the window is shorter than it.
+// Options (gear, Cmd+, and macOS's Deepwater › Settings…): the Qt app's OptionsDialog, in categories chosen in a
+// sidebar on the left (a row of tabs under the title on a phone):
+//   GENERAL     language, menu (classic header or always the ☰ accordion: setting `ui.menu`)
+//   APPEARANCE  theme (each card drawn in its own theme's colours), zoom
+//   DATA        data kept fresh in the background and while the app is closed (the daemon), the daily backup
+//   ALERTS      system notifications
+//   KEYMAP      the keyboard shortcuts (KeymapSection; not on a phone)
+//   PRESETS     tabs, filters and watchlist saved by name (PresetsSection)
+// Changes apply immediately and are saved. Esc closes. The dialog reopens on the last category. Its size follows the
+// window (860 x 680 at most) and the category's content scrolls inside it.
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { TipBox } from '../kit'
@@ -29,6 +33,26 @@ const isMobile = /iPhone|iPad|Android/.test(navigator.userAgent)
 const isTouchOnly = /iPhone|Android/.test(navigator.userAgent)
 
 /** The menu choice's picture: tabs in a row, or the ☰ with its folded list. */
+type Cat = 'general' | 'appearance' | 'data' | 'alerts' | 'keymap' | 'presets'
+const CATS: { id: Cat; label: string }[] = [
+  { id: 'general', label: 'GENERAL' }, { id: 'appearance', label: 'APPEARANCE' }, { id: 'data', label: 'DATA' },
+  { id: 'alerts', label: 'ALERTS' }, { id: 'keymap', label: 'KEYMAP' }, { id: 'presets', label: 'PRESETS' },
+]
+let lastCat: Cat = 'general'   // for the session: the dialog reopens where it was left
+
+/** The categories' pictures in the sidebar (16 px, the current colour). */
+function CatGlyph({ id }: { id: Cat }) {
+  const p = { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+  switch (id) {
+    case 'general': return <svg {...p}><line x1={2} y1={4} x2={14} y2={4} /><line x1={2} y1={8} x2={14} y2={8} /><line x1={2} y1={12} x2={14} y2={12} /><circle cx={5} cy={4} r={1.6} fill="var(--opt-bg)" /><circle cx={11} cy={8} r={1.6} fill="var(--opt-bg)" /><circle cx={7} cy={12} r={1.6} fill="var(--opt-bg)" /></svg>
+    case 'appearance': return <svg {...p}><circle cx={8} cy={8} r={6} /><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor" /></svg>
+    case 'data': return <svg {...p}><ellipse cx={8} cy={3.5} rx={5.5} ry={2} /><path d="M2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9" /><path d="M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" /></svg>
+    case 'alerts': return <svg {...p}><path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8z" /><path d="M6.5 14a1.6 1.6 0 0 0 3 0" /></svg>
+    case 'keymap': return <svg {...p}><rect x={1.5} y={4} width={13} height={8.5} rx={1.2} /><line x1={4} y1={7} x2={4.5} y2={7} /><line x1={7} y1={7} x2={7.5} y2={7} /><line x1={10} y1={7} x2={10.5} y2={7} /><line x1={5} y1={10} x2={11} y2={10} /></svg>
+    case 'presets': return <svg {...p}><path d="M4 2h8v12l-4-3-4 3z" /></svg>
+  }
+}
+
 function MenuGlyph({ accordion, color }: { accordion: boolean; color: string }) {
   return (
     <svg width="26" height="16" viewBox="0 0 26 16" fill="none" stroke={color} strokeWidth="1.4" strokeLinecap="round">
@@ -66,10 +90,20 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', up)
     return () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up) }
   }, [])
-  const w = Math.min(640, size.w - (size.w < 760 ? 16 : 48))
-  const narrow = w < 560
+  const [cat, setCatState] = useState<Cat>(lastCat)
+  const setCat = (c: Cat) => { lastCat = c; setCatState(c); paneRef.current?.scrollTo({ top: 0 }) }
+  const paneRef = useRef<HTMLDivElement>(null)
+  const cats = CATS.filter((x) => !(x.id === 'keymap' && isTouchOnly))
+  const shown = cats.some((x) => x.id === cat) ? cat : 'general'
+  // a phone or a narrow window: the categories in a row under the title; otherwise a sidebar on the left
+  const phoneLayout = size.w < 760
+  const w = phoneLayout ? size.w - 16 : Math.min(860, size.w - 48)
+  const h = Math.min(680, size.h - 16)
+  const SIDE = 188
+  const cw = phoneLayout ? w : w - SIDE - 1   // the content's width
+  const narrow = cw < 560
   const pad = narrow ? 16 : 26
-  const half = (w - 2 * pad - 10) / 2
+  const half = (cw - 2 * pad - 10) / 2
   const fr = lang() === 'fr'
   const card = (on: boolean): React.CSSProperties => ({ borderColor: on ? c.accent : undefined, background: on ? c.accentDim : undefined, color: on ? c.accent : undefined })
   useSetting('ui.keymap', null)   // the zoom's keys below follow the keymap
@@ -100,106 +134,124 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
     <button className="opt-btn" onClick={click} style={{ height: 46, flex: 1, justifyContent: 'center', font: `700 ${narrow ? 10 : 11}px var(--mono)`, letterSpacing: 1 }}>{text}</button>
   )
   const section = (label: string, hint: string) => <><div className="opt-label">{label}</div><div className="opt-hint">{hint}</div></>
+  const note = <div style={{ font: '11px/1.45 var(--sans)', color: c.textFaint }}>{otr('Changes apply immediately and are saved.  Esc closes.')}</div>
   return (
     <div className="dw-dlg-back" style={{ background: 'transparent', ['--opt-bg' as string]: map('#0e0a05') } as React.CSSProperties} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="dw-dlg" style={{ width: w, maxHeight: size.h - 16, background: map('#0b0804'), transform: off.x || off.y ? `translate(${off.x}px, ${off.y}px)` : undefined }}>
+      <div className="dw-dlg" style={{ width: w, height: h, background: map('#0b0804'), transform: off.x || off.y ? `translate(${off.x}px, ${off.y}px)` : undefined }}>
         <i className="br tl" /><i className="br br2" />
-        <div className="dw-dlg-body">
-          <div className="dw-dlg-title" style={{ margin: `0 ${pad}px` }}
-            onMouseDown={(e) => { if (!narrow && !touchEnabled() && !(e.target as HTMLElement).closest('button')) { drag.current = { x: e.clientX - off.x, y: e.clientY - off.y }; e.preventDefault() } }}>
-            <i className="dot" /><span className="t" style={{ marginLeft: 5 }}>{otr('OPTIONS')}</span><span style={{ flex: 1 }} />
-            <button className="help-x" onClick={onClose}><svg width="14" height="14" viewBox="-7 -7 14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><line x1={-6} y1={-6} x2={6} y2={6} /><line x1={6} y1={-6} x2={-6} y2={6} /></svg></button>
-          </div>
-          <div style={{ padding: `30px ${pad}px 14px` }}>
-            {section(otr('LANGUAGE'), otr('Interface language. Numbers keep the 1,234.56 format.'))}
-            <div style={{ display: 'flex', gap: 10 }}>
-              {(['en', 'fr'] as const).map((l) => {
-                const on = (l === 'fr') === fr
-                return (
-                  <button key={l} className={`opt-btn${on ? ' on' : ''}`} onClick={() => setLang(l)} style={{ width: half, height: 46, padding: `0 ${narrow ? 12 : 16}px`, font: `700 13px var(--mono)`, letterSpacing: narrow ? 1 : 1.5 }}>
-                    <span style={{ flex: 1, textAlign: 'left' }}>{l === 'en' ? 'ENGLISH' : 'FRANÇAIS'}</span>
-                    <span style={{ font: '500 10px var(--mono)', letterSpacing: 1.5, color: on ? alpha(c.accent, 170) : c.textMute }}>{l.toUpperCase()}</span>
-                  </button>
-                )
-              })}
-            </div>
-            <div className="opt-section">{section(otr('ZOOM'), zoomHint)}</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {LEVELS.map((z) => (
-                <button key={z} className={`opt-btn${z === zoom ? ' on' : ''}`} onClick={() => { chooseZoom(z); setZoom(z) }}
-                  style={{ flex: 1, height: 40, justifyContent: 'center', font: '700 12px var(--mono)', letterSpacing: 1 }}>{z} %</button>
-              ))}
-            </div>
-            {isTouchOnly ? null : <>
-              <div className="opt-section">{section(otr('MENU'), otr('Classic: the tabs along the top, folded into the ☰ menu when the window is narrow or on a phone. Accordion: always the ☰ menu, whatever the window\'s size.'))}</div>
+        <div className="dw-dlg-title" style={{ padding: `0 ${phoneLayout ? 16 : 26}px` }}
+          onMouseDown={(e) => { if (!phoneLayout && !touchEnabled() && !(e.target as HTMLElement).closest('button')) { drag.current = { x: e.clientX - off.x, y: e.clientY - off.y }; e.preventDefault() } }}>
+          <i className="dot" /><span className="t" style={{ marginLeft: 5 }}>{otr('OPTIONS')}</span><span style={{ flex: 1 }} />
+          <button className="help-x" onClick={onClose}><svg width="14" height="14" viewBox="-7 -7 14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><line x1={-6} y1={-6} x2={6} y2={6} /><line x1={6} y1={-6} x2={-6} y2={6} /></svg></button>
+        </div>
+        <div className={`opt-frame${phoneLayout ? ' row' : ''}`}>
+          <nav className="opt-cats" style={phoneLayout ? undefined : { width: SIDE }}>
+            {cats.map((x) => (
+              <button key={x.id} className={`opt-cat${shown === x.id ? ' on' : ''}`} onClick={() => setCat(x.id)}>
+                <CatGlyph id={x.id} /><span>{otr(x.label)}</span>
+              </button>
+            ))}
+            {phoneLayout ? null : <div style={{ flex: 1 }} />}
+            {phoneLayout ? null : <div style={{ padding: '0 6px 4px' }}>{note}</div>}
+          </nav>
+          <div ref={paneRef} className="opt-pane" style={{ padding: `26px ${pad}px 22px` }}>
+            {shown === 'general' ? <>
+              <div className="opt-section">{section(otr('LANGUAGE'), otr('Interface language. Numbers keep the 1,234.56 format.'))}</div>
               <div style={{ display: 'flex', gap: 10 }}>
-                {(['classic', 'accordion'] as const).map((m) => {
-                  const on = menuMode === m
+                {(['en', 'fr'] as const).map((l) => {
+                  const on = (l === 'fr') === fr
                   return (
-                    <button key={m} className={`opt-btn${on ? ' on' : ''}`} onClick={() => setMenuMode(m)} style={{ width: half, height: 46, padding: `0 ${narrow ? 12 : 16}px`, font: `700 13px var(--mono)`, letterSpacing: narrow ? 1 : 1.5 }}>
-                      <span style={{ flex: 1, textAlign: 'left' }}>{m === 'classic' ? otr('CLASSIC') : otr('ACCORDION')}</span>
-                      <MenuGlyph accordion={m === 'accordion'} color={on ? c.accent : c.textMute} />
+                    <button key={l} className={`opt-btn${on ? ' on' : ''}`} onClick={() => setLang(l)} style={{ width: half, height: 46, padding: `0 ${narrow ? 12 : 16}px`, font: `700 13px var(--mono)`, letterSpacing: narrow ? 1 : 1.5 }}>
+                      <span style={{ flex: 1, textAlign: 'left' }}>{l === 'en' ? 'ENGLISH' : 'FRANÇAIS'}</span>
+                      <span style={{ font: '500 10px var(--mono)', letterSpacing: 1.5, color: on ? alpha(c.accent, 170) : c.textMute }}>{l.toUpperCase()}</span>
                     </button>
                   )
                 })}
               </div>
-            </>}
-            <div className="opt-section">{section(otr('THEME'), otr('Colours of the whole application. Hover a theme for its description.'))}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 10px' }}>
-              {THEMES.map((th) => {
-                const r = th.roles, on = th.id === current().id
-                const kind = th.id === 'deepwater' ? otr('DEFAULT') : th.dark ? otr('DARK') : otr('LIGHT')
-                const sw = [r.panel, r.accent, r.up, r.down, r.text]
-                return (
-                  <button key={th.id} className={`opt-theme${on ? ' on' : ''}`} onClick={() => setTheme(th.id)}
-                    onMouseEnter={(e) => setTip({ x: e.clientX, y: e.clientY, text: t('theme', th.description) })}
-                    onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, text: t('theme', th.description) })} onMouseLeave={() => setTip(null)}
-                    style={{ position: 'relative', height: narrow ? 58 : 54, background: r.background, borderRadius: 3, cursor: 'pointer', padding: 0, textAlign: 'left' }}>
-                    {narrow ? <>
-                      <span style={{ position: 'absolute', left: 10, top: 8, right: 24, font: '700 12px var(--mono)', letterSpacing: 1, color: r.accent, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('theme', th.name).toUpperCase()}</span>
-                      <span style={{ position: 'absolute', left: 10, top: 34, display: 'flex', gap: 3 }}>{sw.map((x, i) => <i key={i} style={{ width: 10, height: 10, borderRadius: 2, background: x, border: `1px solid ${r.panelLine}` }} />)}</span>
-                      <span style={{ position: 'absolute', right: 8, top: 33, font: '500 9px var(--mono)', letterSpacing: 1, color: r.textDim }}>{kind}</span>
-                    </> : <>
-                      <span style={{ position: 'absolute', left: 12, top: 12, display: 'flex', gap: 3 }}>{sw.map((x, i) => <i key={i} style={{ width: 12, height: 12, borderRadius: 2, background: x, border: `1px solid ${r.panelLine}` }} />)}</span>
-                      <span style={{ position: 'absolute', left: 12 + 5 * 15 + 8, top: 10, font: '700 12px var(--mono)', letterSpacing: 1.5, color: r.accent }}>{t('theme', th.name).toUpperCase()}</span>
-                      <span style={{ position: 'absolute', left: 12, top: 32, font: '500 9px var(--mono)', letterSpacing: 1.2, color: r.textDim }}>{kind}</span>
-                    </>}
-                    {on ? <svg style={{ position: 'absolute', right: narrow ? 6 : 12, top: narrow ? 12 : 20 }} width="16" height="14" viewBox="-8 -7 16 14" fill="none" stroke={r.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="-6,0 -2,4 6,-5" /></svg> : null}
-                  </button>
-                )
-              })}
-            </div>
-            <div className="opt-section">{section(otr('DATA'), otr('Quotes every minute, news and calendar at each source\'s own pace, even when their page is not shown. A little more battery and network.'))}</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {toggle(otr('Keep data fresh when its page is not shown'), bg.data !== false, async () => { await app.backgroundSet(bg.data === false); bg.reload() })}
-              {toggle(otr('Keep data fresh while Deepwater is closed'), daemonOn, async () => { await app.daemonSetEnabled(!daemonOn); daemon.reload() })}
-              <div className="opt-hint">{daemonHint}</div>
-            </div>
-            <div className="opt-section">{section(otr('ALERTS'), alertHint)}</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {toggle(otr('Results of high-impact releases'), !!alerts.data?.results, async () => { await app.alertsSet('results', !alerts.data?.results); alerts.reload() })}
-              {toggle(otr('Problems found by the data check'), !!alerts.data?.problems, async () => { await app.alertsSet('problems', !alerts.data?.problems); alerts.reload() })}
-              <div style={{ display: 'flex', gap: 10 }}>
-                <div style={{ flex: 1 }}>{toggle(otr('Sound'), !!alerts.data?.sound, async () => { await app.alertsSet('sound', !alerts.data?.sound); alerts.reload() })}</div>
-                {button(otr('TRY ONE'), () => app.alertsTry())}
+              {isTouchOnly ? null : <>
+                <div className="opt-section">{section(otr('MENU'), otr('Classic: the tabs along the top, folded into the ☰ menu when the window is narrow or on a phone. Accordion: always the ☰ menu, whatever the window\'s size.'))}</div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  {(['classic', 'accordion'] as const).map((m) => {
+                    const on = menuMode === m
+                    return (
+                      <button key={m} className={`opt-btn${on ? ' on' : ''}`} onClick={() => setMenuMode(m)} style={{ width: half, height: 46, padding: `0 ${narrow ? 12 : 16}px`, font: `700 13px var(--mono)`, letterSpacing: narrow ? 1 : 1.5 }}>
+                        <span style={{ flex: 1, textAlign: 'left' }}>{m === 'classic' ? otr('CLASSIC') : otr('ACCORDION')}</span>
+                        <MenuGlyph accordion={m === 'accordion'} color={on ? c.accent : c.textMute} />
+                      </button>
+                    )
+                  })}
+                </div>
+              </>}
+            </> : null}
+            {shown === 'appearance' ? <>
+              <div className="opt-section">{section(otr('THEME'), otr('Colours of the whole application. Hover a theme for its description.'))}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 10px' }}>
+                {THEMES.map((th) => {
+                  const r = th.roles, on = th.id === current().id
+                  const kind = th.id === 'deepwater' ? otr('DEFAULT') : th.dark ? otr('DARK') : otr('LIGHT')
+                  const sw = [r.panel, r.accent, r.up, r.down, r.text]
+                  return (
+                    <button key={th.id} className={`opt-theme${on ? ' on' : ''}`} onClick={() => setTheme(th.id)}
+                      onMouseEnter={(e) => setTip({ x: e.clientX, y: e.clientY, text: t('theme', th.description) })}
+                      onMouseMove={(e) => setTip({ x: e.clientX, y: e.clientY, text: t('theme', th.description) })} onMouseLeave={() => setTip(null)}
+                      style={{ position: 'relative', height: narrow ? 58 : 54, background: r.background, borderRadius: 3, cursor: 'pointer', padding: 0, textAlign: 'left' }}>
+                      {narrow ? <>
+                        <span style={{ position: 'absolute', left: 10, top: 8, right: 24, font: '700 12px var(--mono)', letterSpacing: 1, color: r.accent, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('theme', th.name).toUpperCase()}</span>
+                        <span style={{ position: 'absolute', left: 10, top: 34, display: 'flex', gap: 3 }}>{sw.map((x, i) => <i key={i} style={{ width: 10, height: 10, borderRadius: 2, background: x, border: `1px solid ${r.panelLine}` }} />)}</span>
+                        <span style={{ position: 'absolute', right: 8, top: 33, font: '500 9px var(--mono)', letterSpacing: 1, color: r.textDim }}>{kind}</span>
+                      </> : <>
+                        <span style={{ position: 'absolute', left: 12, top: 12, display: 'flex', gap: 3 }}>{sw.map((x, i) => <i key={i} style={{ width: 12, height: 12, borderRadius: 2, background: x, border: `1px solid ${r.panelLine}` }} />)}</span>
+                        <span style={{ position: 'absolute', left: 12 + 5 * 15 + 8, top: 10, font: '700 12px var(--mono)', letterSpacing: 1.5, color: r.accent }}>{t('theme', th.name).toUpperCase()}</span>
+                        <span style={{ position: 'absolute', left: 12, top: 32, font: '500 9px var(--mono)', letterSpacing: 1.2, color: r.textDim }}>{kind}</span>
+                      </>}
+                      {on ? <svg style={{ position: 'absolute', right: narrow ? 6 : 12, top: narrow ? 12 : 20 }} width="16" height="14" viewBox="-8 -7 16 14" fill="none" stroke={r.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="-6,0 -2,4 6,-5" /></svg> : null}
+                    </button>
+                  )
+                })}
               </div>
-            </div>
-            {isTouchOnly ? null : <>
-              <div className="opt-section">{section(otr('KEYMAP'), otr('The keyboard shortcuts of the whole window. Click a key, then press the new one; + adds a key, ✕ removes one, ↺ brings back the default. Esc cancels.'))}</div>
-              <KeymapSection narrow={narrow} recording={recording} />
-            </>}
-            <div className="opt-section">{section(otr('PRESETS'), otr('A preset keeps the tabs shown and hidden, the pages\' filters and the watchlist. Save the current ones under a name; load a preset to put them back.'))}</div>
-            <PresetsSection narrow={narrow} />
-            {isMobile ? null : <>
-              <div className="opt-section">{section(otr('BACKUP'), backupHint)}</div>
-              <div style={{ display: 'flex', gap: 10 }}>
-                {button(otr('COPY NOW'), () => { app.backupRun().then(() => backup.reload()) })}
-                {button(otr('OPEN THE FOLDER'), async () => { const f = await app.backupFolder(); if (inTauri) openPath(f); else console.info('[backup] folder', f) })}
+              <div className="opt-section">{section(otr('ZOOM'), zoomHint)}</div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {LEVELS.map((z) => (
+                  <button key={z} className={`opt-btn${z === zoom ? ' on' : ''}`} onClick={() => { chooseZoom(z); setZoom(z) }}
+                    style={{ flex: 1, height: 40, justifyContent: 'center', font: '700 12px var(--mono)', letterSpacing: 1 }}>{z} %</button>
+                ))}
               </div>
-            </>}
-            <div style={{ marginTop: 14, minHeight: 32, display: 'flex', alignItems: 'center', font: '10px var(--mono)', letterSpacing: 1, color: c.textFaint }}>
-              {otr('Changes apply immediately and are saved.  Esc closes.')}
-            </div>
+            </> : null}
+            {shown === 'data' ? <>
+              <div className="opt-section">{section(otr('IN THE BACKGROUND'), otr('Quotes every minute, news and calendar at each source\'s own pace, even when their page is not shown. A little more battery and network.'))}</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {toggle(otr('Keep data fresh when its page is not shown'), bg.data !== false, async () => { await app.backgroundSet(bg.data === false); bg.reload() })}
+                {toggle(otr('Keep data fresh while Deepwater is closed'), daemonOn, async () => { await app.daemonSetEnabled(!daemonOn); daemon.reload() })}
+                <div className="opt-hint">{daemonHint}</div>
+              </div>
+              {isMobile ? null : <>
+                <div className="opt-section">{section(otr('BACKUP'), backupHint)}</div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  {button(otr('COPY NOW'), () => { app.backupRun().then(() => backup.reload()) })}
+                  {button(otr('OPEN THE FOLDER'), async () => { const f = await app.backupFolder(); if (inTauri) openPath(f); else console.info('[backup] folder', f) })}
+                </div>
+              </>}
+            </> : null}
+            {shown === 'alerts' ? <>
+              <div className="opt-section">{section(otr('ALERTS'), alertHint)}</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {toggle(otr('Results of high-impact releases'), !!alerts.data?.results, async () => { await app.alertsSet('results', !alerts.data?.results); alerts.reload() })}
+                {toggle(otr('Problems found by the data check'), !!alerts.data?.problems, async () => { await app.alertsSet('problems', !alerts.data?.problems); alerts.reload() })}
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <div style={{ flex: 1 }}>{toggle(otr('Sound'), !!alerts.data?.sound, async () => { await app.alertsSet('sound', !alerts.data?.sound); alerts.reload() })}</div>
+                  {button(otr('TRY ONE'), () => app.alertsTry())}
+                </div>
+              </div>
+            </> : null}
+            {shown === 'keymap' ? <>
+                <div className="opt-section">{section(otr('KEYMAP'), otr('The keyboard shortcuts of the whole window. Click a key, then press the new one; + adds a key, ✕ removes one, ↺ brings back the default. Esc cancels.'))}</div>
+                <KeymapSection narrow={narrow} recording={recording} />
+            </> : null}
+            {shown === 'presets' ? <>
+              <div className="opt-section">{section(otr('PRESETS'), otr('A preset keeps the tabs shown and hidden, the pages\' filters and the watchlist. Save the current ones under a name; load a preset to put them back.'))}</div>
+              <PresetsSection narrow={narrow} />
+            </> : null}
+            {phoneLayout ? <div style={{ marginTop: 22 }}>{note}</div> : null}
           </div>
         </div>
       </div>
