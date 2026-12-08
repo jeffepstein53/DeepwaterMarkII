@@ -4,6 +4,7 @@
 //! The "ml" skill's tools are the ML half's (dw-ml).
 pub mod backtest;
 pub mod data;
+pub mod markets;
 pub mod orderflow;
 
 use dw_core::tools::{Clock, ToolDef, ToolResult};
@@ -15,11 +16,12 @@ pub const MAX_CHARS: usize = 6000;
 pub fn all() -> Vec<ToolDef> {
     let mut v = data::tools();
     v.extend(orderflow::tools());
+    v.extend(markets::tools());
     v.extend(backtest::tools());
     const AS_OF: [&str; 9] = ["get_technical_coverage", "get_technical_data", "get_footprint", "get_order_book", "get_open_interest", "get_macro_facts", "bt_run", "bt_quant_checks", "bt_trials"];
     const TIMELESS: [&str; 1] = ["bt_indicators"];
     // tools whose results hold third parties' text (headlines, summaries, research notes)
-    const EXTERNAL: [&str; 3] = ["get_news", "get_squawk", "get_bank_research"];
+    const EXTERNAL: [&str; 5] = ["get_news", "get_squawk", "get_bank_research", "get_session_recap", "get_stock"];
     for n in AS_OF.iter().chain(TIMELESS.iter()).chain(EXTERNAL.iter()) {
         assert!(v.iter().any(|t| t.name == *n), "no tool named {n}");
     }

@@ -17,7 +17,18 @@ pub fn code() -> String {
     if c == "fr" { c } else { "en".into() }
 }
 pub fn is_french() -> bool {
-    code() == "fr"
+    !ENGLISH.try_with(|_| ()).is_ok() && code() == "fr"
+}
+
+tokio::task_local! {
+    /// Set while an AI tool runs: what a model reads is English whatever the interface language (dates, periods,
+    /// labels the services build with `tr`), so a French interface does not leak French into the tools' answers.
+    static ENGLISH: ();
+}
+
+/// Runs `f` with every `tr` / `is_french` of its task answering in English (tasks it spawns are not covered).
+pub async fn english<F: std::future::Future>(f: F) -> F::Output {
+    ENGLISH.scope((), f).await
 }
 
 /// The text in the interface language (context = the Qt translation context, e.g. "news", "nav", "global").

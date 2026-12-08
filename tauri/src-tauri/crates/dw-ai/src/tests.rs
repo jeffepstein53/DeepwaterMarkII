@@ -16,7 +16,12 @@ fn every_tool_declared_once_with_its_clock() {
     assert_eq!(clock_of("get_technical_data"), Clock::AsOf);
     assert_eq!(clock_of("bt_indicators"), Clock::Timeless);
     assert!(all.iter().find(|t| t.name == "get_news").unwrap().external);
-    assert_eq!(crate::tools::read_data().len(), 26);
+    // 26, then the 18 of tools/markets.rs (the 2026-12 audit: every page's data reachable by the models)
+    assert_eq!(crate::tools::read_data().len(), 44);
+    for n in ["get_session_recap", "get_stock"] {
+        assert!(all.iter().find(|t| t.name == n).unwrap().external, "{n} carries third parties' text");
+    }
+    assert_eq!(clock_of("get_currency_strength"), Clock::Live);
 }
 
 #[test]

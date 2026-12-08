@@ -1072,6 +1072,7 @@
   "Not enough currency closes to measure the sensitivities yet.": "Pas encore assez de clôtures de devises pour mesurer les sensibilités."
  },
  "sources": {
-  "Your name and e-mail: Firstname Lastname name@example.com": "Votre nom et votre e-mail : Prénom Nom nom@exemple.com"
+  "Your name and e-mail: Firstname Lastname name@example.com": "Votre nom et votre e-mail : Prénom Nom nom@exemple.com",
+  "%1 publishers (%2 feeds)  ·  %3 sub-tabs  ·  %4 links": "%1 éditeurs (%2 flux)  ·  %3 sous-onglets  ·  %4 liens"
  }
 }

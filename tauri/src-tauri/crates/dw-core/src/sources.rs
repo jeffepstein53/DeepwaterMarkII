@@ -359,8 +359,14 @@ pub fn redact_urls(text: &str) -> String {
 }
 
 // ------------------------------------------------------------------------------------------------- switches
+/// Ids that were merged into another (the same feed declared twice, until 4.0.1): a switch saved under the old id
+/// keeps applying to the source it became.
+const RENAMED: [(&str, &str); 3] = [("fed-rss", "fed-press"), ("ecb-rss", "ecb-press"), ("boe-rss", "boe-news")];
 fn id_set(key: &str) -> BTreeSet<String> {
-    crate::settings::string_list(key).into_iter().collect()
+    crate::settings::string_list(key)
+        .into_iter()
+        .map(|id| RENAMED.iter().find(|(old, _)| *old == id).map(|(_, new)| new.to_string()).unwrap_or(id))
+        .collect()
 }
 pub fn is_disabled(id: &str) -> bool {
     if id_set("sources.disabled").contains(id) {

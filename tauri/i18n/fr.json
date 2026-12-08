@@ -5417,7 +5417,8 @@
   "%1 sources · %2 active · %3 failing · %4 disabled": "%1 sources · %2 actives · %3 en échec · %4 désactivées",
   "source switched off in the Sources tab": "source éteinte dans l'onglet Sources",
   "source closed to programs by its terms: %1": "source fermée aux programmes par ses conditions : %1",
-  "Your name and e-mail: Firstname Lastname name@example.com": "Votre nom et votre e-mail : Prénom Nom nom@exemple.com"
+  "Your name and e-mail: Firstname Lastname name@example.com": "Votre nom et votre e-mail : Prénom Nom nom@exemple.com",
+  "%1 publishers (%2 feeds)  ·  %3 sub-tabs  ·  %4 links": "%1 éditeurs (%2 flux)  ·  %3 sous-onglets  ·  %4 liens"
 },
 "technical": {
   "Strong": "Forte",

@@ -242,7 +242,12 @@ where
                 }
                 c.2 += 1;
                 let seq = c.2;
-                let fut: SharedFut = async move { f.await.map(|v| Arc::new(v) as AnyVal) }.boxed().shared();
+                // Run on its own task: if every caller goes away (a page closed, an AI tool's time limit), a future
+                // nobody polls would keep its ticket in the host's net queue, take the host's place on the wire when
+                // its turn came and never give it back (Nasdaq, one at a time, then stuck until restart).
+                let task = tokio::spawn(async move { f.await.map(|v| Arc::new(v) as AnyVal) });
+                let fut: SharedFut =
+                    async move { task.await.unwrap_or_else(|e| Err(DataError::new(format!("request task failed: {e}")))) }.boxed().shared();
                 if !c.0.contains_key(key) {
                     c.1.push(key.to_string());
                 }
@@ -455,4 +460,29 @@ pub fn candles_json(bars: &[Bar]) -> Value {
             .map(|b| serde_json::json!({ "time": b.time, "open": jnum(b.open), "high": jnum(b.high), "low": jnum(b.low), "close": jnum(b.close), "volume": jnum(b.volume) }))
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// A request whose every caller went away still runs to its end (its place in the host's net queue is given back),
+    /// and the next caller of the same key gets its answer.
+    #[tokio::test]
+    async fn abandoned_request_still_finishes() {
+        static DONE: AtomicBool = AtomicBool::new(false);
+        let key = "test:abandoned";
+        let slow = async {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            DONE.store(true, Ordering::SeqCst);
+            Ok::<i32, DataError>(7)
+        };
+        let gave_up = tokio::time::timeout(std::time::Duration::from_millis(20), cached(key, 60_000, slow)).await;
+        assert!(gave_up.is_err(), "the caller gave up first");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(DONE.load(Ordering::SeqCst), "the request ran to its end with nobody waiting");
+        let again = cached(key, 60_000, async { Ok::<i32, DataError>(0) }).await.expect("answer");
+        assert_eq!(again, 7, "the finished answer is served from the cache");
+    }
 }

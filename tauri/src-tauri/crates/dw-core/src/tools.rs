@@ -83,7 +83,7 @@ impl ToolDef {
             parameters,
             run: Arc::new(move |a, c| {
                 let run = run.clone();
-                Box::pin(async move { run(a, c).await })
+                Box::pin(crate::i18n::english(async move { run(a, c).await }))
             }),
             timeout_ms: 30_000,
             clock: Clock::Live,

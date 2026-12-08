@@ -29,7 +29,7 @@ const LOCALS = [
   { id: 'local-clock', name: 'This computer\'s clock (computed by Deepwater)', data: 'Session hours and countdowns are computed from the time zones, no outside data', pages: ['global/market-hours'] },
 ]
 /** Feeds of one institution declared separately, shown as one node. */
-const NODE: Record<string, string> = { 'fed-press': 'federalreserve', 'fed-rss': 'federalreserve', 'ecb-press': 'ecb', 'ecb-rss': 'ecb', 'boe-news': 'boe', 'boe-rss': 'boe', 'boc-valet': 'boc', 'yahoo-rss': 'yahoo' }
+const NODE: Record<string, string> = { 'fed-press': 'federalreserve', 'ecb-press': 'ecb', 'boe-news': 'boe', 'boj-stat': 'boj', 'estat-dashboard': 'estat', 'sec-13f': 'sec-edgar', 'boc-valet': 'boc', 'yahoo-rss': 'yahoo' }
 /** Sources declared under one id by two services: dw-core merges their pages in the crates' registration order (news
  *  before economy and charts), where the Qt app merged them in its link order, which made the data feed's declaration
  *  the first one. Its home page (the column of the node) is therefore that declaration's first page, as the Qt graph
@@ -304,8 +304,9 @@ export default function DataMapPage() {
     scroller.current.scrollTop = Math.max(0, matches[at % matches.length] - scroller.current.clientHeight / 3)
   }, [matches, at])
   const found = !q ? '' : !matches.length ? t('sources', 'no source') : tn('sources', '%n source(s)', matches.length)
-  const counts = t('sources', '%1 sources  ·  %2 sub-tabs  ·  %3 links', src.filter((s) => !s.local).length, subs.length,
-    src.reduce((a, s) => a + s.pages.filter((p) => subIndex.has(p)).length, 0))
+  // a node is one publisher: its feeds (the Sources tab lists each one) are counted apart
+  const counts = t('sources', '%1 publishers (%2 feeds)  ·  %3 sub-tabs  ·  %4 links', src.filter((s) => !s.local).length,
+    src.reduce((a, s) => a + s.feeds.length, 0), subs.length, src.reduce((a, s) => a + s.pages.filter((p) => subIndex.has(p)).length, 0))
   const search = <input className="src-input" placeholder={t('sources', 'Search a source…')} value={query} onChange={(e) => { setQuery(e.target.value); setAt(0) }}
     onKeyDown={(e) => { if (e.key === 'Enter' && matches.length) setAt((a) => (a + 1) % matches.length) }}
     style={phone ? { width: '100%', height: 36, padding: '4px 8px' } : { width: 240, padding: '4px 8px' }} />

@@ -391,29 +391,39 @@ export default function RiskCalculatorPage() {
           <PaintPanel box={L.pos} title={t('account', 'POSITION')} titleColor={M('#6b665a')} titlePx={9} titleSp={2.8} deps={[m, sp, phone]} paint={(g, r) => {
             const step = r.w * 0.328
             const labels = [t('account', 'LOT SIZE'), t('account', 'POSITION SIZE'), t('account', 'STOP DISTANCE')]
-            const colX = [14, phone ? 14 : 14 + step, phone ? 14 + r.w / 2 : 14 + 2 * step]
-            const labelY = [52, phone ? 152 : 52, phone ? 152 : 52], valueY = phone ? 184 : 86
-            setFont(g, mono(9, false, 2.8)); g.fillStyle = k.faint
-            labels.forEach((l, i) => text(g, colX[i], labelY[i], l))
             const lots = m.ok ? num(m.lots, 2) : '—'
-            const fl = mono(44, true)
+            const units = m.ok ? num(m.units, m.units < 100 ? 2 : 0) : '—'
+            const stopTxt = Number.isFinite(m.stopDist) ? num(m.stopDist, sp.decimals, false) : '—'
+            // three columns when the figures fit (the page); a narrow panel (a widget) stacks them when it is tall
+            // enough, else draws them smaller: never over each other
+            setFont(g, mono(44, true)); const need0 = textW(g, lots) + 12 + (setFont(g, cond(19, false)), textW(g, 'lots')) + 16
+            setFont(g, mono(24, true)); const uw0 = textW(g, units), sw0 = textW(g, stopTxt)
+            setFont(g, cond(15, false)); const need1 = uw0 + 8 + textW(g, unitLabel(sp.unit)) + 16
+            setFont(g, mono(9, false, 2.8)); const needL = Math.max(...labels.map((l) => textW(g, l))) + 16
+            const fit = Math.min(1, step / Math.max(need0, need1, needL, sw0 + 16))
+            const stack = phone || (fit < 0.8 && r.h >= 200)
+            const z = stack ? 1 : Math.max(0.5, fit)
+            const colX = [14, stack ? 14 : 14 + step, stack ? 14 + r.w / 2 : 14 + 2 * step]
+            const labelY = [52, stack ? 152 : 52, stack ? 152 : 52], valueY = stack ? 184 : 86
+            setFont(g, mono(9, false, z < 1 ? 1 : 2.8)); g.fillStyle = k.faint
+            labels.forEach((l, i) => text(g, colX[i], labelY[i], z < 1 ? elide(g, l, step - 8) : l))
+            const fl = mono(Math.round(44 * z), true)
             const lotCol = m.ok && m.belowMinLot ? k.redText : M('#f5cf1a')   // the minimum lot is over the risk
             glowText(g, 14, 98, lots, fl, lotCol, 10, 90)
             setFont(g, fl); g.fillStyle = lotCol; text(g, 14, 98, lots)
             const lw = textW(g, lots)
-            setFont(g, cond(19, false)); g.fillStyle = k.dim; text(g, 14 + lw + 12, 97, 'lots')
+            setFont(g, cond(Math.round(19 * z), false)); g.fillStyle = k.dim; text(g, 14 + lw + 12 * z, 97, 'lots')
             setFont(g, cond(11, false))
             const foot = t('account', '1 lot = %1 %2', num(sp.contract, 0), unitLabel(sp.unit))
             g.fillStyle = k.faint; text(g, 14, 123, foot)
             if (m.ok && m.belowMinLot) { const fw = textW(g, foot); g.fillStyle = k.redText; text(g, 14 + fw, 123, t('account', ' · the 0.01 minimum lot is over your risk')) }
-            const fv = mono(24, true)
+            const fv = mono(Math.round(24 * z), true)
             setFont(g, fv); g.fillStyle = k.white
-            const units = m.ok ? num(m.units, m.units < 100 ? 2 : 0) : '—'
             text(g, colX[1], valueY, units)
             const uw = textW(g, units)
-            setFont(g, cond(15, false)); g.fillStyle = k.dim; text(g, colX[1] + uw + 8, valueY, unitLabel(sp.unit))
+            setFont(g, cond(Math.round(15 * z), false)); g.fillStyle = k.dim; text(g, colX[1] + uw + 8 * z, valueY, unitLabel(sp.unit))
             setFont(g, fv); g.fillStyle = k.white
-            text(g, colX[2], valueY, Number.isFinite(m.stopDist) ? num(m.stopDist, sp.decimals, false) : '—')
+            text(g, colX[2], valueY, stopTxt)
             if (Number.isFinite(m.stopDist) && m.stopDist > 0) {
               const b = rect(r.w - 15 - 50, 16, 50, 18)
               roundRect(g, b, 3); g.fillStyle = m.longSide ? M('#052931') : M('#2f0a0a'); g.fill()

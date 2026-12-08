@@ -34,10 +34,12 @@ pub fn register_sources(r: &mut Registry) {
     r.source(s("financialjuice", "FinancialJuice", &["www.financialjuice.com"], 60_000, "Headline wire RSS",
         "Public RSS feed; the publisher asks for one request per minute at most", &["news/news-feed", "news/squawk"]));
     r.source(s("nasdaq-rss", "Nasdaq", &["www.nasdaq.com"], 30_000, "Markets RSS", "Public RSS; robots.txt asks a 30 s crawl delay", &["news/news-feed"]));
-    r.source(s("fed-rss", "Federal Reserve", &["www.federalreserve.gov"], 5000, "Press releases RSS", "US government work, public domain", &["news/news-feed"]));
-    r.source(s("ecb-rss", "European Central Bank", &["www.ecb.europa.eu"], 5000, "Press releases and speeches RSS",
+    // the central banks' press feeds are the wire's sources too (wire.rs): one id each, merged with the wire's
+    // declaration (its pages added, the slower pace kept)
+    r.source(s("fed-press", "Federal Reserve Board", &["www.federalreserve.gov"], 5000, "Press releases (RSS press_all)", "US government work, public domain", &["news/news-feed"]));
+    r.source(s("ecb-press", "European Central Bank", &["www.ecb.europa.eu"], 5000, "Press releases, speeches, interviews (RSS)",
         "ECB website content may be reused with the source acknowledged", &["news/news-feed"]));
-    r.source(s("boe-rss", "Bank of England", &["www.bankofengland.co.uk"], 5000, "News RSS",
+    r.source(s("boe-news", "Bank of England", &["www.bankofengland.co.uk"], 5000, "News and press releases (RSS)",
         "Bank of England website terms: reuse with attribution (Open Government Licence for most content)", &["news/news-feed"]));
     r.source(s("news-images", "Feed images (publishers' CDNs)",
         &["content-media.investing.com", "i-invdn-com.investing.com", "images.mktw.net", "s.yimg.com", "media.zenfs.com", "image.cnbcfm.com", "investinglive.com"],

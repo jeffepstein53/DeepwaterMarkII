@@ -323,19 +323,37 @@ export default function RatesPage() {
     let biasW = 62
     for (const b of ['HAWKISH', 'DOVISH', 'NEUTRAL']) biasW = Math.max(biasW, width(g, trData(b) + ' 100', mono(9, 700, 0.5)) + 14)
     const implW = Math.max(width(g, '+888.8', mono(14, 700)), width(g, t('economy', '%1 1w', '+88.8'), mono(9)))
-    const xBias = L + W - 11, xPill = L + 349 * s
-    const xRate = Math.max(L + 559 * s, xPill + pillW + 10 + subW)
-    const xMeet = xRate + Math.max(11 * s, 14)
-    const xImpl = Math.max(L + 939 * s, xMeet + meetW + 18 + implW)
-    let step = 129.7 * s
-    const wide = xImpl > L + 939 * s
-    if (wide) step = Math.max(0, (Math.min(L + 1328 * s, xBias - biasW - 18) - xImpl) / 3)
-    const xCut = xImpl + (wide ? step : 130 * s), xHold = wide ? xCut + step : L + 1198 * s, xHike = wide ? xHold + step : L + 1328 * s
     const hf = mono(9, 400, 1)
+    let nameW = 0
+    for (const b of list) nameW = Math.max(nameW, width(g, b.shownCode, sans(14, 700)), width(g, b.shownName, mono(10)))
+    // the odds columns are never narrower than "100.0%" or their header: a narrow table (a widget) drops the action
+    // pill first, then the bias, rather than drawing the columns over each other
+    const colW = Math.max(width(g, '100.0%', mono(14, 700)), ...['CUT', 'HOLD', 'HIKE'].map((k) => width(g, t('economy', k), hf))) + 12
+    const place = (pill: boolean, bias: boolean) => {
+      const xBias = L + W - 11, xPill = L + Math.max(349 * s, 38 + nameW + 12)
+      const xRate = Math.max(L + 559 * s, (pill ? xPill + pillW + 10 : L + 38 + nameW + 12) + subW)
+      const xMeet = xRate + Math.max(11 * s, 14)
+      const minImpl = xMeet + meetW + 18 + implW, right = bias ? xBias - biasW - 18 : xBias
+      // the page's proportions, while they leave each odds column its width
+      let xImpl = Math.max(L + 939 * s, minImpl)
+      const wide = xImpl > L + 939 * s
+      const step = wide ? (Math.min(L + 1328 * s, right) - xImpl) / 3 : 129.7 * s
+      let xCut = xImpl + (wide ? step : 130 * s), xHold = wide ? xCut + step : L + 1198 * s, xHike = wide ? xHold + step : L + 1328 * s
+      if (step < colW || xHike > right) {
+        // narrower: the columns from the right edge, each its width
+        xHike = right; xHold = right - colW; xCut = xHold - colW; xImpl = xCut - colW
+      }
+      return { xBias, xPill, xRate, xMeet, xImpl, xCut, xHold, xHike, pill, bias, fits: xImpl >= minImpl }
+    }
+    let P = place(true, true)
+    if (!P.fits) P = place(false, true)
+    if (!P.fits) P = place(false, false)
+    const { xBias, xPill, xRate, xMeet, xImpl, xCut, xHold, xHike, pill: showPill, bias: showBias } = P
     const hdr = (x: number, s2: string, c: string, rgt: boolean) => drawIn(g, rgt ? R(x - 200, box.y, 200, 30) : R(x, box.y, 200, 30), s2, hf, c, rgt ? 'right' : 'left')
-    hdr(L + 11, t('economy', 'BANK'), C('#6d6b62'), false); hdr(xRate, t('economy', 'RATE'), C('#6d6b62'), true); hdr(xMeet, t('economy', 'NEXT MEETING'), C('#6d6b62'), false)
+    hdr(L + 11, t('economy', 'BANK'), C('#6d6b62'), false); hdr(xRate, t('economy', 'RATE'), C('#6d6b62'), true); hdr(xMeet, elide(g, t('economy', 'NEXT MEETING'), hf, xImpl - width(g, t('economy', 'IMPL BP'), hf) - 10 - xMeet), C('#6d6b62'), false)
     hdr(xImpl, t('economy', 'IMPL BP'), C('#6d6b62'), true); hdr(xCut, t('economy', 'CUT'), C('#c0504a'), true); hdr(xHold, t('economy', 'HOLD'), C('#6a6861'), true)
-    hdr(xHike, t('economy', 'HIKE'), eco.cyan(), true); hdr(xBias, t('economy', 'BIAS'), C('#6d6b62'), true)
+    hdr(xHike, t('economy', 'HIKE'), eco.cyan(), true)
+    if (showBias) hdr(xBias, t('economy', 'BIAS'), C('#6d6b62'), true)
     list.forEach((b, i) => {
       const r = G.rowRect(i)
       selFill(g, r, b.id === selected, under(r))
@@ -344,7 +362,7 @@ export default function RatesPage() {
       drawImage(g, flagUrl(b.iso2), L + 11, cy - 7, 20, 14, () => ref.repaint())
       text(g, L + 38, cy - 1, b.shownCode, sans(14, 700), C('#e7e1cd'))
       text(g, L + 38, cy + 12, ['SNB', 'RBA', 'RBNZ', 'ECB'].includes(b.id) ? b.shownCode : b.shownName, mono(10), C('#736b4e'))
-      if (b.action) actionPill(g, R(xPill, cy - 8, Math.max(40, width(g, t('economy', b.action), mono(9, 700, 0.4)) + 16), 16), b.action)
+      if (b.action && showPill) actionPill(g, R(xPill, cy - 8, Math.max(40, width(g, t('economy', b.action), mono(9, 700, 0.4)) + 16), 16), b.action)
       drawIn(g, R(xRate - 200, cy - 14, 200, 18), fin(b.rate) ? differs(b, 'Policy rate') + b.rate.toFixed(2) + '%' : '—', mono(15, 700), eco.cyan(), 'right')
       const ct = checkTip(b, 'Policy rate')
       if (ct) infos.current.push([R(xRate - 100, cy - 18, 100, 36), ct])
@@ -359,7 +377,7 @@ export default function RatesPage() {
       const o = b.nextOdds
       if (!b.priced || !o.valid) {
         for (const x of [xImpl, xCut, xHold, xHike]) drawIn(g, R(x - 100, cy - 10, 100, 20), '—', mono(14), C('#5e5b54'), 'right')
-        pill(g, R(xBias - 62, cy - 8, 62, 16), t('economy', 'NO FEED'), C('#14130e'), C('#5e5b54'), false, 3)
+        if (showBias) pill(g, R(xBias - 62, cy - 8, 62, 16), t('economy', 'NO FEED'), C('#14130e'), C('#5e5b54'), false, 3)
         infos.current.push([R(xImpl - 100, r.y, xBias - xImpl + 100, r.h), b.pricingNote])
         return
       }
@@ -371,7 +389,7 @@ export default function RatesPage() {
       drawIn(g, R(xHike - 120, cy - 10, 120, 20), ((o.hike ?? 0) * 100).toFixed(1) + '%', mono(14, 700), eco.cyan(), 'right')
       const bt = trData(b.bias) + ' ' + b.biasPct
       const bw = width(g, bt, mono(9, 700, 0.5)) + 14
-      biasPill(g, R(xBias - bw, cy - 8, bw, 16), b.bias, bt)
+      if (showBias) biasPill(g, R(xBias - bw, cy - 8, bw, 16), b.bias, bt)
       infos.current.push([R(xImpl - 100, r.y, 100, r.h), b.pricingSource + (b.pricingNote ? '. ' + b.pricingNote : '') + checkedOdds(b)])
     })
   }
