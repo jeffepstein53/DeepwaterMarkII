@@ -56,8 +56,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 4.0.0
-        CFBundleVersion: "4.0.0"
+        CFBundleShortVersionString: 4.0.1
+        CFBundleVersion: "4.0.1"
         # pages served by Deepwater itself on the loopback interface (the Squawk TV player page, the Charts local API)
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
