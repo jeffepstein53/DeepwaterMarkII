@@ -13,4 +13,10 @@ tokio.workspace = true
 log.workspace = true
 parking_lot.workspace = true
 futures.workspace = true
-tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
+chrono.workspace = true
+url.workspace = true
+base64 = "0.22"
+
+[dev-dependencies]
+# the fake network of the tests (dw_core::net::testing)
+dw-core = { path = "../dw-core", features = ["test-net"] }

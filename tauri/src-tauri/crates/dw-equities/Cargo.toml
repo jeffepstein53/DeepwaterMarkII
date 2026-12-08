@@ -1,0 +1,28 @@
+[package]
+name = "dw-equities"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Stocks, funds, Congress and US economy data of the widgets added from the QFI Terminal comparison
+# (docs/reference/qfi-comparison.md): Nasdaq research, Wikipedia index lists, SEC EDGAR 13F, House disclosures, FRED,
+# crypto sentiment.
+[dependencies]
+dw-core.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+futures.workspace = true
+chrono.workspace = true
+url.workspace = true
+regex = "1"
+quick-xml = "0.42"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+pdf-extract = "0.9"
+md-5 = "0.10"
+
+[dev-dependencies]
+dw-core = { path = "../dw-core", features = ["test-net"] }

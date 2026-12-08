@@ -39,10 +39,11 @@ export function groupColour(g: Group): string {
   return roles()[g]
 }
 export const laneColour = (kind: 'container' | 'tanker') => (kind === 'container' ? map('#4fb3d9') : map('#e0666b'))
-export const shipColour = (kind: 'cargo' | 'tanker') => (kind === 'cargo' ? map('#6cc6e6') : map('#f0886c'))
 
 export interface Site {
   id: string; name: string; kind: string; country: string; lat: number; lon: number; commodity: string; note?: string; source?: string
+  /** The NOAA Vegetation Health region of a growing region ("USA-16-MAIZ"), for its crop health. */
+  vhp?: string
 }
 export interface Chokepoint {
   id: string; name: string; lat: number; lon: number; oil?: string; traffic?: string; note?: string; source?: string

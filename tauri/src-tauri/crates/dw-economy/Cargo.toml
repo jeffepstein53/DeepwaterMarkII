@@ -13,6 +13,7 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 chrono.workspace = true
+url.workspace = true
 log.workspace = true
 parking_lot.workspace = true
 futures.workspace = true
@@ -30,6 +31,10 @@ webpki = { package = "rustls-webpki", version = "0.103" }
 # src/ocr_win.rs: Windows.Media.Ocr (the Qt app's platform/WinOcr.cpp, C++/WinRT), the picture decoded by Windows itself
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_System_Com"] }
+
+[dev-dependencies]
+# the fake network of the tests (dw_core::net::testing)
+dw-core = { path = "../dw-core", features = ["test-net"] }
 
 [build-dependencies]
 # src/ocr.m (Apple Vision) on macOS / iOS

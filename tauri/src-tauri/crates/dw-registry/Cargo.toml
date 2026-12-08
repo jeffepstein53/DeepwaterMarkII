@@ -22,3 +22,4 @@ dw-ml = { path = "../dw-ml" }
 dw-sources = { path = "../dw-sources" }
 dw-app = { path = "../dw-app" }
 dw-daemon = { path = "../dw-daemon" }
+dw-equities = { path = "../dw-equities" }

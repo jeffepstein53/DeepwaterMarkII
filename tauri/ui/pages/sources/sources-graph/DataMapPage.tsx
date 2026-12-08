@@ -61,6 +61,9 @@ function withAlpha(hex: string, a: number) {
   return `rgba(${parseInt(x.slice(0, 2), 16)},${parseInt(x.slice(2, 4), 16)},${parseInt(x.slice(4, 6), 16)},${(a / 255).toFixed(3)})`
 }
 
+/** Widget sections whose widgets read sources of their own (page ids "widgets/<id>" in the sources' `pages`). */
+const WIDGET_SECTIONS: [string, string][] = [['equities', 'Equities'], ['investors', 'Investors'], ['useconomy', 'US economy']]
+
 export default function DataMapPage() {
   useThemeRevision()
   const c = pal()
@@ -87,6 +90,9 @@ export default function DataMapPage() {
     const subs: Sub[] = []
     const subIndex = new Map<string, number>()
     for (const tb of TABS) if (tb.id !== 'sources' && !tb.custom) for (const s of tb.subs) { subIndex.set(`${tb.id}/${s.id}`, subs.length); subs.push({ page: `${tb.id}/${s.id}`, tab: tb.id, label: t('nav', s.label) }) }
+    // the widget-only sections (ui/widgets/*/index.ts): their sources feed "widgets/<section>", a column of its own
+    tabs.push({ id: 'widgets', label: t('nav', 'Widgets').toUpperCase() })
+    for (const [id, label] of WIDGET_SECTIONS) { subIndex.set(`widgets/${id}`, subs.length); subs.push({ page: `widgets/${id}`, tab: 'widgets', label: t('widgets', label) }) }
     const tabOrder = tabs.map((x) => x.id)
     const rows = data?.sources ?? []
     const byId = new Map(rows.map((r) => [r.id, r]))

@@ -45,11 +45,13 @@ function KeyField({ s, phone, reload }: { s: api.SourceRow; phone: boolean; relo
   const c = pal()
   const [v, setV] = useState('')
   const save = async () => { const k = v.trim(); if (!k) return; await api.setKey(s.keyName, k); setV(''); reload() }
+  // SEC EDGAR asks for who runs the program, not a key (crates/dw-equities/src/funds.rs)
+  const contact = s.keyName === 'sec'
   return (
     <>
       <div className={`src-field${phone ? ' phone' : ''}`}>
-        <input type="password" className="src-input" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save() }}
-          placeholder={s.hasKey ? t('sources', 'Key saved (hidden) — type a new one to replace it') : t('sources', 'Paste your API key')} style={{ minWidth: phone ? 0 : 280 }} />
+        <input type={contact ? 'text' : 'password'} className="src-input" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save() }}
+          placeholder={s.hasKey ? t('sources', 'Key saved (hidden) — type a new one to replace it') : contact ? t('sources', 'Your name and e-mail: Firstname Lastname name@example.com') : t('sources', 'Paste your API key')} style={{ minWidth: phone ? 0 : 280 }} />
         <div className="src-buttons">
           <button className="src-btn primary" onClick={save}>{t('sources', 'SAVE KEY')}</button>
           {s.hasKey ? <button className="src-btn" onClick={async () => { await api.setKey(s.keyName, ''); reload() }}>{t('sources', 'REMOVE')}</button> : null}

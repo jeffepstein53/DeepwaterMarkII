@@ -4,10 +4,12 @@
 // width). In that mode a widget moves by dragging it, resizes by its corner and leaves by its ✕; every change snaps to
 // the grid. Dropped on another widget, a widget docks to its nearest edge: left or right, one more column in its row;
 // top or bottom, a new row above or under it; elsewhere the empty spaces adjust by themselves (layout.ts). The
-// layout it would leave is shown live while dragging. The panel lists the widgets by tab, with a search:
+// layout it would leave is shown live while dragging. The panel lists the widgets by category (a sidebar: all, or one
+// category; a row of chips on a phone), with a search:
 // drag one onto the grid (the panel fades meanwhile), click one for a small preview beside the panel (dragged from
 // there too, or added by its button). Phones (width < 700): one column, the widgets one under another; the panel
-// fills the page and a click adds the widget.
+// fills the page and a click adds the widget. The keymap's "widgets" action (⌘W) opens or closes the panel of the
+// focused custom page, in the edit mode.
 import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { t } from '../core/i18n'
 import { usePage } from '../core/page'
@@ -16,12 +18,15 @@ import { TABS, tabLabel } from '../shell/nav'
 import { CUSTOM_KEY, customBoard, setWidgets, newUid, type Placed } from '../shell/customtabs'
 import { clampTo, drop, freeSpot, place, remove as removeAt, resize } from './layout'
 import { useEditing } from '../shell/editmode'
+import { handle } from '../shell/keymap'
 import { GRID_COLS, GRID_ROW, WidgetContext, widgetComponent, widgetDef, widgetDefs, widgetCategories, type WidgetDef } from './registry'
 import './widgets.css'
 
-const PAD = 8, GAP = 6, PANEL_W = 300, PANEL_H = 680, PHONE = 700, HANDLE_W = 52, HANDLE_H = 16, PEEK_W = 380, PEEK_H = 300
+const PAD = 8, GAP = 6, PANEL_W = 470, SIDE_W = 158, PANEL_H = 680, PHONE = 700, HANDLE_W = 52, HANDLE_H = 16, PEEK_W = 380, PEEK_H = 300
 // where the panel was last left (its top-left in the page), for the next time it opens
 let panelAt: { x: number; y: number } | null = null
+// the category the panel shows ('' all), for the next time it opens
+let panelCat = ''
 
 class Boundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state = { error: null as string | null }
@@ -30,7 +35,7 @@ class Boundary extends Component<{ children: ReactNode }, { error: string | null
 }
 
 export default function CustomPage() {
-  const { id: pageId, active } = usePage()
+  const { id: pageId, active, focused } = usePage()
   const [tabId, subId] = pageId.split('/')
   const [raw] = useSetting<unknown>(CUSTOM_KEY, null)
   const tab = useMemo(() => customBoard(tabId, subId), [raw, tabId, subId])
@@ -40,6 +45,14 @@ export default function CustomPage() {
   useEffect(() => { if (!editing) setPanel(false) }, [editing])
   // an empty tab or sub-tab just made: the panel opens with the edit mode
   useEffect(() => { if (active && tab && !tab.widgets.length) { setEditing(true); setPanel(true) } }, [active, tabId, subId])
+  // ⌘W (keymap): the panel of the focused custom page, opened with the edit mode, or closed
+  useEffect(() => {
+    if (!focused || !tab) return
+    return handle('widgets', () => {
+      if (editing && panel) setPanel(false)
+      else { setEditing(true); setPanel(true) }
+    })
+  }, [focused, !!tab, editing, panel])
   const box = useRef<HTMLDivElement>(null)     // the grid's scroller
   const outer = useRef<HTMLDivElement>(null)   // the page (its width: W)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -219,7 +232,8 @@ export default function CustomPage() {
   )
 }
 
-/** The widget panel: every widget by tab (the header's order), a search over names and descriptions. A window over
+/** The widget panel: every widget by category (a sidebar: all of them or one category), a search over names and
+ *  descriptions. A window over
  *  the grid, moved by its title row; on a phone it fills the page. */
 function WidgetPanel({ phone, page, col, faded, peek, setPeek, onClose, onPress, onAdd }: {
   phone: boolean; page: { w: number; h: number }; col: number; faded: boolean
@@ -230,11 +244,18 @@ function WidgetPanel({ phone, page, col, faded, peek, setPeek, onClose, onPress,
   const all = widgetDefs()
   const needle = q.trim().toLowerCase()
   const match = (d: WidgetDef) => !needle || [t('widgets', d.title), t('widgets', d.description), d.title].some((s) => s.toLowerCase().includes(needle))
-  // the widgets' own categories (Bias) first, then the header's tabs in their order
-  const sections = [
+  // the widgets' own categories (Bias…) first, then the header's tabs in their order; those with widgets, each with the
+  // ones the search keeps
+  const cats = [
     ...widgetCategories().map((c) => ({ id: c.id, label: t('widgets', c.label) })),
     ...TABS.filter((tb) => !tb.custom).map((tb) => ({ id: tb.id, label: tabLabel(tb) })),
-  ].map((c) => ({ ...c, list: all.filter((d) => d.category === c.id && match(d)) })).filter((s) => s.list.length)
+  ].map((c) => ({ ...c, all: all.filter((d) => d.category === c.id) })).filter((c) => c.all.length)
+    .map((c) => ({ ...c, list: c.all.filter(match) }))
+  const [cat, setCatState] = useState(() => (cats.some((c) => c.id === panelCat) ? panelCat : ''))
+  const listRef = useRef<HTMLDivElement>(null)
+  const setCat = (id: string) => { panelCat = id; setCatState(id); setPeek(null); listRef.current?.scrollTo({ top: 0 }) }
+  const sections = cats.filter((c) => (!cat || c.id === cat) && c.list.length)
+  const total = cats.reduce((n, c) => n + c.list.length, 0)
   // its place: where it was left, else the page's top right corner; always within the page
   const [at, setAt] = useState(() => panelAt ?? { x: page.w - PANEL_W - 12, y: 12 })
   const x = Math.max(0, Math.min(page.w - PANEL_W, at.x)), y = Math.max(0, Math.min(page.h - 120, at.y))
@@ -262,12 +283,21 @@ function WidgetPanel({ phone, page, col, faded, peek, setPeek, onClose, onPress,
         <span className="dw-micro">{t('widgets', 'WIDGETS')}</span>
         <button className="close" title={t('widgets', 'Close the panel')} onClick={onClose}><XMark /></button>
       </div>
+      <div className="body">
+      <nav className="side" style={phone ? undefined : { width: SIDE_W }}>
+        {[{ id: '', label: t('widgets', 'All'), n: total }, ...cats.map((c) => ({ id: c.id, label: c.label, n: c.list.length }))].map((c) => (
+          <button key={c.id || '*'} className={`${cat === c.id ? 'on' : ''}${c.n ? '' : ' none'}`} onClick={() => setCat(c.id)} title={c.label}>
+            <span className="l">{c.label}</span><span className="n">{c.n}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="main">
       <input className="search" placeholder={t('widgets', 'Search widgets')} value={q} onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); if (peek) setPeek(null); else if (q) setQ(''); else onClose() } }} />
-      <div className="list" onScroll={() => { if (peek) setPeek(null) }}>
+      <div ref={listRef} className="list" onScroll={() => { if (peek) setPeek(null) }}>
         {sections.map(({ id, label, list }) => (
           <div key={id} className="section">
-            <div className="cat">{label.toUpperCase()}</div>
+            {cat ? null : <div className="cat">{label.toUpperCase()}</div>}
             {list.map((d) => (
               <div key={d.id} className={`item${peek?.id === d.id ? ' on' : ''}`} title={phone ? undefined : t('widgets', 'Drag onto the grid, or click to preview')}
                 onPointerDown={(e) => { const el = e.currentTarget; onPress(e, d, () => toggle(d, el)) }}>
@@ -278,6 +308,8 @@ function WidgetPanel({ phone, page, col, faded, peek, setPeek, onClose, onPress,
           </div>
         ))}
         {!sections.length ? <div className="none">{t('widgets', 'No widget matches.')}</div> : null}
+      </div>
+      </div>
       </div>
       {peekDef && !phone ? (
         <Peek d={peekDef} col={col} top={peek!.top} panelY={y} pageH={page.h} left={x > PEEK_W + 24}

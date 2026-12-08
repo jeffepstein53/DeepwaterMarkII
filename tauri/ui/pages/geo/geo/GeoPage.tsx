@@ -1,39 +1,33 @@
 // Geo › Geo: the globe of raw materials. Left, the sidebar: COMMODITIES (each with its live price; a row turns its
-// production sites on or off; a category's header turns all of its sites on or off, its ▾ folds its rows) and SHIPPING (container and tanker lanes, chokepoints, live AIS ships); the DETAIL of what
-// was clicked, in a card over the globe. Centre, the globe (GeoGlobe.tsx). Phones (width < 760): the globe on top, the sidebar under it.
-// Settings: geo.geo.commodities, geo.geo.folded (categories whose rows are folded), geo.geo.lanes, geo.geo.chokepoints, geo.geo.ais, geo.geo.shipKinds, geo.geo.minLength.
+// production sites on or off; a category's header turns all of its sites on or off, its ▾ folds its rows), CROP HEALTH (the growing regions'
+// weekly satellite vegetation health, CropHealth.tsx) and SHIPPING (container and tanker lanes, chokepoints); the DETAIL of what was clicked, in a card over the globe. Centre, the globe (GeoGlobe.tsx). Phones (width < 760): the globe on top, the sidebar under it.
+// Settings: geo.geo.commodities, geo.geo.folded (categories whose rows are folded), geo.geo.lanes, geo.geo.chokepoints, geo.geo.cropRings (crop sites ringed in their health's colour).
+// No live ship positions: the history of sea traffic is Geo › History.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import './geo.css'
 import { t } from '../../../core/i18n'
 import { locale } from '../../../core/i18n'
 import { openWebLink } from '../../../core/ipc'
-import { usePageActive, useRpc } from '../../../core/page'
 import { useQuotes, instruments, type Instrument, type Quote } from '../../../core/quotes'
 import { useSetting } from '../../../core/settings'
+import { usePageActive, useRpc } from '../../../core/page'
+import type { CropHealth, Crops } from '../../../api/geo'
 import { num, pct } from '../../../core/format'
 import { signColor } from '../../../core/theme'
 import { Flag, Panel } from '../../../kit'
-import { shellHooks } from '../../../shell/hooks'
-import type { ShipKind, Ships } from '../../../api/geo'
-import { ALL_SYMBOLS, COMMODITIES, GROUPS, chokepoints, commodityByKey, countries, groupColour, laneColour, lanes, shipColour, sites,
+import { ALL_SYMBOLS, COMMODITIES, GROUPS, chokepoints, commodityByKey, countries, groupColour, laneColour, lanes, sites,
   type Chokepoint, type Country, type Lane, type Site } from './data'
 import { GeoGlobe, selKey, type GlobeHandle, type Sel } from './GeoGlobe'
+import { CropBlock, CropList, healthColour } from './CropHealth'
 
-const LENGTHS = [0, 200, 300]
 /** A price with its instrument's decimals (the catalogue's, as Markets Watch shows it). */
 const fmt = (q: Quote | undefined, inst: Instrument | undefined) => (q?.price != null ? num(q.price, inst?.decimals ?? 2) : '—')
-function age(s: number): string {
-  if (s < 60) return t('geo', '%1 s ago', s)
-  if (s < 3600) return t('geo', '%1 min ago', Math.floor(s / 60))
-  return t('geo', '%1 h ago', Math.floor(s / 3600))
-}
 let regionNames: Intl.DisplayNames | null = null
 function countryName(iso2: string): string {
   try { regionNames ??= new Intl.DisplayNames([locale()], { type: 'region' }); return regionNames.of(iso2.toUpperCase()) ?? iso2 } catch { return iso2 }
 }
 
 export default function GeoPage() {
-  const active = usePageActive()
   const [land, setLand] = useState<Country[]>([])
   const [allSites, setSites] = useState<Site[]>([])
   const [allChokes, setChokes] = useState<Chokepoint[]>([])
@@ -56,33 +50,33 @@ export default function GeoPage() {
   const [folded, setFolded] = useSetting<string[]>('geo.geo.folded', [])
   const [laneKinds, setLaneKinds] = useSetting<string[]>('geo.geo.lanes', ['container', 'tanker'])
   const [showChokes, setShowChokes] = useSetting<boolean>('geo.geo.chokepoints', true)
-  const [ais, setAis] = useSetting<boolean>('geo.geo.ais', true)
-  const [shipKinds, setShipKinds] = useSetting<ShipKind[]>('geo.geo.shipKinds', ['cargo', 'tanker'])
-  const [minLength, setMinLength] = useSetting<number>('geo.geo.minLength', 200)
+  const [cropRings, setCropRings] = useSetting<boolean>('geo.geo.cropRings', true)
   const [selected, setSelected] = useState<Sel | null>(null)
   const globe = useRef<GlobeHandle>(null)
 
   const quotes = useQuotes(ALL_SYMBOLS)
-  const live = useRpc<Ships>(ais && active ? 'geo.ships' : null, { kinds: shipKinds, minLength }, [ais, active, shipKinds.join(','), minLength], 10_000)
-  const ships = ais && shipKinds.length ? (live.data?.ships ?? []) : []
+  // crop health: every growing region at once (NOAA publishes weekly; the backend reads it at most every 12 hours)
+  const active = usePageActive()
+  const regions = useMemo(() => [...new Set(allSites.flatMap((s) => (s.vhp ? [s.vhp] : [])))].sort(), [allSites])
+  const crops = useRpc<Crops>(active && regions.length ? 'geo.crops' : null, { regions }, [active, regions.join(',')], 3 * 3600_000)
+  const health = useMemo(() => new Map<string, CropHealth>((crops.data?.regions ?? []).map((r) => [r.key, r])), [crops.data])
 
   const on = useMemo(() => new Set(onKeys), [onKeys.join(',')])
   const shownSites = useMemo(() => allSites.filter((s) => on.has(s.commodity)), [allSites, on])
   const shownLanes = useMemo(() => allLanes.filter((l) => laneKinds.includes(l.kind)), [allLanes, laneKinds.join(',')])
   const shownChokes = showChokes ? allChokes : []
+  const rings = useMemo(() => {
+    const m = new Map<string, string>()
+    if (cropRings) for (const s of shownSites) { const h = s.vhp ? health.get(s.vhp) : undefined; if (h?.year) m.set(s.id, healthColour(h.vhi)) }
+    return m
+  }, [cropRings, shownSites, health])
   const siteCount = useMemo(() => { const m = new Map<string, number>(); for (const s of allSites) m.set(s.commodity, (m.get(s.commodity) ?? 0) + 1); return m }, [allSites])
-  // a selected ship follows its new position (or goes when it is no longer drawn)
-  useEffect(() => {
-    if (selected?.type !== 'ship') return
-    const s = ships.find((x) => x.mmsi === selected.ship.mmsi)
-    if (s !== selected.ship) setSelected(s ? { type: 'ship', ship: s } : null)
-  }, [live.data])
 
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const select = (s: Sel | null, fly = false) => {
     setSelected(s)
     if (s && fly) {
-      const p = s.type === 'site' ? s.site : s.type === 'choke' ? s.choke : s.ship
+      const p = s.type === 'site' ? s.site : s.type === 'choke' ? s.choke : s.point
       globe.current?.flyTo(p.lon, p.lat)
     }
   }
@@ -132,7 +126,15 @@ export default function GeoPage() {
           </div>
         </Panel>
 
-        <Panel title={t('geo', 'SHIPPING')} info={t('geo', 'The main sea lanes of container ships and tankers (drawn by Deepwater from their usual waypoints, not a count of ships), the chokepoints they go through, and the live positions of large cargo ships and tankers from AISStream.io.')}>
+        <Panel title={t('geo', 'CROP HEALTH')} info={t('geo', "How the crops of the main growing regions are doing, seen from space: NOAA's weekly Vegetation Health Index (VHI, 0 to 100) of each region's land under that crop, from greenness and heat. Under 40 the crops are stressed (drought, heat), over 60 in good health. Δ NORMAL: against the mean of the same week since 1982. It runs ahead of the official crop reports, and matters in the growing season. Regions of the commodities shown, the most stressed first.")}>
+          <Toggle on={cropRings} ring onClick={() => setCropRings(!cropRings)}>{t('geo', 'Ring the regions on the globe')}</Toggle>
+          <CropList sites={shownSites} health={health} selectedId={selected?.type === 'site' ? selected.site.id : ''} onPick={(s) => select({ type: 'site', site: s }, true)} />
+          {crops.loading && !crops.data ? <div className="geo-foot geo-crop-note">{t('geo', 'Reading NOAA STAR (the first time, every year since 1982)…')}</div> : null}
+          {crops.error ? <div className="dw-status error">{crops.error}</div> : crops.data?.error ? <div className="geo-foot geo-crop-note">{t('geo', 'Not refreshed: %1', crops.data.error)}</div> : null}
+          <div className="geo-foot geo-crop-note">{t('geo', 'Source: NOAA STAR Vegetation Health Products, a week about 6 days after it ends.')}</div>
+        </Panel>
+
+        <Panel title={t('geo', 'SHIPPING')} info={t('geo', 'The main sea lanes of container ships and tankers (drawn by Deepwater from their usual waypoints, not a count of ships), and the chokepoints they go through. How many ships went through them, day by day since 2019, is in Geo › History.')}>
           <div className="geo-list">
             <Toggle on={laneKinds.includes('container')} colour={laneColour('container')} line onClick={() => setLaneKinds(toggle(laneKinds, 'container'))}>{t('geo', 'Container lanes')}</Toggle>
             <Toggle on={laneKinds.includes('tanker')} colour={laneColour('tanker')} line onClick={() => setLaneKinds(toggle(laneKinds, 'tanker'))}>{t('geo', 'Tanker lanes')}</Toggle>
@@ -144,18 +146,16 @@ export default function GeoPage() {
                 ))}
               </div>
             ) : null}
-            <Toggle on={ais} onClick={() => setAis(!ais)}>{t('geo', 'Live ships (AIS)')}</Toggle>
-            {ais ? <AisBlock data={live.data} error={live.error} kinds={shipKinds} setKinds={setShipKinds} minLength={minLength} setMinLength={setMinLength} /> : null}
           </div>
         </Panel>
 
       </aside>
       <main className="geo-main">
-        <GeoGlobe ref={globe} countries={land} lanes={shownLanes} chokes={shownChokes} sites={shownSites} ships={ships}
+        <GeoGlobe ref={globe} countries={land} lanes={shownLanes} chokes={shownChokes} sites={shownSites} rings={rings}
           selected={selected} onSelect={(s) => select(s)} />
         {selected ? (
           <Panel title={t('geo', 'DETAIL')} className="geo-card" right={<button className="geo-mini" onClick={() => setSelected(null)} title={t('geo', 'Close')}>✕</button>}>
-            <Detail sel={selected} quotes={quotes} names={names} lanes={allLanes} />
+            <Detail sel={selected} quotes={quotes} names={names} lanes={allLanes} health={health} />
           </Panel>
         ) : null}
         {loadError ? <div className="dw-status error">{loadError}</div> : null}
@@ -164,54 +164,18 @@ export default function GeoPage() {
   )
 }
 
-function Toggle(props: { on: boolean; colour?: string; line?: boolean; diamond?: boolean; onClick: () => void; children: React.ReactNode }) {
-  const { on, colour, line, diamond } = props
+function Toggle(props: { on: boolean; colour?: string; line?: boolean; diamond?: boolean; ring?: boolean; onClick: () => void; children: React.ReactNode }) {
+  const { on, colour, line, diamond, ring } = props
   return (
     <button className={`geo-row geo-toggle${on ? ' on' : ''}`} onClick={props.onClick}>
       <i className={`geo-check${on ? ' on' : ''}`} />
-      {line ? <i className="geo-swatch-line" style={{ borderColor: colour }} /> : diamond ? <i className="geo-swatch-diamond" /> : null}
+      {line ? <i className="geo-swatch-line" style={{ borderColor: colour }} /> : diamond ? <i className="geo-swatch-diamond" /> : ring ? <i className="geo-swatch-ring" /> : null}
       <span className="geo-name">{props.children}</span>
     </button>
   )
 }
 
-function AisBlock(props: { data: Ships | undefined; error: string | null; kinds: ShipKind[]; setKinds: (k: ShipKind[]) => void; minLength: number; setMinLength: (n: number) => void }) {
-  const { data, kinds, setKinds, minLength, setMinLength } = props
-  const flip = (k: ShipKind) => setKinds(kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k])
-  let status: React.ReactNode = null
-  const feed = data?.feed
-  if (props.error) status = <span className="geo-err">{props.error}</span>
-  else if (!data || feed === 'idle' || feed === 'connecting') status = <span>{t('geo', 'Connecting to AISStream…')}</span>
-  else if (feed === 'nokey') status = (
-    <span>{t('geo', 'Live ships need a free AISStream.io key (sign in there with GitHub), entered in Sources.')}{' '}
-      <button className="geo-link" onClick={() => openWebLink('https://aisstream.io/apikeys')}>aisstream.io</button>{' · '}
-      <button className="geo-link" onClick={() => shellHooks.navigate('sources/sources')}>{t('geo', 'Open Sources')}</button></span>)
-  else if (feed === 'disabled') status = <span>{t('geo', 'AISStream is switched off in Sources.')}</span>
-  else if (feed === 'error') status = <span className="geo-err">{t('geo', 'AISStream: %1. Trying again.', data.error)}</span>
-  return (
-    <div className="geo-ais">
-      <div className="geo-pills">
-        <button className={kinds.includes('cargo') ? 'on' : ''} onClick={() => flip('cargo')}><i style={{ background: shipColour('cargo') }} />{t('geo', 'CARGO')}{data ? <em>{data.cargo}</em> : null}</button>
-        <button className={kinds.includes('tanker') ? 'on' : ''} onClick={() => flip('tanker')}><i style={{ background: shipColour('tanker') }} />{t('geo', 'TANKERS')}{data ? <em>{data.tankers}</em> : null}</button>
-      </div>
-      <div className="geo-pills">
-        {LENGTHS.map((n) => (
-          <button key={n} className={minLength === n ? 'on' : ''} onClick={() => setMinLength(n)}>{n ? t('geo', '≥ %1 M', n) : t('geo', 'ANY LENGTH')}</button>
-        ))}
-      </div>
-      {status ? <div className="geo-status">{status}</div> : null}
-      {data && (feed === 'open' || data.tracked > 0) ? (
-        <div className="geo-status">
-          {feed === 'open' ? <span className="dw-live on"><i />{t('geo', 'LIVE')}</span> : null}{' '}
-          {t('geo', '%1 shown · %2 ships heard, %3 with their type known', data.ships.length, data.tracked, data.classified)}
-        </div>
-      ) : null}
-      <div className="geo-foot">{t('geo', 'AIS types 70–79 (cargo: container ships and bulk carriers alike) and 80–89 (tankers). Coastal receivers only: a ship out at sea keeps its last position.')}</div>
-    </div>
-  )
-}
-
-function Detail({ sel, quotes, names, lanes }: { sel: Sel; quotes: Map<string, Quote>; names: Map<string, Instrument>; lanes: Lane[] }) {
+function Detail({ sel, quotes, names, lanes, health }: { sel: Sel; quotes: Map<string, Quote>; names: Map<string, Instrument>; lanes: Lane[]; health: Map<string, CropHealth> }) {
   if (sel.type === 'site') {
     const s = sel.site
     const c = commodityByKey.get(s.commodity)!
@@ -232,6 +196,7 @@ function Detail({ sel, quotes, names, lanes }: { sel: Sel; quotes: Map<string, Q
         })}
         {s.note ? <p>{s.note}</p> : null}
         {s.source ? <button className="geo-link" onClick={() => openWebLink(s.source!)}>{t('geo', 'Source')} ↗</button> : null}
+        {s.vhp && health.get(s.vhp) ? <CropBlock h={health.get(s.vhp)!} /> : null}
       </div>
     )
   }
@@ -256,20 +221,5 @@ function Detail({ sel, quotes, names, lanes }: { sel: Sel; quotes: Map<string, Q
       </div>
     )
   }
-  const s = sel.ship
-  const row = (k: string, v: React.ReactNode) => <div className="geo-quote"><span>{k}</span><span className="geo-px">{v}</span></div>
-  return (
-    <div className="geo-detail">
-      <div className="geo-title">{s.name || `MMSI ${s.mmsi}`}</div>
-      <div className="geo-kv"><i className="geo-dot" style={{ background: shipColour(s.kind), borderColor: shipColour(s.kind) }} />{s.kind === 'cargo' ? t('geo', 'Cargo ship') : t('geo', 'Tanker')}</div>
-      {row(t('geo', 'Length'), s.length != null ? `${s.length} m` : '—')}
-      {row(t('geo', 'Speed'), s.sog != null ? `${s.sog.toFixed(1)} kn` : '—')}
-      {row(t('geo', 'Course'), s.cog != null ? `${Math.round(s.cog)}°` : '—')}
-      {row(t('geo', 'Destination'), s.destination || '—')}
-      {row(t('geo', 'Position'), `${Math.abs(s.lat).toFixed(2)}°${s.lat >= 0 ? 'N' : 'S'} ${Math.abs(s.lon).toFixed(2)}°${s.lon >= 0 ? 'E' : 'W'}`)}
-      {row(t('geo', 'Last report'), age(s.ageS))}
-      {row('MMSI', String(s.mmsi))}
-      <div className="geo-foot">{t('geo', 'AIS data from AISStream.io, as broadcast by the ship.')}</div>
-    </div>
-  )
+  return null
 }

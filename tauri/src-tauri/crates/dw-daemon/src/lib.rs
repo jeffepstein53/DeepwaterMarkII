@@ -2,7 +2,8 @@
 //!
 //! Desktop (`Deepwater --daemon`, [`run_desktop`]; started at login by the OS, service.rs): the app's own executable
 //! with no window and the data domains only ([`registry`]: the calendar and its actuals, the wire, the news feed, the
-//! central banks, risk sentiment, macro data; no AI, ML, charts, AIS). It writes the same files and HTTP disk cache the
+//! central banks, risk sentiment, macro data; no AI, ML, charts, AIS), and the news feed prepared ahead of its page: its
+//! stories' images and, when it is read in French, their translations (dw-news preload.rs). It writes the same files and HTTP disk cache the
 //! app reads, so whatever it fetched is shown at once. Each service keeps its own idle pace (the calendar's actuals
 //! just after each release, the wire's feeds every 10–30 min…); between them the process sleeps.
 //! It runs only while the app is closed: it ends within a second of the app taking its instance lock, and the app
@@ -64,22 +65,27 @@ pub fn app_running() -> bool {
 struct Job {
     name: &'static str,
     method: &'static str,
-    args: fn() -> Value,
+    /// its arguments, given the time it has
+    args: fn(Duration) -> Value,
     every: u64,
+    /// the longest it may take on the desktop (seconds)
+    limit: u64,
 }
 const JOBS: &[Job] = &[
     // the banks' loader follows each series' own pace inside (15–60 min while no page shows them)
-    Job { name: "banks", method: "centralbanks.ensure", args: || Value::Null, every: 60 },
-    Job { name: "risk", method: "risk.index", args: || json!({ "ttl": 1800 }), every: 30 * 60 },
-    Job { name: "feed", method: "feed.refresh", args: || Value::Null, every: 15 * 60 },
-    Job { name: "macro", method: "macro.ensure", args: || json!({ "deep": false }), every: 60 * 60 },
+    Job { name: "banks", method: "centralbanks.ensure", args: |_| Value::Null, every: 60, limit: 120 },
+    Job { name: "risk", method: "risk.index", args: |_| json!({ "ttl": 1800 }), every: 30 * 60, limit: 120 },
+    // the feed, then the images of its stories and their translations (News › News Feed opens on them at once)
+    Job { name: "feed", method: "feed.preload", args: |b| json!({ "budget": b.as_secs().saturating_sub(5) }), every: 15 * 60, limit: 600 },
+    Job { name: "macro", method: "macro.ensure", args: |_| json!({ "deep": false }), every: 60 * 60, limit: 120 },
     // the monetary bias records each bank's implied path once a day (its repricing over a week and a month)
-    Job { name: "bias", method: "bias.monetary", args: || Value::Null, every: 60 * 60 },
+    Job { name: "bias", method: "bias.monetary", args: |_| Value::Null, every: 60 * 60, limit: 120 },
 ];
 
 async fn run_job(j: &Job, budget: Duration) -> bool {
     let t = Instant::now();
-    let ok = matches!(tokio::time::timeout(budget, rpc::call(j.method, (j.args)())).await, Ok(Ok(_)));
+    let budget = budget.min(Duration::from_secs(j.limit));
+    let ok = matches!(tokio::time::timeout(budget, rpc::call(j.method, (j.args)(budget))).await, Ok(Ok(_)));
     status::job(j.name, ok, t.elapsed());
     if !ok {
         log::info!("[daemon] {} did not complete ({} ms)", j.name, t.elapsed().as_millis());
@@ -210,7 +216,7 @@ pub fn run_desktop() -> i32 {
                 if last[i].map(|t| t.elapsed() >= Duration::from_secs(j.every)).unwrap_or(true) {
                     last[i] = Some(Instant::now());
                     tokio::spawn(async move {
-                        run_job(j, Duration::from_secs(120)).await;
+                        run_job(j, Duration::from_secs(j.limit)).await;
                     });
                 }
             }

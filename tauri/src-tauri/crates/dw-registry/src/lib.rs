@@ -18,6 +18,7 @@ fn add_rest(r: &mut Registry) {
     dw_sources::register(r);
     dw_app::register(r);
     dw_daemon::register(r);
+    dw_equities::register(r);
 }
 
 pub fn build() -> Registry {

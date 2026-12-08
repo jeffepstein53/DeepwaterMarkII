@@ -1,6 +1,6 @@
 # Economy
 
-The Economy tab answers two questions: where each of the world's economies stands according to the official agencies (BIS, OECD, World Bank, central banks), and what the markets expect from the eight central banks of the FX majors. Everything on it is either a published value or a calculation made from published values; nothing is estimated or forecast.
+The Economy tab answers three questions: where each of the world's economies stands according to the official agencies (BIS, OECD, World Bank, central banks), what the markets expect from the eight central banks of the FX majors, and how busy the main industrial regions are, seen from space. Everything on it is either a published value, a satellite measurement or a calculation made from them; nothing is estimated or forecast.
 
 ## Macro
 
@@ -150,3 +150,15 @@ Policy rates come from the BIS daily series for all eight banks, replaced by the
 | Decisions | 6 h |
 
 Polymarket odds are not shown in this version, and its two panels are placeholders. Deepwater only probes Polymarket, every 6 hours: the panels read **POLYMARKET MARKETS NOT WIRED** when it answers and **POLYMARKET UNREACHABLE** when it does not. The odds above never depend on it.
+
+## Activity
+
+Activity shows industrial activity seen from space: the nitrogen dioxide (NO2) over 22 industrial regions, measured every day since 2019 by the TROPOMI instrument of ESA's Sentinel-5P satellite. NO2 comes from burning fuel in power plants, factories and trucks, and it lasts only a few hours, so over an industrial region it follows the region's activity day by day, weeks before the official figures. The Banque de France (working paper 847, 2021) found it nowcasts industrial production better than the PMIs and flags turning points about two and a half months ahead; the ECB (working paper 3198, 2026) found it improves oil-demand nowcasts, most of all for China.
+
+It needs a free account of the [Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu), the EU's open portal for Sentinel data. Create the account, open the [Sentinel Hub dashboard](https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings) › User settings › OAuth clients and create a client, then paste its ID and secret in Sources › Data Sources, on the Copernicus row, as `<client id>:<client secret>`. The free quota (10,000 requests and processing units a month) is far more than the page uses. The first visit reads every day since 2019, which takes about a minute; later visits read only the last ten days, at most every six hours.
+
+- **REGIONS**: China (Beijing–Tianjin–Hebei, Shandong, the Yangtze and Pearl River deltas, Henan, Shanxi, Chengdu–Chongqing, Wuhan), India, other emerging economies (Turkey, Mexico, Brazil, South Africa, Indonesia) and advanced ones (the US Midwest, Houston, Rhine–Ruhr, the Po Valley, Seoul, Tokyo). Each row gives the mean of the last 28 days' readings (µmol/m²), the change on the same 28 days a year earlier (**Y/Y**) and on their mean over every earlier year (**VS NORMAL**). A group's header gives the mean of its regions' changes. **1Y**, **3Y** and **ALL** set the period of the charts.
+- **NO2**: the chosen region's 28-day mean, with the same days a year earlier dashed.
+- **YEAR ON YEAR**: the change on a year earlier, green above zero and red below. For a group it is the mean of its regions.
+
+Weather and season move NO2 as much as activity: winter roughly doubles it, while wind and rain sweep it away. Emissions controls also lower it a little every year, so a slightly negative line is normal. Compare the same days a year apart, over several weeks, and look for turns and sharp breaks. Cloudy and snowy days have no reading, and the Chinese New Year falls on different dates. The data comes from the near-real-time product a few hours after the satellite passes, replaced by the final one a few days later.

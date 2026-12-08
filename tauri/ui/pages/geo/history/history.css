@@ -1,0 +1,46 @@
+/* Geo › History: the sidebar of Geo (geo.css), the globe with its time bar and two charts on the right. */
+.geo-hist-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.geo-hist-globe { flex: 1; min-height: 240px; }
+.geo-hist-gap { margin-top: 6px; }
+.geo-hist-indent { padding: 0 6px 4px 28px; }
+.geo-hist-src { margin-top: 6px; }
+.geo-hist-status { padding: 2px 4px 4px 28px; display: flex; flex-direction: column; gap: 6px; }
+.geo-hist-swatch { width: 9px; height: 9px; border-radius: 50%; border: 1.4px solid var(--accent); background: color-mix(in srgb, var(--accent) 30%, transparent); display: inline-block; }
+.geo-hist-heat { width: 16px; height: 9px; border-radius: 2px; display: inline-block;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, #4fb3d9 60%, transparent), #e8f6fc); }
+.geo-hist-row { grid-template-columns: 1fr auto 46px; }
+.geo-hist-row.sel { background: var(--row-selected, var(--row-hover)); box-shadow: inset 2px 0 0 var(--accent); }
+.geo-hist-wait { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); font: 12px var(--mono); color: var(--text-dim);
+  background: color-mix(in srgb, var(--panel) 85%, transparent); padding: 4px 10px; border: 1px solid var(--border); z-index: 1; }
+
+.geo-hist-time { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 4px; height: 34px; }
+.geo-hist-time input[type=range] { flex: 1; min-width: 80px; accent-color: var(--accent); }
+.geo-hist-play { width: 32px; height: 28px; flex: none; border-radius: 4px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent);
+  font: 13px var(--sans); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.geo-hist-play:disabled { opacity: .4; cursor: default; }
+.geo-hist-play:hover:not(:disabled) { filter: brightness(1.1); }
+.geo-hist-day { flex: none; min-width: 150px; text-align: right; font: 600 12px var(--mono); color: var(--text); }
+
+.geo-hist-charts { flex: none; height: 240px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.geo-hist-charts > .dw-panel { min-width: 0; display: flex; flex-direction: column; }
+.geo-hist-charts .dw-panel-body { flex: 1; min-height: 0; display: flex; }
+.geo-hist-chart { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.geo-hist-canvas { flex: 1; min-height: 0; position: relative; }
+.geo-hist-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+.geo-hist-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font: 10px var(--mono); color: var(--text-dim); }
+.geo-hist-legend i { width: 8px; height: 8px; border-radius: 1px; display: inline-block; margin-right: 5px; vertical-align: -1px; }
+.geo-hist-legend b { font-weight: 600; color: var(--text); }
+.geo-hist-total { margin-left: auto; }
+.geo-hist-asof { color: var(--text-mute); }
+.geo-hist-exp-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 2px 6px 6px; font: 11px var(--mono); color: var(--text-dim); }
+.geo-hist-exp-sum b { font: 600 15px var(--mono); color: var(--text); }
+.geo-hist-exp-row { grid-template-columns: 14px 1fr auto 46px; cursor: default; }
+
+@media (max-width: 760px) {
+  .geo-hist-main { flex: none; order: -1; }
+  .geo-hist-globe { flex: none; height: min(92vw, 70vh); }
+  .geo-hist-charts { grid-template-columns: 1fr; height: auto; }
+  .geo-hist-charts > .dw-panel { height: 220px; }
+  .geo-hist-day { min-width: 0; }
+  .geo-hist-time .geo-pills { display: none; }
+}

@@ -17,8 +17,9 @@ const FILTERS = [
   'news.feed.sourcesOff', 'news.feed.lang',
   'news.squawk.filter', 'news.squawk.calCountries', 'news.squawk.calImpact',
   // Economy, Geo
-  'economy.macro.registryGroup',
-  'geo.geo.commodities', 'geo.geo.folded', 'geo.geo.lanes', 'geo.geo.chokepoints', 'geo.geo.ais', 'geo.geo.shipKinds', 'geo.geo.minLength',
+  'economy.macro.registryGroup', 'economy.activity.region', 'economy.activity.range',
+  'geo.geo.commodities', 'geo.geo.folded', 'geo.geo.lanes', 'geo.geo.chokepoints', 'geo.geo.cropRings',
+  'geo.history.range', 'geo.history.smooth', 'geo.history.points', 'geo.history.heat',
   // Positioning
   'positioning.cot.category', 'positioning.cot.class', 'positioning.cot.range',
   'positioning.retail.category', 'positioning.retail.custom', 'positioning.retail.customOnly', 'positioning.retail.sort',

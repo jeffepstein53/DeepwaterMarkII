@@ -1,7 +1,7 @@
-// The globe of Geo › Geo: an orthographic Earth (d3-geo) on a canvas, Natural Earth land, a 15° graticule, and the
-// layers the sidebar turns on: shipping lanes, chokepoints, production sites, live AIS ships. Drag to spin, the wheel
-// (or + / −) to zoom, a click picks the nearest dot. ▶ spins it (and moves the lanes' dashes) at 20 fps while the page
-// is on screen; otherwise it paints only when something changes.
+// The globe of Geo › Geo and Geo › History: an orthographic Earth (d3-geo) on a canvas, Natural Earth land, a 15°
+// graticule, and the layers the page turns on: shipping lanes, chokepoints, production sites, History's circles (`points`) and heat layer (`heat`: a Web Mercator picture laid on the sphere). Drag to spin, the
+// wheel (or + / −) to zoom, a click picks the nearest mark. ▶ spins it (and moves the lanes' dashes) at 20 fps while the
+// page is on screen; otherwise it paints only when something changes.
 // Hooks: DW_GEO_VIEW ("lon,lat[,zoom]": the centre of the view), DW_GEO_PLAY=1 (spinning at start).
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { geoDistance, geoGraticule10, geoOrthographic, geoPath, type GeoPermissibleObjects } from 'd3-geo'
@@ -10,16 +10,25 @@ import { hook, useAnimationFrame } from '../../../core/page'
 import { useFingerMouse } from '../../../core/touch'
 import { alpha, font, isDefault, map, pal, roles } from '../../../core/theme'
 import { t } from '../../../core/i18n'
-import type { Ship } from '../../../api/geo'
-import { commodityByKey, groupColour, laneColour, shipColour, type Chokepoint, type Country, type Lane, type Site } from './data'
+import { commodityByKey, groupColour, laneColour, type Chokepoint, type Country, type Lane, type Site } from './data'
 
-export type Sel = { type: 'site'; site: Site } | { type: 'choke'; choke: Chokepoint } | { type: 'ship'; ship: Ship }
-export const selKey = (s: Sel | null) => !s ? '' : s.type === 'site' ? `site:${s.site.id}` : s.type === 'choke' ? `choke:${s.choke.id}` : `ship:${s.ship.mmsi}`
+/** A circle of Geo › History (a chokepoint and its traffic of the day). */
+export interface Point { id: string; name: string; lon: number; lat: number; r: number; colour: string }
+/** A Web Mercator picture of the world (latitudes ±85.05°), laid on the sphere; `key` changes with its content. */
+export interface HeatLayer { key: string; image: ImageData }
+export type Sel = { type: 'site'; site: Site } | { type: 'choke'; choke: Chokepoint } | { type: 'point'; point: Point }
+export const selKey = (s: Sel | null) => !s ? '' : s.type === 'site' ? `site:${s.site.id}` : s.type === 'choke' ? `choke:${s.choke.id}`
+  : `point:${s.point.id}`
 export interface GlobeHandle { flyTo(lon: number, lat: number): void }
 
 interface Props {
-  countries: Country[]; lanes: Lane[]; chokes: Chokepoint[]; sites: Site[]; ships: Ship[]
+  countries: Country[]; lanes: Lane[]; chokes: Chokepoint[]; sites: Site[]
+  points?: Point[]; heat?: HeatLayer | null
+  /** Sites ringed in a colour of their own (Geo's crop health): site id → colour. */
+  rings?: Map<string, string>
   selected: Sel | null; onSelect: (s: Sel | null) => void
+  /** A hint other than Geo's. */
+  hint?: string
 }
 
 const HOME: [number, number] = [20, -25]   // d3 rotation: the view centred on 20° W, 25° N (the Atlantic, as the reference)
@@ -27,7 +36,44 @@ const ZOOM_MIN = 0.8, ZOOM_MAX = 14
 const SPIN = 4   // °/s
 const graticule = geoGraticule10()
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
-const name = (s: Sel) => s.type === 'site' ? s.site.name : s.type === 'choke' ? s.choke.name : (s.ship.name || `MMSI ${s.ship.mmsi}`)
+const name = (s: Sel) => s.type === 'site' ? s.site.name : s.type === 'choke' ? s.choke.name : s.point.name
+const RAD = Math.PI / 180
+const MERC_MAX = 85.0511287798
+
+/** The heat picture as seen from the view: each pixel of the globe's disc (at most `max` px across) is traced back to
+ *  its longitude and latitude (inverse orthographic), then read from the Mercator picture. */
+function reproject(heat: ImageData, rot: [number, number], R: number, max: number): HTMLCanvasElement | null {
+  const k = Math.min(1, max / (2 * R))
+  const N = Math.max(8, Math.ceil(2 * R * k))
+  const c = document.createElement('canvas')
+  c.width = N; c.height = N
+  const g = c.getContext('2d')
+  if (!g) return null
+  const out = g.createImageData(N, N), o = out.data, src = heat.data, W = heat.width, H = heat.height
+  const lam0 = -rot[0] * RAD, phi0 = -rot[1] * RAD, sp = Math.sin(phi0), cp = Math.cos(phi0)
+  const yMax = Math.log(Math.tan(Math.PI / 4 + (MERC_MAX * RAD) / 2))
+  for (let j = 0; j < N; j++) {
+    const Y = 1 - ((j + 0.5) / N) * 2   // up
+    for (let i = 0; i < N; i++) {
+      const X = ((i + 0.5) / N) * 2 - 1
+      const rr = X * X + Y * Y
+      if (rr >= 1) continue
+      const cosc = Math.sqrt(1 - rr)
+      const lat = Math.asin(Math.max(-1, Math.min(1, cosc * sp + Y * cp)))
+      if (Math.abs(lat) > MERC_MAX * RAD) continue
+      const lon = lam0 + Math.atan2(X, cosc * cp - Y * sp)
+      let u = (lon / (2 * Math.PI) + 0.5) % 1; if (u < 0) u += 1
+      const v = (1 - Math.log(Math.tan(Math.PI / 4 + lat / 2)) / yMax) / 2
+      const sx = Math.min(W - 1, (u * W) | 0), sy = Math.min(H - 1, Math.max(0, (v * H) | 0))
+      const a = (sy * W + sx) * 4
+      if (!src[a + 3]) continue
+      const b = (j * N + i) * 4
+      o[b] = src[a]; o[b + 1] = src[a + 1]; o[b + 2] = src[a + 2]; o[b + 3] = src[a + 3]
+    }
+  }
+  g.putImageData(out, 0, 0)
+  return c
+}
 
 function startView(): { rot: [number, number]; zoom: number } {
   const v = (hook('DW_GEO_VIEW') ?? '').split(',').map(Number)
@@ -37,7 +83,8 @@ function startView(): { rot: [number, number]; zoom: number } {
 
 export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, ref) {
   const st = useRef({ ...startView(), drag: null as null | { x: number; y: number; rot: [number, number]; moved: boolean },
-    fly: null as null | { from: [number, number]; to: [number, number]; t0: number }, flow: 0, last: 0 })
+    fly: null as null | { from: [number, number]; to: [number, number]; t0: number }, flow: 0, last: 0,
+    heat: null as null | { key: string; canvas: HTMLCanvasElement | null } })
   const [playing, setPlaying] = useState(hook('DW_GEO_PLAY') === '1')
   const [flying, setFlying] = useState(false)
   const [hover, setHover] = useState<{ sel: Sel } | null>(null)
@@ -45,7 +92,10 @@ export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, 
   const land = useMemo<GeoPermissibleObjects>(() => ({ type: 'MultiPolygon', coordinates: props.countries.flatMap((c) => c.rings.map((r) => [r])) }), [props.countries])
   const selected = selKey(props.selected)
 
-  const canvas = useCanvas((g, w, h) => paint(g, w, h), [land, props.lanes, props.chokes, props.sites, props.ships, selected, hover?.sel && selKey(hover.sel)])
+  const canvas = useCanvas((g, w, h) => paint(g, w, h), [land, props.lanes, props.chokes, props.sites, props.rings, props.points, props.heat?.key, selected, hover?.sel && selKey(hover.sel)])
+  const moving = playing || flying
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!moving) canvas.repaint() }, [moving])
   useFingerMouse(canvas, { pan: 'none' })
 
   useImperativeHandle(ref, () => ({
@@ -108,6 +158,16 @@ export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, 
     sea.addColorStop(0, c.seaIn); sea.addColorStop(1, c.seaOut)
     g.fillStyle = sea; g.beginPath(); path({ type: 'Sphere' }); g.fill()
     g.strokeStyle = c.grat; g.lineWidth = 0.6; g.beginPath(); path(graticule); g.stroke()
+    // the heat layer (traced again only when the view or the picture changed; coarser while the globe moves)
+    if (props.heat) {
+      const max = s.drag?.moved || moving ? 260 : 560
+      const key = `${props.heat.key}|${s.rot[0].toFixed(2)},${s.rot[1].toFixed(2)}|${R.toFixed(1)}|${max}`
+      if (s.heat?.key !== key) s.heat = { key, canvas: reproject(props.heat.image, s.rot, R, max) }
+      if (s.heat.canvas) {
+        g.save(); g.imageSmoothingEnabled = true; g.globalAlpha = 0.9
+        g.drawImage(s.heat.canvas, cx - R, cy - R, 2 * R, 2 * R); g.restore()
+      }
+    }
     // land and borders
     g.beginPath(); path(land); g.fillStyle = c.land; g.fill()
     g.strokeStyle = c.border; g.lineWidth = 0.6; g.stroke()
@@ -125,19 +185,15 @@ export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, 
       g.beginPath(); path({ type: 'LineString', coordinates: l.points }); g.stroke()
     }
     g.restore()
-    // live ships
-    for (const sh of props.ships) {
-      if (!visible(sh.lon, sh.lat)) continue
-      const q = proj([sh.lon, sh.lat]); if (!q) continue
-      const c = shipColour(sh.kind)
-      g.fillStyle = alpha(c, sh.ageS > 1800 ? 110 : 220)
-      const r = (sh.length && sh.length >= 300 ? 1.9 : 1.4) * sz
-      g.beginPath(); g.arc(q[0], q[1], r, 0, Math.PI * 2); g.fill()
-      if (s.zoom >= 3 && sh.cog != null && (sh.sog ?? 0) > 0.5) {
-        const a = (sh.cog - 90) * Math.PI / 180
-        g.strokeStyle = alpha(c, 170); g.lineWidth = 1; g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(q[0] + Math.cos(a) * 7, q[1] + Math.sin(a) * 7); g.stroke()
-      }
-      out.push({ x: q[0], y: q[1], r: Math.max(4, r + 2), sel: { type: 'ship', ship: sh } })
+    // History's circles: area for the day's traffic
+    for (const pt of props.points ?? []) {
+      if (!visible(pt.lon, pt.lat)) continue
+      const q = proj([pt.lon, pt.lat]); if (!q) continue
+      const r = Math.max(2, pt.r * sz)
+      g.fillStyle = alpha(pt.colour, 70); g.strokeStyle = pt.colour; g.lineWidth = 1.4
+      g.beginPath(); g.arc(q[0], q[1], r, 0, Math.PI * 2); g.fill(); g.stroke()
+      g.fillStyle = pt.colour; g.beginPath(); g.arc(q[0], q[1], 1.8, 0, Math.PI * 2); g.fill()
+      out.push({ x: q[0], y: q[1], r: Math.max(6, r), sel: { type: 'point', point: pt } })
     }
     // production sites
     for (const site of props.sites) {
@@ -146,6 +202,8 @@ export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, 
       const c = groupColour(commodityByKey.get(site.commodity)!.group)
       const r = 3.6 * sz
       g.fillStyle = alpha(c, 60); g.beginPath(); g.arc(q[0], q[1], r * 2.1, 0, Math.PI * 2); g.fill()
+      const ring = props.rings?.get(site.id)
+      if (ring) { g.strokeStyle = ring; g.lineWidth = 2; g.beginPath(); g.arc(q[0], q[1], r * 2.1, 0, Math.PI * 2); g.stroke() }
       g.fillStyle = c; g.strokeStyle = map('#0a0806'); g.lineWidth = 1
       g.beginPath(); g.arc(q[0], q[1], r, 0, Math.PI * 2); g.fill(); g.stroke()
       out.push({ x: q[0], y: q[1], r: r + 4, sel: { type: 'site', site } })
@@ -189,10 +247,10 @@ export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, 
 
   function pick(x: number, y: number): Sel | null {
     let best: Sel | null = null, bd = Infinity
-    // last drawn is on top: chokepoints, then sites, then ships
+    // last drawn is on top: chokepoints and History's circles, then sites
     for (const hgt of hits.current) {
       const d = Math.hypot(hgt.x - x, hgt.y - y)
-      const rank = hgt.sel.type === 'choke' ? 0 : hgt.sel.type === 'site' ? 1 : 2
+      const rank = hgt.sel.type === 'site' ? 1 : 0
       if (d <= hgt.r && d + rank * 3 < bd) { bd = d + rank * 3; best = hgt.sel }
     }
     return best
@@ -234,6 +292,7 @@ export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, 
       const moved = s.drag.moved
       s.drag = null
       if (!moved) { const [x, y] = local(e); propsRef.current.onSelect(pick(x, y)) }
+      else canvas.repaint()   // the heat layer at its full resolution again
     }
     const leave = () => setHover(null)
     const wheel = (e: WheelEvent) => {
@@ -262,7 +321,7 @@ export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, 
   return (
     <div className="geo-globe">
       <canvas ref={canvas} />
-      <div className="geo-hint">{t('geo', 'Drag to spin · scroll to zoom · click a dot')}</div>
+      <div className="geo-hint">{props.hint ?? t('geo', 'Drag to spin · scroll to zoom · click a dot')}</div>
       <div className="geo-ctl">
         <button className={playing ? 'on' : ''} onClick={() => { st.current.last = 0; setPlaying((v) => !v) }}
           title={playing ? t('geo', 'Stop the rotation') : t('geo', 'Spin the globe')}>{playing ? '❚❚' : '▶'}</button>

@@ -38,6 +38,7 @@ export const ACTIONS: Action[] = [
   { id: 'sub.prev', label: () => kt('Previous sub-tab'), defaults: ['Mod+['] },
   { id: 'split', label: () => kt('Split view'), defaults: ['Mod+B'], menu: 'split' },
   { id: 'close-pane', label: () => (macMenu ? kt('Close the framed half (split view), otherwise quit') : kt('Close the framed half (split view)')), defaults: ['Mod+Q'], menu: 'quit' },
+  { id: 'widgets', label: () => kt('Widget panel of your own tab (edit mode)'), defaults: ['Mod+W'] },
   { id: 'options', label: () => kt('Options'), defaults: ['Mod+,'], menu: 'settings' },
   { id: 'help', label: () => kt('Documentation'), defaults: ['F1', 'Mod+?'], menu: 'help' },
   { id: 'zoom.in', label: () => kt('Zoom in'), defaults: isIOS ? [] : ['Mod+=', 'Mod++'], menu: 'zoom-in' },

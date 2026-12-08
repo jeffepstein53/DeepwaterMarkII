@@ -44,8 +44,24 @@
 .dw-board-panel .head { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 8px 14px; user-select: none; }
 .dw-board-panel .close { width: 26px; height: 26px; border: 0; border-radius: 3px; background: none; color: var(--text-dim); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .dw-board-panel .close:hover { color: var(--accent); background: var(--row-hover); }
+.dw-board-panel .body { flex: 1; min-height: 0; display: flex; }
+.dw-board-panel .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dw-board-panel .search { margin: 0 10px 8px; }
 .dw-board-panel .list { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+/* the categories: a sidebar (a row of chips on a phone), each with the number of widgets the search keeps */
+.dw-board-panel .side { flex: none; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; padding: 0 0 12px 8px; border-right: 1px solid var(--border); }
+.dw-board-panel .side button { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 8px; border: 0; border-left: 2px solid transparent;
+  border-radius: 0 3px 3px 0; background: none; color: var(--text-dim); text-align: left; cursor: pointer; font: 700 10px var(--mono); letter-spacing: 1.2px; text-transform: uppercase; }
+.dw-board-panel .side button .l { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dw-board-panel .side button .n { flex: none; font: 10px var(--mono); color: var(--text-faint); }
+.dw-board-panel .side button:hover { color: var(--text); background: var(--row-hover); }
+.dw-board-panel .side button.on { color: var(--accent); border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.dw-board-panel .side button.on .n { color: var(--accent); }
+.dw-board-panel .side button.none { opacity: .45; }
+.dw-board-panel.phone .body { flex-direction: column; }
+.dw-board-panel.phone .side { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 0 10px 8px; border-right: 0; }
+.dw-board-panel.phone .side button { flex: none; border-left: 0; border-bottom: 2px solid transparent; border-radius: 3px 3px 0 0; }
+.dw-board-panel.phone .side button.on { border-bottom-color: var(--accent); }
 .dw-board-panel .cat { position: sticky; top: 0; z-index: 1; padding: 10px 6px 6px; font: 700 10px var(--mono); letter-spacing: 2px; color: var(--accent); background: var(--panel); }
 .dw-board-panel .item { padding: 8px 10px; margin-bottom: 4px; border: 1px solid var(--border); border-radius: 3px; background: var(--panel-alt); cursor: grab; touch-action: none; }
 .dw-board-panel .item:hover, .dw-board-panel .item.on { border-color: var(--accent); }

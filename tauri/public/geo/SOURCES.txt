@@ -13,6 +13,13 @@ sites.json — major production sites of commodities (oil and gas fields, an LNG
   Aksu, Lubbock, Amarillo, Longreach, Lucas do Rio Verde, Sapezal, Campo Verde, Harbin, Regina, Zhengzhou...).
   Some region notes are country- or state-level facts (e.g. Côte d'Ivoire's share of world cocoa), as the note says.
   Values age: production and capacity figures should be re-checked yearly.
+  "vhp" (growing regions only): the NOAA STAR Vegetation Health region whose crop health Geo shows for the site,
+  "<ISO3>-<NOAA province number>-<crop mask>" (masks WHEA, MAIZ, SOYB, COTT, SUGC, ACOF, RCOF, COCO), the province
+  that holds the site's point, checked 2026-12-08 against NOAA's province lists
+  (https://www.star.nesdis.noaa.gov/smcd/emb/vci/VH/getProvinceNames.php?country_code=BRA). Where a site spans several
+  provinces the main one is used: US Corn Belt → Illinois, Argentine Pampas → Buenos Aires, Colombian Coffee Growing
+  Axis → Caldas, Sidama → Southern Nations (NOAA's provinces predate the Sidama region), Nawa → Bas-Sassandra,
+  Central Highlands → Tây Nguyên. The ranching regions have none (NOAA has no pasture mask).
 
 chokepoints.json — maritime chokepoints, checked 2026-12-04. Oil flows ("oil") and most notes come from U.S. EIA,
   "World Oil Transit Chokepoints" (https://www.eia.gov/international/analysis/special-topics/World_Oil_Transit_Chokepoints,

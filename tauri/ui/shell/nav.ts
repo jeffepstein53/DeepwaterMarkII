@@ -21,9 +21,11 @@ export const TABS: MainTab[] = [
   { id: 'economy', label: 'Economy', subs: [
       { id: 'macro', label: 'Macro', description: "The macro globe: rates, inflation, growth and unemployment for each economy with history back to 2001." },
       { id: 'rates', label: 'Rates', description: "Central bank rate probabilities, meeting by meeting, and the implied path." },
+      { id: 'activity', label: 'Activity', description: "Industrial activity seen from space: the NO2 that factories and power plants give off over 22 industrial regions, day by day, against a year earlier." },
   ] },
   { id: 'geo', label: 'Geo', subs: [
-      { id: 'geo', label: 'Geo', description: "The world of raw materials: where commodities come from, their live prices, and the sea lanes of container ships and tankers." },
+      { id: 'geo', label: 'Geo', description: "The world of raw materials: where commodities come from, their live prices, the health of the crops seen from space, and the sea lanes of container ships and tankers." },
+      { id: 'history', label: 'History', description: "The history of sea traffic since 2019: ships through the 28 chokepoints, the world's port calls and Russia's tanker exports, replayed on a globe with a monthly heat map." },
   ] },
   { id: 'positioning', label: 'Positioning', subs: [
       { id: 'retail-sentiment', label: 'Retail Sentiment', description: "Retail traders' long / short positioning on every pair, and how it moves." },

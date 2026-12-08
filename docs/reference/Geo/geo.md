@@ -7,12 +7,16 @@ sidebar on the left with two subjects: commodities, and the sea traffic of conta
 
 ## 1. Purpose
 
-Where the commodities come from (their largest production sites), their live prices, and the sea lanes and chokepoints
-of container ships and tankers, with the live AIS positions of large merchant ships when the user has an AISStream key.
+Where the commodities come from (their largest production sites), their live prices, the crop health of the growing
+regions (satellite vegetation health, added 2026-12-08 at the user's ask for macro edge from satellite data), and the
+sea lanes and chokepoints of container ships and tankers. No live ship positions (the user dropped AISStream, 2026-12-08): the history of sea
+traffic is Geo › History (history.md).
 
 ## 2. Layout
 
-- Sidebar, 320–380 px (22 % of the width), panels top to bottom: **COMMODITIES**, **SHIPPING**; it scrolls when the
+- Sidebar, 320–380 px (22 % of the width), panels top to bottom: **COMMODITIES**, **CROP HEALTH** (ring
+  switch, then the growing regions of the commodities shown, lowest VHI first: VHI coloured, Δ to the week's normal),
+  **SHIPPING**; it scrolls when the
   window is short.
 - **DETAIL**: a 320 px card at the top left of the globe while something is selected (✕ closes it); on phones it spans
   the globe's width.
@@ -28,7 +32,7 @@ of container ships and tankers, with the live AIS positions of large merchant sh
 | Chokepoints | `public/geo/chokepoints.json`, figures from the EIA and the canal authorities, with their year |
 | Lanes | `public/geo/routes.json`, drawn by Deepwater from waypoints (geodesic segments), checked not to cross the 1:110m land except the canals (Suez, Panama) and the Dardanelles, which the 1:110m data fills in |
 | Prices | `quotes.subscribe` (dw-market, Yahoo futures), the instruments' own decimals |
-| Ships | `geo.ships` (crates/dw-geo): AISStream.io websocket, user's key `keys.aisstream`, open only while the page polls (every 10 s while visible), closed 60 s after the last call |
+| Crop health | `geo.crops` (crates/dw-geo vhp.rs): NOAA STAR VHP `get_TS_admin.php`, one province under one crop mask per growing site (`vhp` of sites.json, e.g. USA-16-MAIZ), weekly VCI/TCI/VHI since 1982; store `<cache>/geo/vhp.json`, whole history once then from the year before the last week, at most every 12 h; a week ~6 days after it ends; no key |
 
 ## 4. Behaviour
 
@@ -36,12 +40,16 @@ of container ships and tankers, with the live AIS positions of large merchant sh
   partly on) shows or hides all of its sites; its ▾ / ▸ folds or unfolds its rows. Settings `geo.geo.commodities`,
   `geo.geo.folded`.
 - Drag rotates (1:1 at the surface), wheel zooms, a click without movement picks the nearest item (chokepoint, then
-  site, then ship). Hover outlines the item and labels it.
+  site). Hover outlines the item and labels it.
 - ▶ spins at 4°/s and moves the lanes' dashes, at 20 fps, only while the page is active. Stopped, the globe repaints
   only on input or data changes.
 - ⟲ flies back to 20° W 25° N at zoom 1 (700 ms). Choosing a chokepoint in the sidebar flies to it.
-- Ships: AIS types 70–79 cargo, 80–89 tanker; length = A + B; positions older than 3 h not drawn, older than 30 min
-  faded; at zoom ≥ 3 a 7 px tick shows the course of a moving ship.
+
+- Crop health: VHI colour down (≤ 20) → accent (50) → up (≥ 70); NOAA's reading < 40 stress, < 20 severe, > 60
+  good. The site's DETAIL adds week and dates, normal of the week (mean of earlier years), rank among earlier years,
+  4 weeks and a year earlier, VCI · TCI, and a two-year SVG line against each week's normal (dashed) with the < 40 and
+  > 60 bands. Ring: a 2 px circle round the site in its colour (setting `geo.geo.cropRings`). Cattle sites have no
+  region (no pasture mask).
 
 ## 5. Hooks
 

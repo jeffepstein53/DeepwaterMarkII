@@ -8,3 +8,6 @@ registerWidget({ id: 'economy/macro', category: 'economy', title: 'Macro globe',
 registerWidget({ id: 'economy/rates', category: 'economy', title: 'Rates & committees',
   description: 'The central banks’ next-meeting odds, the implied curve, the odds’ evolution and the committees’ votes.',
   size: { w: 18, h: 32 }, min: { w: 10, h: 18 }, load: () => import('./rates/RatesPage') })
+registerWidget({ id: 'economy/activity', category: 'economy', title: 'Activity from space',
+  description: 'NO2 over 22 industrial regions from Sentinel-5P: the last 28 days against a year earlier, and the chosen region’s charts.',
+  size: { w: 18, h: 26 }, min: { w: 10, h: 16 }, load: () => import('./activity/ActivityPage') })

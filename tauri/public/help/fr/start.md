@@ -16,6 +16,17 @@ Le crayon fait passer l'en-tête en mode édition : chaque onglet et sous-onglet
 
 Un onglet masqué n'apparaît plus dans l'en-tête ni dans le menu du téléphone, ⌘1 … ⌘9 et ⌘[ ⌘] le sautent, et Deepwater ne construit plus sa page en arrière-plan. Un onglet, et un sous-onglet dans chaque onglet, restent toujours affichés : leur ✕ manque donc. Si vous masquez la page où vous êtes, Deepwater passe à la suivante qui est affichée. Un lien depuis une autre page (Sources, une alerte) ouvre toujours une page masquée : son onglet s'affiche alors en italique, estompé, tant que vous y êtes.
 
+### Vos propres onglets
+
+Un onglet à vous rassemble des widgets pris dans tous les onglets, placés à votre guise sur une grille. En mode édition (le crayon), la languette sous le crayon ouvre la liste des widgets, et le **+** après les sous-onglets ajoute un sous-onglet. La liste des widgets a une barre latérale de catégories : **Tous**, ou une section à la fois, chacune avec son nombre de widgets ; la recherche porte sur la catégorie choisie, et les nombres la suivent. ⌘W ouvre ou ferme la liste. Un clic montre un aperçu du widget, que vous glissez sur la grille. Le coin d'un widget le redimensionne, et son **ⓘ** explique ce qu'il montre et d'où viennent les données. Un widget qui demande un titre ou une période garde son propre choix.
+
+En plus des panneaux des autres onglets, quatre sections ont leurs propres widgets :
+
+- **Actions** : indices US, performance et poids des secteurs, plus fortes variations, carte thermique des actions, explorateur d'industries, calendrier des sociétés (résultats, dividendes, divisions, introductions en bourse), horaires des bourses mondiales et, pour une action, son profil, ses états financiers, son actionnariat et ses initiés, l'avis des analystes, ses actualités, ainsi que les fondamentaux de plusieurs sociétés comparés. Les cours viennent de Nasdaq, en différé ; les états financiers des déclarations EDGAR de la SEC.
+- **Quant** : comparaison de performances, trading de paires (cointégration, demi-vie, z-score), bêta et risque face à une référence, et un scanner de signaux sur les membres d'un indice (RSI, séries, gaps, plus hauts et plus bas sur 52 semaines).
+- **Investisseurs** : les portefeuilles 13F d'une cinquantaine d'investisseurs connus et d'institutions, leurs mouvements et les actions qu'ils achètent et vendent ; et les transactions d'actions déclarées par les membres de la Chambre des représentants. Le widget 13F demande votre nom et votre e-mail pour la SEC, saisis dans [Sources](help:sources).
+- **Économie US** : une soixantaine de séries FRED par thème, qui demandent une clé FRED gratuite saisie dans [Sources](help:sources) ; et le sentiment crypto : l'indice Fear & Greed, la capitalisation totale, la dominance du bitcoin et l'indice de saison des altcoins.
+
 ### Se déplacer
 
 Un clic sur un onglet principal vous ramène au dernier sous-onglet que vous y avez ouvert : vous pouvez ainsi passer d'un graphique au calendrier sans perdre votre place. Au lancement suivant, Deepwater rouvre la page que vous avez quittée.
@@ -42,6 +53,7 @@ Quelques raccourcis fonctionnent partout dans l'application ; les pages qui ont 
 | ⌘] et ⌘[ | Sous-onglet affiché suivant et précédent de l'onglet courant |
 | ⌘B | Divise la fenêtre en deux : une deuxième page s'ouvre sur la moitié droite (voir plus bas) |
 | ⌘Q | Quand la fenêtre est divisée, ferme la moitié encadrée ; sinon, quitte Deepwater |
+| ⌘W | Sur un onglet à vous, ouvre le volet des widgets (en mode édition) ou le ferme |
 | ⌘, | Options |
 | F1 ou ⌘? | Cette documentation, ouverte au chapitre de l'onglet courant |
 

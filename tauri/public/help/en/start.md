@@ -16,6 +16,17 @@ The pencil puts the header in edit mode: every tab and sub-tab gets a small **�
 
 A hidden tab no longer appears in the header or the phone menu, ⌘1 … ⌘9 and ⌘[ ⌘] skip it, and Deepwater no longer builds its page in the background. One tab, and one sub-tab in each tab, always stay shown, so their ✕ is missing. If you hide the page you are on, Deepwater moves to the next shown one. A link from another page (Sources, an alert) still opens a hidden page: its tab then shows in italics, faded, while you are on it.
 
+### Your own tabs
+
+A tab of your own holds widgets taken from every tab, placed as you like on a grid. In the pencil's edit mode, the tab under the pencil opens the widget list, and the **+** after the sub-tabs adds a sub-tab. The widget list has a sidebar of categories: **All**, or one section at a time, each with its number of widgets; the search works within the category chosen, and the numbers follow it. ⌘W opens or closes the list. A click previews a widget, and you drag it onto the grid. A widget's corner resizes it, and its **ⓘ** explains what it shows and where the data comes from. A widget that asks for a ticker or a period keeps its own choice.
+
+Besides the panels of the other tabs, four sections hold widgets of their own:
+
+- **Equities**: US indices, sector performance and weights, market movers, a stock heatmap, an industry explorer, the corporate calendar (earnings, dividends, splits, IPOs), world exchange hours, and for one stock its profile, financial statements, ownership and insiders, analyst ratings, news, and several companies' fundamentals compared. Prices come from Nasdaq, delayed; financial statements from the SEC's EDGAR filings.
+- **Quant**: performance compare, pairs trading (cointegration, half-life, z-score), beta and risk against a benchmark, and a signal scanner over an index's members (RSI, streaks, gaps, 52-week highs and lows).
+- **Investors**: the 13F portfolios of about fifty well-known investors and institutions, their moves and the stocks they buy and sell; and the stock trades reported by members of the US House. The 13F widget needs your name and e-mail for the SEC, entered in [Sources](help:sources).
+- **US economy**: about sixty FRED series by theme, which need a free FRED key entered in [Sources](help:sources); and crypto sentiment: the Fear & Greed index, the total market value, bitcoin dominance and the altcoin season index.
+
 ### Moving around
 
 Clicking a main tab takes you back to the sub-tab you last used there, so you can switch between, say, a chart and the calendar without losing your place. At the next launch Deepwater reopens the page you left.
@@ -42,6 +53,7 @@ A few shortcuts work everywhere in the application; the pages that have their ow
 | ⌘] and ⌘[ | Next and previous shown sub-tab of the current tab |
 | ⌘B | Splits the window in two: a second page opens on the right half (see below) |
 | ⌘Q | While the window is split, closes the framed half; otherwise quits Deepwater |
+| ⌘W | On a tab of your own, opens the widget panel (in the edit mode) or closes it |
 | ⌘, | Options |
 | F1 or ⌘? | This documentation, open at the chapter of the current tab |
 

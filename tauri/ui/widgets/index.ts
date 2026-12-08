@@ -12,5 +12,9 @@ import '../pages/data/widgets'
 import '../pages/ai/widgets'
 import '../pages/sources/widgets'
 import './bias'
+import './equities'
+import './quant'
+import './investors'
+import './useconomy'
 
 setBoardLoader(() => import('./CustomPage'))

@@ -867,39 +867,134 @@ fn image_cache() -> &'static Mutex<ImageCache> {
     C.get_or_init(Default::default)
 }
 
+// Story images are kept on disk too, `paths::cache("news/images")`, one file per URL (named by its FNV-1a hash): the URL,
+// a newline, the media type, a newline, the bytes. The daemon fills it ahead of the feed (preload.rs), the app adds what
+// it fetches itself; the next launch shows them at once. Files go after IMAGE_DISK_DAYS, the oldest first past
+// IMAGE_DISK_BYTES.
+const IMAGE_DISK_DAYS: u64 = 7;
+const IMAGE_DISK_BYTES: u64 = 160 << 20;
+fn image_dir() -> std::path::PathBuf {
+    paths::cache("news/images")
+}
+fn image_file(url: &str) -> std::path::PathBuf {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in url.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    image_dir().join(format!("{h:016x}"))
+}
+/// The image of `url` on disk: (media type, bytes).
+fn image_from_disk(url: &str) -> Option<(String, Vec<u8>)> {
+    let b = std::fs::read(image_file(url)).ok()?;
+    let mut it = b.splitn(3, |c| *c == b'\n');
+    let (u, ty, body) = (it.next()?, it.next()?, it.next()?);
+    if u != url.as_bytes() {
+        return None;
+    }
+    let ty = std::str::from_utf8(ty).ok()?;
+    // written by image_to_disk: still checked, it ends up in the webview
+    image_type(ty, body)?;
+    Some((ty.to_string(), body.to_vec()))
+}
+fn image_to_disk(url: &str, ty: &str, body: &[u8]) {
+    if url.contains('\n') {
+        return;
+    }
+    let mut b = Vec::with_capacity(url.len() + ty.len() + 2 + body.len());
+    b.extend_from_slice(url.as_bytes());
+    b.push(b'\n');
+    b.extend_from_slice(ty.as_bytes());
+    b.push(b'\n');
+    b.extend_from_slice(body);
+    let _ = paths::write_atomic(&image_file(url), &b);
+}
+/// Whether the image of `url` is on disk.
+pub fn image_cached(url: &str) -> bool {
+    image_file(url).is_file()
+}
+/// Old images removed: past IMAGE_DISK_DAYS, then the oldest past IMAGE_DISK_BYTES (blocking: file system work).
+pub fn prune_images() {
+    let Ok(rd) = std::fs::read_dir(image_dir()) else { return };
+    let now = std::time::SystemTime::now();
+    let mut files: Vec<(std::time::SystemTime, u64, std::path::PathBuf)> = vec![];
+    for e in rd.flatten() {
+        let Ok(m) = e.metadata() else { continue };
+        if !m.is_file() {
+            continue;
+        }
+        let t = m.modified().unwrap_or(now);
+        if now.duration_since(t).map(|d| d.as_secs() > IMAGE_DISK_DAYS * 86_400).unwrap_or(false) {
+            let _ = std::fs::remove_file(e.path());
+            continue;
+        }
+        files.push((t, m.len(), e.path()));
+    }
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort_by_key(|f| f.0);
+    for (_, n, p) in files {
+        if total <= IMAGE_DISK_BYTES {
+            break;
+        }
+        let _ = std::fs::remove_file(p);
+        total -= n;
+    }
+}
+
+/// The same picture asked twice at once (the split view, a page built again, the preload) is downloaded once: the
+/// second waits for the first and then finds it in a cache. Holds the URL's turn while alive.
+struct Flight {
+    url: String,
+    _turn: tokio::sync::OwnedMutexGuard<()>,
+}
+type Flights = Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>;
+fn flights() -> &'static Flights {
+    static IN_FLIGHT: OnceLock<Flights> = OnceLock::new();
+    IN_FLIGHT.get_or_init(Default::default)
+}
+async fn flight(url: &str) -> Flight {
+    let one = flights().lock().entry(url.to_string()).or_default().clone();
+    Flight { url: url.to_string(), _turn: one.lock_owned().await }
+}
+impl Drop for Flight {
+    fn drop(&mut self) {
+        let mut m = flights().lock();
+        // the last one out removes the entry (the map holds one Arc, each waiter another, this guard a third)
+        if m.get(&self.url).map(|a| std::sync::Arc::strong_count(a) <= 2).unwrap_or(false) {
+            m.remove(&self.url);
+        }
+    }
+}
+
+/// Downloads a story image, a few at a time (a page of stories asks for many at once).
+async fn download_image(url: &str) -> Option<(String, Vec<u8>)> {
+    static GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
+    let _turn = GATE.acquire().await.ok()?;
+    match fetch_image(image_client(), url, is_public_ip).await {
+        Ok(x) => Some(x),
+        Err(e) => {
+            log::debug!("[news] image not loaded: {e}");
+            None
+        }
+    }
+}
+
 /// A story image as a data URL, or None (not an image, too large, not on the public internet, unreachable).
 pub async fn image(url: &str) -> Option<String> {
     if let Some(d) = image_cache().lock().1.get(url) {
         return Some(d.clone());
     }
-    // the same picture asked twice at once (the split view, a page built again) is downloaded once: the second waits for
-    // the first and finds it in the cache
-    static IN_FLIGHT: OnceLock<Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
-    let flights = IN_FLIGHT.get_or_init(Default::default);
-    let one = flights.lock().entry(url.to_string()).or_default().clone();
-    let _same = one.lock().await;
-    struct Leave<'a>(&'a Mutex<HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>, &'a str);
-    impl Drop for Leave<'_> {
-        fn drop(&mut self) {
-            let mut m = self.0.lock();
-            // the last one out removes the entry (the map holds one Arc, each waiter another)
-            if m.get(self.1).map(|a| std::sync::Arc::strong_count(a) <= 2).unwrap_or(false) {
-                m.remove(self.1);
-            }
-        }
-    }
-    let _leave = Leave(flights, url);
+    let _flight = flight(url).await;
     if let Some(d) = image_cache().lock().1.get(url) {
         return Some(d.clone());
     }
-    // a page of stories asks for many at once: a few at a time
-    static GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
-    let _turn = GATE.acquire().await.ok()?;
-    let (ty, body) = match fetch_image(image_client(), url, is_public_ip).await {
-        Ok(x) => x,
-        Err(e) => {
-            log::debug!("[news] image not loaded: {e}");
-            return None;
+    let u = url.to_string();
+    let (ty, body) = match tokio::task::spawn_blocking(move || image_from_disk(&u)).await.ok().flatten() {
+        Some(x) => x,
+        None => {
+            let (ty, body) = download_image(url).await?;
+            let (u, t, b) = (url.to_string(), ty.clone(), body.clone());
+            tokio::task::spawn_blocking(move || image_to_disk(&u, &t, &b));
+            (ty, body)
         }
     };
     let data = format!("data:{ty};base64,{}", crate::util::base64(&body));
@@ -916,6 +1011,20 @@ pub async fn image(url: &str) -> Option<String> {
         }
     }
     Some(data)
+}
+
+/// A story image saved on disk ahead of the page (the daemon's preload; not kept in memory): whether it is there now.
+pub async fn preload_image(url: &str) -> bool {
+    if image_cached(url) {
+        return true;
+    }
+    let _flight = flight(url).await;
+    if image_cached(url) {
+        return true;
+    }
+    let Some((ty, body)) = download_image(url).await else { return false };
+    let u = url.to_string();
+    tokio::task::spawn_blocking(move || image_to_disk(&u, &ty, &body)).await.is_ok()
 }
 
 #[cfg(test)]

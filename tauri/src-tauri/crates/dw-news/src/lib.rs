@@ -8,6 +8,7 @@ pub mod feed;
 pub mod headline;
 pub mod history;
 pub mod official;
+pub mod preload;
 pub mod rss;
 pub mod sessions;
 pub mod translate;
@@ -240,6 +241,14 @@ pub fn register(r: &mut Registry) {
         Ok(feed::snapshot(None))
     });
     r.method("feed.image", |a: Url| async move { Ok(feed::image(&a.url).await) });
+    // the daemon, every 15 min: the feed refreshed, then its images and translations prepared (preload.rs), within
+    // `budget` seconds
+    r.method("feed.preload", |a: J| async move {
+        let budget = std::time::Duration::from_secs(a.get("budget").and_then(|b| b.as_u64()).unwrap_or(300));
+        let t = std::time::Instant::now();
+        feed::poll(true).await;
+        Ok(preload::run(budget.saturating_sub(t.elapsed())).await)
+    });
     r.method("feed.classify", |a: TitleText| async move {
         let mut s = feed::Story { title: a.title, summary: a.text, ..Default::default() };
         feed::classify(&mut s);

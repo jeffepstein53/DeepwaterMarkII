@@ -59,6 +59,8 @@ struct Inner {
     next_id: i64,
     /// lines to the helper's stdin (Some once started)
     tx: Option<mpsc::UnboundedSender<String>>,
+    /// ends the helper ([`stop`]; macOS)
+    kill: Option<tokio::sync::oneshot::Sender<()>>,
     started: bool,
     save_due: bool,
     last_event: Option<Instant>,
@@ -171,6 +173,19 @@ impl Inner {
         self.inflight.clear();
         self.queue.clear();
         self.tx = None;
+        self.kill = None;
+    }
+    /// The helper ended by [`stop`]: started again by the next request (its status line first).
+    #[cfg_attr(target_os = "ios", allow(dead_code))]
+    fn stopped(&mut self) {
+        if self.state() == State::Ready {
+            self.state = Some(State::Starting);
+        }
+        self.inflight.clear();
+        self.queue.clear();
+        self.tx = None;
+        self.kill = None;
+        self.started = false;
     }
     fn done(&self, texts: &[String]) -> bool {
         !self.usable() || texts.iter().all(|t| self.cache.contains_key(t) || self.failed.contains(t))
@@ -358,7 +373,12 @@ fn start_helper() {
         }
     };
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-    inner().lock().tx = Some(tx);
+    let (ktx, mut krx) = tokio::sync::oneshot::channel::<()>();
+    {
+        let mut i = inner().lock();
+        i.tx = Some(tx);
+        i.kill = Some(ktx);
+    }
     let mut stdin = child.stdin.take();
     let stdout = child.stdout.take();
     tokio::spawn(async move {
@@ -373,14 +393,28 @@ fn start_helper() {
     tokio::spawn(async move {
         use tokio::io::AsyncBufReadExt;
         let _guard = dw_core::procs::track(child.id());
+        let mut stop = false;
         if let Some(out) = stdout {
             let mut lines = tokio::io::BufReader::new(out).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                on_line(&line);
+            loop {
+                tokio::select! {
+                    l = lines.next_line() => match l {
+                        Ok(Some(line)) => on_line(&line),
+                        _ => break,
+                    },
+                    _ = &mut krx => {
+                        stop = true;
+                        break;
+                    }
+                }
             }
         }
         let _ = child.kill().await;
-        inner().lock().ended();
+        if stop {
+            inner().lock().stopped();
+        } else {
+            inner().lock().ended();
+        }
         changed(true, false);
     });
 }
@@ -418,6 +452,33 @@ fn state_text(s: State) -> String {
 
 pub fn state() -> TranslateState {
     inner().lock().view()
+}
+
+/// Ends the helper process (the daemon, once its preload is done: the translator holds its memory only while it works).
+/// The next request starts it again. Nothing on iOS (the translator is part of the app).
+pub fn stop() {
+    let k = inner().lock().kill.take();
+    if let Some(k) = k {
+        let _ = k.send(());
+    }
+}
+
+/// Writes the translations to disk now (the daemon, before it may be ended).
+pub fn flush() {
+    let bytes = inner().lock().to_json();
+    let _ = paths::write_atomic(&cache_file(), &bytes);
+}
+
+/// Whether a translator can run here (state not NoHelper / Unsupported / MissingPack / Failed).
+pub fn usable() -> bool {
+    inner().lock().usable()
+}
+
+/// Of these texts, those with no translation yet (none cached, none failed).
+pub fn missing(texts: &[String]) -> Vec<String> {
+    let i = inner().lock();
+    let mut seen = HashSet::new();
+    texts.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty() && !i.cache.contains_key(t) && !i.failed.contains(t) && seen.insert(t.clone())).collect()
 }
 
 /// The cached translation of each text ("" when not translated).

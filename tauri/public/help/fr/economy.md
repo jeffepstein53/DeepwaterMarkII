@@ -1,6 +1,6 @@
 # Économie
 
-L'onglet Économie répond à deux questions : où en est chaque économie du monde d'après les organismes officiels (BRI, OCDE, Banque mondiale, banques centrales), et qu'attendent les marchés des huit banques centrales des devises majeures. Tout ce qui s'y affiche est une valeur publiée ou un calcul fait sur des valeurs publiées : rien n'est estimé ni prévu.
+L'onglet Économie répond à trois questions : où en est chaque économie du monde d'après les organismes officiels (BRI, OCDE, Banque mondiale, banques centrales), qu'attendent les marchés des huit banques centrales des devises majeures, et quelle est l'activité des grandes régions industrielles, vue de l'espace. Tout ce qui s'y affiche est une valeur publiée, une mesure satellitaire ou un calcul fait sur elles : rien n'est estimé ni prévu.
 
 ## Macro
 
@@ -150,3 +150,15 @@ Les taux directeurs viennent de la série quotidienne de la BRI pour les huit ba
 | Décisions | 6 h |
 
 Les probabilités de Polymarket ne sont pas affichées dans cette version, et ses deux panneaux restent des emplacements d'attente. Deepwater se contente de sonder Polymarket toutes les 6 heures : les panneaux affichent **MARCHÉS POLYMARKET NON BRANCHÉS** s'il répond et **POLYMARKET INACCESSIBLE** sinon. Les probabilités du dessus n'en dépendent jamais.
+
+## Activité
+
+Activité montre l'activité industrielle vue de l'espace : le dioxyde d'azote (NO2) au-dessus de 22 régions industrielles, mesuré chaque jour depuis 2019 par l'instrument TROPOMI du satellite Sentinel-5P de l'ESA. Le NO2 vient du combustible brûlé dans les centrales, les usines et les camions, et ne dure que quelques heures : au-dessus d'une région industrielle, il suit l'activité de la région jour par jour, des semaines avant les chiffres officiels. La Banque de France (document de travail 847, 2021) a montré qu'il estime la production industrielle en temps réel mieux que les PMI et repère les retournements environ deux mois et demi à l'avance ; la BCE (document de travail 3198, 2026) qu'il améliore l'estimation de la demande de pétrole, surtout pour la Chine.
+
+La page demande un compte gratuit du [Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu), le portail ouvert de l'UE pour les données Sentinel. Créez le compte, ouvrez le [tableau de bord Sentinel Hub](https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings) › User settings › OAuth clients et créez un client, puis collez son identifiant et son secret dans Sources › Sources de données, sur la ligne Copernicus, sous la forme `<identifiant>:<secret>`. Le quota gratuit (10 000 requêtes et unités de traitement par mois) dépasse de loin ce qu'utilise la page. La première visite lit chaque jour depuis 2019, ce qui prend environ une minute ; les suivantes ne lisent que les dix derniers jours, au plus toutes les six heures.
+
+- **RÉGIONS** : Chine (Pékin–Tianjin–Hebei, Shandong, deltas du Yangtsé et de la rivière des Perles, Henan, Shanxi, Chengdu–Chongqing, Wuhan), Inde, autres économies émergentes (Turquie, Mexique, Brésil, Afrique du Sud, Indonésie) et économies avancées (Midwest américain, Houston, Rhin–Ruhr, plaine du Pô, Séoul, Tokyo). Chaque ligne donne la moyenne des mesures des 28 derniers jours (µmol/m²), la variation sur les mêmes 28 jours un an plus tôt (**SUR 1 AN**) et sur leur moyenne dans toutes les années précédentes (**VS NORMALE**). L'en-tête d'un groupe donne la moyenne des variations de ses régions. **1A**, **3A** et **TOUT** règlent la période des graphiques.
+- **NO2** : la moyenne sur 28 jours de la région choisie, avec les mêmes jours un an plus tôt en tirets.
+- **SUR UN AN** : la variation par rapport à un an plus tôt, en vert au-dessus de zéro et en rouge au-dessous. Pour un groupe, c'est la moyenne de ses régions.
+
+La météo et la saison font varier le NO2 autant que l'activité : l'hiver le double à peu près, tandis que le vent et la pluie le dispersent. Les normes d'émission le font aussi baisser un peu chaque année, si bien qu'une courbe légèrement négative est normale. Comparez les mêmes jours à un an d'écart, sur plusieurs semaines, et cherchez les retournements et les ruptures nettes. Les jours nuageux ou enneigés n'ont pas de mesure, et le Nouvel An chinois change de date. Les données viennent du produit en temps quasi réel quelques heures après le passage du satellite, remplacé par le produit définitif quelques jours plus tard.

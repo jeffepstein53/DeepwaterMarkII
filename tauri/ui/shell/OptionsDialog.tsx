@@ -121,8 +121,8 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
   const daemonLast = daemon.data?.status?.last ? new Date(daemon.data.status.last) : null
   const phone = daemon.data?.mode === 'ios-background' || daemon.data?.mode === 'android-work'
   const daemonHint = (phone
-    ? otr('When the phone allows it (about every 30 minutes, more often for the apps you use most), Deepwater fetches the calendar, the news and the central banks in the background.')
-    : otr('A light background process started with your session: no window, about 45 MB, asleep between refreshes. It records the calendar\'s results, the news and the central banks while Deepwater is closed, and stops while it is open.'))
+    ? otr('When the phone allows it (about every 30 minutes, more often for the apps you use most), Deepwater fetches the calendar, the news (their images, and their translation on iPhone) and the central banks in the background.')
+    : otr('A light background process started with your session: no window, about 45 MB, asleep between refreshes. It records the calendar\'s results, the news (their images and their translation, ready when you open the feed) and the central banks while Deepwater is closed, and stops while it is open.'))
     + ' ' + (daemonLast ? otr('Last background refresh: %1.', `${daemonLast.getDate()} ${new Intl.DateTimeFormat(fr ? 'fr-FR' : 'en-US', { month: 'short' }).format(daemonLast)} ${String(daemonLast.getHours()).padStart(2, '0')}:${String(daemonLast.getMinutes()).padStart(2, '0')}`) : otr('No background refresh yet.'))
   const toggle = (text: string, on: boolean, click: () => void) => (
     <button className={`opt-btn${on ? ' on' : ''}`} onClick={click} style={{ height: 46, width: '100%', padding: `0 ${narrow ? 12 : 16}px`, font: `700 ${narrow ? 11 : 12}px var(--mono)`, letterSpacing: 1 }}>
