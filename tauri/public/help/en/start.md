@@ -20,6 +20,16 @@ A hidden tab no longer appears in the header or the phone menu, ⌘1 … ⌘9 an
 
 A tab of your own holds widgets taken from every tab, placed as you like on a grid. In the pencil's edit mode, the tab under the pencil opens the widget list, and the **+** after the sub-tabs adds a sub-tab. The widget list has a sidebar of categories: **All**, or one section at a time, each with its number of widgets; the search works within the category chosen, and the numbers follow it. ⌘W opens or closes the list. A click previews a widget, and you drag it onto the grid. A widget's corner resizes it, and its **ⓘ** explains what it shows and where the data comes from. A widget that asks for a ticker or a period keeps its own choice.
 
+Some widgets can be linked, so that what one shows the others show too. In the edit mode, a widget that can be linked has a node under its name: **Stock**, **Index** or **Instrument**. Drag the node onto another widget: the widgets that can take the link are framed, the others dimmed. A wire then joins the two widgets, and the **✕** in its middle unlinks them. Linked widgets form a group, marked outside the edit mode by a line of the group's colour along their top.
+
+- **Stock**: Company profile, Financial statements, Ownership & insiders, Analyst ratings, Ticker news and Beta & risk show the same stock. The lists (Market movers, Stock heatmap, Industry explorer, Corporate calendar, Signal scanner, Performance compare, Pairs trading, Fundamentals compared, 13F funds, Congress trades) have a node marked **→**: a click on one of their tickers shows that stock in the group.
+- **Index**: Sector performance and Stock heatmap show the same index.
+- **Instrument**: Seasonality, Liquidity and Risk calculator show the same pair or commodity.
+
+The widget the node is dragged from gives its choice to the other.
+
+A tab's **✕** deletes it, with its widgets, at the second click. The last five deleted tabs are kept: the backup icon at the bottom right of the **+** list shows them, and a click brings one back as it was, sub-tabs and widgets included.
+
 Besides the panels of the other tabs, four sections hold widgets of their own:
 
 - **Equities**: US indices, sector performance and weights, market movers, a stock heatmap, an industry explorer, the corporate calendar (earnings, dividends, splits, IPOs), world exchange hours, and for one stock its profile, financial statements, ownership and insiders, analyst ratings, news, and several companies' fundamentals compared. Prices come from Nasdaq, delayed; financial statements from the SEC's EDGAR filings.
@@ -54,6 +64,7 @@ A few shortcuts work everywhere in the application; the pages that have their ow
 | ⌘B | Splits the window in two: a second page opens on the right half (see below) |
 | ⌘Q | While the window is split, closes the framed half; otherwise quits Deepwater |
 | ⌘W | On a tab of your own, opens the widget panel (in the edit mode) or closes it |
+| ⌘M | Opens the Claude window, to talk with Claude about the markets and the page shown (see [Claude](help:claude)); closes it when it has the focus |
 | ⌘, | Options |
 | F1 or ⌘? | This documentation, open at the chapter of the current tab |
 

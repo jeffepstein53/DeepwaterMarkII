@@ -13,6 +13,7 @@ import { seasonality, PRESETS, isFull, monthAxis, weekdayAxis, periodPill, dateL
 import { useSize } from '../kit/Painted'
 import '../market.css'
 import { ToolBar, Menu, TrendCard, WinCard, BarCard, RiskCard, IT, col, ts, signedPct, toolPlace, riskHeight, type MenuRow } from './widgets'
+import { useLinked } from '../../../widgets/links'
 
 const MAJORS = ['EURUSD', 'GBPUSD', 'USDJPY', 'USDCHF', 'USDCAD', 'AUDUSD', 'NZDUSD', 'EURGBP', 'EURJPY']
 const display = (i: Instrument | undefined, s: string) => (i ? (i.category === 'Forex' ? `${i.base}/${i.quote}` : i.symbol) : s)
@@ -21,14 +22,16 @@ const KINDS = ['Full', 'H1', 'H2', 'Q1', 'Q2', 'Q3', 'Q4'] as const
 
 export default function SeasonalityPage() {
   useThemeRevision()
-  const [symbol, setSymbol] = useSetting<string>('market.seasonality.asset', 'EURUSD')
+  const [symbol, setOwn] = useSetting<string>('market.seasonality.asset', 'EURUSD')
+  // on a custom tab, shared with the widgets linked to it by instrument (widgets/links.ts): one of its list (any while the list loads: it falls back to EURUSD if unknown)
+  const [, setSymbol] = useLinked('instrument', [symbol, setOwn], (v) => (!list.length || list.some((i) => i.symbol === v) ? v : null))
   const [nYearsRaw, setNYears] = useSetting<number>('market.seasonality.years', 20)
   const nYears = [10, 15, 20].includes(Number(nYearsRaw)) ? Number(nYearsRaw) : 20
   const [outliers, setOutliers] = useSetting<boolean>('market.seasonality.outliers', false)
   const [list, setList] = useState<Instrument[]>([])
   useEffect(() => { instruments().then((l) => setList([...MAJORS.map((s) => l.find((i) => i.symbol === s)!).filter(Boolean), ...l.filter((i) => !MAJORS.includes(i.symbol))])).catch(console.error) }, [])
   const ins = list.find((i) => i.symbol === symbol)
-  useEffect(() => { if (list.length && !ins) setSymbol('EURUSD') }, [list])
+  useEffect(() => { if (list.length && !ins) setOwn('EURUSD') }, [list])
   const disp = display(ins, symbol)
   const [compareSym, setCompareSym] = useState('')
   const cmpIns = list.find((i) => i.symbol === compareSym)

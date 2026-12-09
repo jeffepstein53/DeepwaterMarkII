@@ -86,7 +86,7 @@ fn skip_ok(_: &bool) -> bool {
     false
 }
 impl Msg {
-    fn new(role: &str, text: &str) -> Msg {
+    pub(crate) fn new(role: &str, text: &str) -> Msg {
         Msg { role: role.into(), text: text.into(), at: now_local(), stats: Value::Null, call: Value::Null, ok: true, model: String::new() }
     }
     pub fn at_ms(&self) -> i64 {
@@ -1379,7 +1379,7 @@ impl Engine {
 #[cfg(windows)]
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-fn terminate(pid: Option<u32>) {
+pub(crate) fn terminate(pid: Option<u32>) {
     #[cfg(unix)]
     if let Some(p) = pid {
         unsafe {
@@ -1476,7 +1476,7 @@ async fn run_runner(e: Arc<Engine>, id: u64, mut child: sandbox::Runner, mut rx:
     e.on_runner_finished(id, code, crashed);
 }
 
-fn exit_of(status: Option<std::process::ExitStatus>) -> (Option<i32>, bool) {
+pub(crate) fn exit_of(status: Option<std::process::ExitStatus>) -> (Option<i32>, bool) {
     match status {
         Some(st) => {
             #[cfg(unix)]

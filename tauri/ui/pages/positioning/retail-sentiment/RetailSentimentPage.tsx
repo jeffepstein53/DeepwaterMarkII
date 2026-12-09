@@ -16,6 +16,8 @@ import { retail, statusOf, type RetailState, type RetailSymbol } from '../../../
 import { PkPage, TitleBar, Footer, Segmented, PopupMenu, useWidth, type MenuItem } from '../kit/kit'
 import { F, text, measure, roundRect, statusBadge } from '../kit/draw'
 import { RetailModal } from './RetailModal'
+import { instruments } from '../../../core/quotes'
+import { useLinked } from '../../../widgets/links'
 
 const tp = (s: string, ...a: unknown[]) => t('positioning', s, ...a)
 /** Qt %n plurals: the count for %n; English "(s)" resolved, French keeps its translated form. */
@@ -28,6 +30,11 @@ export const LONG_TXT = '#4fd4e8', SHORT_TXT = '#e26c6a'
 const MAJORS = ['EURUSD', 'GBPUSD', 'USDJPY', 'USDCHF', 'USDCAD', 'AUDUSD', 'NZDUSD', 'EURGBP', 'EURJPY', 'EURCHF', 'EURAUD', 'EURCAD', 'EURNZD', 'GBPJPY', 'GBPCHF', 'GBPAUD',
   'AUDJPY', 'AUDNZD', 'AUDCAD', 'CADJPY', 'GBPCAD', 'GBPNZD', 'AUDCHF', 'NZDJPY', 'NZDCAD', 'NZDCHF', 'CADCHF', 'CHFJPY', 'XAUUSD', 'XAGUSD', 'BTCUSD', 'ETHUSD']
 const GROUPS = ['FX', 'Commodities', 'Crypto', 'Indices', 'Other']
+/** Myfxbook names of an instrument of the instruments list that Myfxbook names otherwise (the others: the same name). */
+const ALIASES: Record<string, string[]> = {
+  SPX: ['SPX500', 'US500'], NDX: ['NAS100', 'US100', 'USTEC'], DOW: ['US30'], DAX: ['GER30', 'GER40', 'DE30', 'DE40'], FTSE: ['UK100'],
+  NIKKEI: ['JPN225', 'JP225'], WTI: ['WTIUSD', 'XTIUSD', 'USOIL'], BRENT: ['XBRUSD', 'BRENTUSD', 'UKOIL'], NATGAS: ['XNGUSD', 'NGAS'],
+}
 export const dmHm = (iso: string) => {
   const d = new Date(iso)
   const day = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short' }).format(d)
@@ -245,6 +252,32 @@ export default function RetailSentimentPage() {
   const [loginOpen, setLoginOpen] = useState(false)
   const [modal, setModal] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  // on a custom tab, linked by instrument (widgets/links.ts): the instrument of the modal. One received opens its modal
+  // when Myfxbook lists it (else turned down: the widget stays as it is; one received before the outlook is read waits
+  // for it); the row clicked opens its modal and is sent as the instruments list names it.
+  const [known, setKnown] = useState<Set<string>>(new Set())
+  useEffect(() => { instruments().then((l) => setKnown(new Set(l.map((i) => i.symbol)))).catch(() => {}) }, [])
+  const nameOf = (sym: string) => {
+    const want = [sym, ...(ALIASES[sym] ?? [])]
+    for (const w of want) { const x = st?.symbols.find((y) => y.name.toUpperCase() === w); if (x) return x.name }
+    return ''
+  }
+  const symOf = (name: string) => {
+    const n = name.toUpperCase()
+    if (known.has(n)) return n
+    return Object.keys(ALIASES).find((k) => ALIASES[k].includes(n) && known.has(k)) ?? ''
+  }
+  const loaded = !!st && known.size > 0
+  const waiting = useRef('')
+  const [, openLinked] = useLinked('instrument', [modal ? symOf(modal) : '', (sym: string) => { const n = nameOf(sym); if (n) setModal(n); else if (!loaded) waiting.current = sym }],
+    (sym) => (!loaded || nameOf(sym) ? sym : null))
+  useEffect(() => {
+    if (!loaded || !waiting.current) return
+    const n = nameOf(waiting.current)
+    waiting.current = ''
+    if (n) setModal(n)
+  }, [loaded, st])
+  const openRow = (name: string) => { const sym = symOf(name); if (sym && nameOf(sym) === name) openLinked(sym); else setModal(name) }
   const [rootRef, W, H] = useWidth<HTMLDivElement>()
   const phone = (W > 0 && W < 760) || (H > 0 && H < 420)
   const narrow = W > 0 && W < 760
@@ -408,7 +441,7 @@ export default function RetailSentimentPage() {
               </div>
             </div>
             <div style={{ height: 26, marginTop: 12 }}><HeaderRow line /></div>
-            <div style={{ height: Math.max(tableH, 200), marginTop: -3 }}><Table items={items} empty={noData ? '' : tp('No instrument matches the filter.')} onOpen={setModal} hover={hookRow} /></div>
+            <div style={{ height: Math.max(tableH, 200), marginTop: -3 }}><Table items={items} empty={noData ? '' : tp('No instrument matches the filter.')} onOpen={openRow} hover={hookRow} /></div>
           </div>
         ) : (
           <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
@@ -418,7 +451,7 @@ export default function RetailSentimentPage() {
             <div style={{ position: 'absolute', right: 10, top: 100 + dy, height: 26 }}>{sortSeg}</div>
             <div style={{ position: 'absolute', left: 0, right: 0, top: 142 + dy, height: 26 }}><HeaderRow line={false} /></div>
             <div className="pk-scroll" style={{ position: 'absolute', left: 0, right: 0, top: 165 + dy, bottom: 0 }}>
-              <div style={{ height: Math.max(tableH, 10) }}><Table items={items} empty={noData ? '' : tp('No instrument matches the filter.')} onOpen={setModal} hover={hookRow} /></div>
+              <div style={{ height: Math.max(tableH, 10) }}><Table items={items} empty={noData ? '' : tp('No instrument matches the filter.')} onOpen={openRow} hover={hookRow} /></div>
             </div>
           </div>
         )}

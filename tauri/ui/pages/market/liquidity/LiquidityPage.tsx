@@ -18,6 +18,7 @@ import { LiqChart, type LiqChartApi } from './Chart'
 import { LiquidityPanel, panelData, panelHeight } from './Panel'
 import { InstrumentButton, InstrumentDropdown, instrumentLabel } from './Picker'
 import '../market.css'
+import { useLinked } from '../../../widgets/links'
 
 const kTitleH = 46, kFooterH = 26
 const footnote = () => tt('Real 3-bar fractal swings clustered within 0.06% into equal-high/low pools, from real hourly OHLC (2 years). ' +
@@ -50,6 +51,8 @@ export default function LiquidityPage() {
   const [saved, setSaved] = useSetting<string>('market.liquidity.symbol', 'EURUSD')
   const [symbol, setSymbol] = useState(() => (hook('DW_LIQ_SYMBOL') ?? saved ?? 'EURUSD').toUpperCase())
   useEffect(() => { if (list.length && !find(symbol)) setSymbol('EURUSD') }, [list])
+  // on a custom tab, shared with the widgets linked to it by instrument (widgets/links.ts): one of its list (any while the list loads: it falls back to EURUSD if unknown)
+  const [, pick] = useLinked('instrument', [symbol, (s: string) => { setSaved(s); setSymbol(s) }], (v) => (!list.length || find(v) ? v : null))
   const ins = find(symbol), dec = ins?.decimals ?? 5
   const [an, setAn] = useState<LiquidityAnalysis | null>(null)
   const [status, setStatus] = useState('')
@@ -184,7 +187,7 @@ export default function LiquidityPage() {
         const x = titleRight(tt('LIQUIDITY MAPPING — STOP POOLS & SWEEPS'), titleRoomV) + 18
         const w = phone ? Math.min(260, PW - 16) : 190, h = phone ? Math.min(380, PH - kTitleH - 8) : 258
         return <InstrumentDropdown x={phone ? Math.max(8, Math.min(x, PW - w - 8)) : x} y={kTitleH - 1} w={w} h={h} list={list} current={symbol}
-          onPick={(s) => { setDrop(false); setSaved(s); setSymbol(s) }} onClose={() => setDrop(false)} />
+          onPick={(s) => { setDrop(false); pick(s) }} onClose={() => setDrop(false)} />
       })() : null}
     </div>
   )

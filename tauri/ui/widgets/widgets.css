@@ -6,6 +6,7 @@
 .dw-wg { position: absolute; overflow: hidden; }
 .dw-wg > :first-child { position: absolute; inset: 0; }
 .dw-wg.moving { z-index: 2; opacity: .85; }
+.dw-wg.moving.into-deck { opacity: .3; pointer-events: none; }
 .dw-wg-error { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px; text-align: center;
   font: 12px var(--sans); color: var(--down); background: var(--panel); border: 1px solid var(--border); }
 .dw-wg-edit { position: absolute; inset: 0; z-index: 3; cursor: grab; border: 1px dashed var(--accent); background: rgba(0, 0, 0, .18); }
@@ -80,3 +81,26 @@
 .dw-wg-peek .view { position: relative; overflow: hidden; margin: 0 auto; border: 1px solid var(--border); background: var(--bg); cursor: grab; touch-action: none; }
 .dw-wg-peek .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .dw-wg-peek .hint { font: 12px var(--sans); color: var(--text-mute); }
+
+/* linked widgets (links.ts): the nodes of the edit mode, the wires, a widget's strip of its groups' colours */
+.dw-wg-ports { position: absolute; left: 50%; top: calc(50% + 16px); transform: translateX(-50%); display: flex; gap: 6px; }
+.dw-wg-port { --c: var(--text-mute); display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px 0 6px; border-radius: 11px; white-space: nowrap;
+  font: 700 9px var(--mono); letter-spacing: 1px; text-transform: uppercase; color: var(--text); background: var(--panel-alt);
+  border: 1px solid var(--border-hi); cursor: crosshair; }
+.dw-wg-port i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--c); background: var(--panel); }
+.dw-wg-port.on i { background: var(--c); }
+.dw-wg-port:hover { border-color: var(--accent); }
+.dw-wg-port:hover i { border-color: var(--accent); }
+svg.dw-links { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: visible; }
+svg.dw-links path { fill: none; stroke-width: 2.2; stroke-linecap: round; filter: drop-shadow(0 0 3px rgba(0, 0, 0, .6)); }
+svg.dw-links path.drag { stroke: var(--accent); stroke-dasharray: 6 5; }
+.dw-link-x { --c: var(--accent); position: absolute; z-index: 5; width: 18px; height: 18px; margin: -9px 0 0 -9px; padding: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; border: 2px solid var(--c); color: var(--text); background: var(--panel); cursor: pointer; }
+.dw-link-x:hover { color: var(--on-accent); background: var(--down); border-color: var(--down); }
+.dw-wg.link-ok .dw-wg-edit { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, rgba(0, 0, 0, .18)); }
+.dw-wg.link-to .dw-wg-edit { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.dw-wg.link-off .dw-wg-edit { background: rgba(0, 0, 0, .55); border-color: var(--border); }
+.dw-wg.link-off .dw-wg-name, .dw-wg.link-off .dw-wg-ports { opacity: .35; }
+.dw-wg-linkbar { position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 2; pointer-events: none; }
+.dw-wg.link-send .wq-sym { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.dw-wg.link-send .wq-sym:hover { color: var(--accent); }

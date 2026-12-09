@@ -20,6 +20,7 @@ import { HeatTable, tableFullHeight, type HeatRow } from './HeatTable'
 import { SignalFile, filePreferredHeight } from './SignalFile'
 import { useWatchlist, toggleWatch } from '../kit/watchlist'
 import '../market.css'
+import { useLinked } from '../../../widgets/links'
 
 const CATS: Instrument['category'][] = ['Forex', 'Commodity', 'Index', 'Stock', 'Crypto', 'Bond']
 const WL = 7   // the category chip of the watchlist
@@ -123,6 +124,10 @@ export default function TechnicalHeatmapPage() {
     const present = rows.some((r) => r.symbol === selected)
     if (!present || (!userPick && rows[0].symbol !== selected)) setSelected(rows[0].symbol)
   }, [rows])
+  // on a custom tab, shared with the widgets linked to it by instrument (widgets/links.ts): one of the table's rows (any
+  // while the scan loads: the first row stands in if it is not there); after the effects above, which clear userPick
+  const [, pickLinked] = useLinked('instrument', [selected, (s: string) => { setUserPick(true); setSelected(s) }],
+    (v) => (!rows.length ? v : rows.find((r) => r.symbol.toUpperCase() === v.toUpperCase())?.symbol ?? null))
   const selItem = items.find((i) => i.ins.symbol === selected)
 
   // ------------------------------------------------------------------ KPIs / badge
@@ -221,7 +226,7 @@ export default function TechnicalHeatmapPage() {
   const searchEl = (b: B) => <div style={abs(b)}><SearchBox placeholder={tt('SEARCH INSTRUMENT…')} upper value={search} onChange={setSearch} /></div>
   const fileH = Math.max(H - 37, filePreferredHeight(phone ? W - 28 : sw))
   const file = selItem ? <SignalFile id={shortId(selItem.ins)} name={displayName(selItem.ins)} price={priceOf(selItem)} read={selItem.read} /> : null
-  const onRow = (s: string) => { setUserPick(true); setSelected(s); if (phone) setSheet(true) }
+  const onRow = (s: string) => { pickLinked(s); if (phone) setSheet(true) }
   const onHeader = (c: number) => { setDesc(c === sortCol ? !desc : c !== 0); setSortCol(c) }
   const fullBand = scrollMode ? { scroll: Math.max(0, pageScroll - lay.table[1]), height: Math.min(lay.table[3], H - 37) } : null
   const left = (

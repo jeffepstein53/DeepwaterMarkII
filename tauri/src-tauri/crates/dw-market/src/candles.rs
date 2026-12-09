@@ -2,7 +2,7 @@
 //! interval: 1m 2m 5m 15m 30m 60m 1h 90m 1d 5d 1wk 1mo 3mo; range: 1d 5d 1mo 3mo 6mo 1y 2y 5y 10y ytd max.
 //! Yahoo limits: 1m ≤ 7 days, intraday < 1h ≤ 60 days, 1h ≤ 730 days.
 use crate::instruments::yahoo_of;
-use chrono::{NaiveDate, TimeZone};
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use dw_core::net;
 use serde::Serialize;
 
@@ -112,6 +112,31 @@ pub async fn candles_between(symbol: &str, interval: &str, from: i64, to: i64) -
 
 /// Session (trading) day of a daily/weekly/monthly bar stamped t: its date in the exchange's time zone. Without a
 /// known time zone: the UTC date of t + 3 h.
+/// One close per session day, oldest first, the sessions before `today` (in the exchange's time zone) only: Yahoo's last
+/// daily bar is the session under way until it ends, so today's bar is left out even once the market has closed.
+pub fn past_closes(bars: &[Bar], timezone: &str, today: NaiveDate) -> Vec<(NaiveDate, f64)> {
+    let mut out: Vec<(NaiveDate, f64)> = vec![];
+    for b in bars {
+        if !b.c.is_finite() || b.c <= 0.0 {
+            continue;
+        }
+        let day = session_day(timezone, b.t);
+        if day >= today {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if last.0 == day => last.1 = b.c,
+            Some(last) if day < last.0 => {}
+            _ => out.push((day, b.c)),
+        }
+    }
+    out
+}
+/// Today in the exchange's time zone.
+pub fn exchange_today(timezone: &str, now: DateTime<Utc>) -> NaiveDate {
+    session_day(timezone, now.timestamp())
+}
+
 pub fn session_day(timezone: &str, t: i64) -> NaiveDate {
     if let Ok(tz) = timezone.parse::<chrono_tz::Tz>() {
         if let Some(d) = tz.timestamp_opt(t, 0).single() {

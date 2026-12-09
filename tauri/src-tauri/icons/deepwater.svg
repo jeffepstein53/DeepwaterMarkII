@@ -1,23 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- Deepwater app icon: an orthographic globe in green tones (accent #00fc54; the app's amber palette turned to green, 2026-11-30), with the
+  <!-- Deepwater app icon: an orthographic globe in obsidian black and anthracite grey (2026-12-09; green before), with the
        ocean rising inside it. Drawn on the macOS icon grid (824 px tile, 100 px margins). -->
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#052a11"/>
-      <stop offset="1" stop-color="#020a05"/>
+      <stop offset="0" stop-color="#1b1c20"/>
+      <stop offset="1" stop-color="#060608"/>
     </linearGradient>
     <radialGradient id="sphere" cx="0.38" cy="0.32" r="0.8">
-      <stop offset="0" stop-color="#085c24"/>
-      <stop offset="0.6" stop-color="#042b11"/>
-      <stop offset="1" stop-color="#021408"/>
+      <stop offset="0" stop-color="#4a4f55"/>
+      <stop offset="0.6" stop-color="#26292d"/>
+      <stop offset="1" stop-color="#0d0e10"/>
     </radialGradient>
     <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#00fc54" stop-opacity="0.9"/>
-      <stop offset="1" stop-color="#008a2e" stop-opacity="0.95"/>
+      <stop offset="0" stop-color="#7c838a" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#383e42" stop-opacity="0.98"/>
     </linearGradient>
     <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0.7" stop-color="#00fc54" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#00fc54" stop-opacity="0"/>
+      <stop offset="0.7" stop-color="#9aa1a8" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#9aa1a8" stop-opacity="0"/>
     </radialGradient>
   </defs>
 
@@ -31,9 +31,9 @@
   <path d="M260.4 585 C 335 548, 410 552, 480 585 S 650 622, 763.6 585 A 262 262 0 0 1 260.4 585 Z"
         fill="url(#sea)"/>
   <path d="M286.3 645 C 350 618, 415 620, 485 647 S 650 676, 737.7 645"
-        fill="none" stroke="#c4ffd8" stroke-opacity="0.4" stroke-width="7" stroke-linecap="round"/>
+        fill="none" stroke="#e2e5e8" stroke-opacity="0.45" stroke-width="7" stroke-linecap="round"/>
   <!-- graticule (every line stays inside the sphere) -->
-  <g fill="none" stroke="#8aebaa" stroke-opacity="0.38" stroke-width="7">
+  <g fill="none" stroke="#a7adb3" stroke-opacity="0.32" stroke-width="7">
     <ellipse cx="512" cy="512" rx="88" ry="262"/>
     <ellipse cx="512" cy="512" rx="186" ry="262"/>
     <line x1="512" y1="250" x2="512" y2="774"/>
@@ -43,5 +43,5 @@
   <!-- light from the top left -->
   <ellipse cx="440" cy="400" rx="100" ry="72" fill="#ffffff" fill-opacity="0.06"/>
 
-  <circle cx="512" cy="512" r="262" fill="none" stroke="#00fc54" stroke-width="10"/>
+  <circle cx="512" cy="512" r="262" fill="none" stroke="#8d949b" stroke-width="10"/>
 </svg>

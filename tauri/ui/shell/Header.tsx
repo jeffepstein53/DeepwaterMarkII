@@ -11,13 +11,13 @@
 // It also hosts the shell's services (ShellLayer: documentation, updates, shortcuts, menu, notifications, preloads).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import logoSvg from '../../public/icon/deepwater.svg?raw'
-import { t, locale, lang } from '../core/i18n'
+import { t, tn, locale, lang } from '../core/i18n'
 import { FONT, map, isDefault, useThemeRevision, pal, alpha } from '../core/theme'
 import { useAppVisible, useEvent, useRpc } from '../core/page'
 import { TipBox } from '../kit'
 import { createPortal } from 'react-dom'
 import { TABS, pageId, findPage, tabLabel, subLabel, subDescription, type MainTab } from './nav'
-import { isCustomTab, createTab, renameTab, deleteTab, nextLabel, addSub, renameSub, deleteSub, nextSubLabel } from './customtabs'
+import { isCustomTab, createTab, renameTab, deleteTab, nextLabel, addSub, renameSub, deleteSub, nextSubLabel, deletedTabs, restoreTab, TRASH_KEY, TRASH_MAX } from './customtabs'
 import { useEditing } from './editmode'
 import { useHidden, hiddenNow, visibleMains, visibleSubs, fallback, canHideMain, canHideSub, mainKey, subKey, hide, show, showAll, restorable } from './hidden'
 import { preloadPage } from './registry'
@@ -114,9 +114,23 @@ function Plus() {
   return <svg width="26" height="26" viewBox="-13 -13 26 26" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M0 -6.5V6.5M-6.5 0H6.5" /></svg>
 }
 
-/** The list under the +: what is hidden, a click brings one back; SHOW ALL brings back everything. */
-function HiddenMenu({ at, hidden, onClose, onNew }: { at: DOMRect; hidden: string[]; onClose: () => void; onNew: () => void }) {
+/** The backup icon of the + list (a clock and the arrow turning back): the deleted custom tabs. */
+function Backup() {
+  return (
+    <svg width="26" height="26" viewBox="-13 -13 26 26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M-5.6 -2.6A6.2 6.2 0 1 1 -4.4 4.4" /><path d="M-6.6 -6.2L-5.6 -2.6L-2 -3.6" /><path d="M0 -3.4V0L2.4 1.6" />
+    </svg>
+  )
+}
+const deletedWhen = (ms: number) => new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(ms)
+
+/** The list under the +: NEW TAB; what is hidden, a click brings one back; SHOW ALL brings back everything. The backup
+ *  icon at the bottom right turns it into the last TRASH_MAX deleted custom tabs, a click brings one back whole. */
+function HiddenMenu({ at, hidden, onClose, onNew, onRestore }: { at: DOMRect; hidden: string[]; onClose: () => void; onNew: () => void; onRestore: (page: string) => void }) {
   const ref = useRef<HTMLDivElement>(null)
+  const [trashView, setTrashView] = useState(false)
+  useSetting<unknown>(TRASH_KEY, null)   // re-reads the deleted tabs when they change
+  const trash = deletedTabs()
   useEffect(() => {
     const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest?.('.dw-plus')) onClose() }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
@@ -125,18 +139,38 @@ function HiddenMenu({ at, hidden, onClose, onNew }: { at: DOMRect; hidden: strin
     return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true) }
   }, [onClose])
   const items = restorable(hidden)
+  const backupTip = trashView ? t('header', 'Back to the hidden tabs') : t('header', 'Deleted tabs: the last %1 can be brought back', TRASH_MAX)
   return createPortal(
     <div ref={ref} className="dw-hidden-menu" style={{ top: at.bottom + 4, right: Math.max(8, window.innerWidth - at.right) }}>
       <button className="new" onClick={() => { onClose(); onNew() }}><Plus /><span>{t('header', 'NEW TAB')}</span></button>
-      <div className="dw-micro head">{t('header', 'HIDDEN TABS')}</div>
-      {items.length ? items.map((it) => (
-        <button key={it.key} onClick={() => show(it.key)}>
-          <Plus />
-          {it.sub == null ? <span>{tabLabel(TABS[it.main]).toUpperCase()}</span>
-            : <span><em>{tabLabel(TABS[it.main]).toUpperCase()} › </em>{subLabel(TABS[it.main], TABS[it.main].subs[it.sub]).toUpperCase()}</span>}
+      {trashView ? <>
+        <div className="dw-micro head">{t('header', 'DELETED TABS')}</div>
+        {trash.length ? trash.map((d) => {
+          const n = d.tab.subs.reduce((a, b) => a + b.widgets.length, 0)
+          return (
+            <button key={d.tab.id} className="deleted" onClick={() => { const page = restoreTab(d.tab.id); onClose(); if (page) onRestore(page) }}>
+              <Backup />
+              <span><span>{d.tab.label.toUpperCase()}</span>
+                <em>{tn('header', '%n widget(s)', n)}{d.tab.subs.length > 1 ? ' · ' + tn('header', '%n sub-tab(s)', d.tab.subs.length) : ''}{d.deleted ? ' · ' + deletedWhen(d.deleted) : ''}</em></span>
+            </button>
+          )
+        }) : <div className="none">{t('header', 'No deleted tab.')}</div>}
+      </> : <>
+        <div className="dw-micro head">{t('header', 'HIDDEN TABS')}</div>
+        {items.length ? items.map((it) => (
+          <button key={it.key} onClick={() => show(it.key)}>
+            <Plus />
+            {it.sub == null ? <span>{tabLabel(TABS[it.main]).toUpperCase()}</span>
+              : <span><em>{tabLabel(TABS[it.main]).toUpperCase()} › </em>{subLabel(TABS[it.main], TABS[it.main].subs[it.sub]).toUpperCase()}</span>}
+          </button>
+        )) : <div className="none">{t('header', 'Nothing is hidden.')}</div>}
+      </>}
+      <div className="foot">
+        {!trashView && items.length > 1 ? <button className="all" onClick={() => showAll()}>{t('header', 'SHOW ALL')}</button> : <span className="fill" />}
+        <button className={`backup${trashView ? ' on' : ''}`} title={backupTip} aria-label={backupTip} onClick={() => setTrashView(!trashView)}>
+          <Backup />{trash.length ? <span className="n">{trash.length}</span> : null}
         </button>
-      )) : <div className="none">{t('header', 'Nothing is hidden.')}</div>}
-      {items.length > 1 ? <button className="all" onClick={() => showAll()}>{t('header', 'SHOW ALL')}</button> : null}
+      </div>
     </div>, document.body)
 }
 
@@ -398,7 +432,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
                 onDoubleClick={editing && custom ? () => { setTip(null); setRenaming({ id: tb.id, text: tb.label }) } : undefined}
                 {...(hid ? tipOn(t('header', 'Hidden: shown while you are on it')) : editing && custom ? tipOn(t('header', 'Double-click to rename this tab')) : {})}>
                 {tabLabel(tb).toUpperCase()}
-                {editing && !hid && custom ? <XMark armed={armed === tb.id} onHide={() => removeTab(i)} tip={tipOn(armed === tb.id ? t('header', 'Click again to delete this tab and its widgets') : t('header', 'Delete this tab'))} />
+                {editing && !hid && custom ? <XMark armed={armed === tb.id} onHide={() => removeTab(i)} tip={tipOn(armed === tb.id ? t('header', 'Click again to delete this tab and its widgets (the + list keeps the last %1 deleted)', TRASH_MAX) : t('header', 'Delete this tab'))} />
                   : editing && !hid && canHideMain(hidden, i) ? <XMark onHide={() => hideIt(mainKey(i))} tip={tipOn(t('header', 'Hide this tab'))} /> : null}
               </button>
             )
@@ -446,7 +480,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
         {/* the page's description right of the sub-tabs, when it keeps more than 120 px */}
         {width - subsRight - 24 - 16 > 120 ? <span className="desc">{subDescription(allSubs[sub])}</span> : null}
       </div>
-      {plusAt && editing ? <HiddenMenu at={plusAt} hidden={hidden} onClose={() => setPlusAt(null)} onNew={newTab} /> : null}
+      {plusAt && editing ? <HiddenMenu at={plusAt} hidden={hidden} onClose={() => setPlusAt(null)} onNew={newTab} onRestore={(page) => { const p = findPage(page); if (p) onNavigate(p.main, p.sub) }} /> : null}
       {layer}{tipEl}
     </div>
   )

@@ -1,6 +1,8 @@
 // The widgets of every tab (each registers its own in ui/pages/<tab>/widgets.ts) and the custom tabs' page.
 // Only this file lists the tabs that have widgets.
 import { setBoardLoader } from '../shell/customtabs'
+// the constructors first: the widget panel shows their section first
+import './ctor'
 import '../pages/global/widgets'
 import '../pages/news/widgets'
 import '../pages/economy/widgets'

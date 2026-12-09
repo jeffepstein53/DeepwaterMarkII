@@ -56,6 +56,8 @@ export function TickerBox({ value, onChange, width = 92 }: { value: string; onCh
   const [hits, setHits] = useState<{ symbol: string; name: string }[]>([])
   const [open, setOpen] = useState(false)
   const seq = useRef(0)
+  // the value now (a blur puts it back 160 ms later: by then a linked widget may have changed it)
+  const cur = useRef(value); cur.current = value
   useEffect(() => setText(value), [value])
   useEffect(() => {
     const q = text.trim()
@@ -72,7 +74,7 @@ export function TickerBox({ value, onChange, width = 92 }: { value: string; onCh
       <input value={text} spellCheck={false} onFocus={(e) => { setOpen(true); e.currentTarget.select() }}
         onChange={(e) => setText(e.target.value.toUpperCase())}
         onKeyDown={(e) => { if (e.key === 'Enter') pick(text); if (e.key === 'Escape') { setText(value); setOpen(false) } }}
-        onBlur={() => window.setTimeout(() => { setOpen(false); setText(value) }, 160)} />
+        onBlur={() => window.setTimeout(() => { setOpen(false); setText(cur.current) }, 160)} />
       {open && hits.length ? (
         <div className="wq-ticker-menu">
           {hits.map((h) => <button key={h.symbol} onMouseDown={(e) => { e.preventDefault(); pick(h.symbol) }}><b>{h.symbol}</b><span>{h.name}</span></button>)}

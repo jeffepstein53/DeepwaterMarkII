@@ -281,6 +281,9 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
     let zoom_out = item("zoom-out", tr("options", "Zoom out"), "CmdOrCtrl+-")?;
     let zoom_reset = item("zoom-reset", tr("options", "Actual size"), "CmdOrCtrl+0")?;
     let help_item = item("help", tr("help", "Deepwater documentation"), "F1")?;
+    // ⌘M opens the Claude window (keymap action "claude"): Minimize stays in the menu, without a key
+    let claude = item("claude", tr("keymap", "Claude window (chat)"), "CmdOrCtrl+M")?;
+    let minimize = MenuItem::with_id(app, "minimize", tr("options", "Minimize"), true, None::<&str>)?;
     let sep = || PredefinedMenuItem::separator(app);
     let app_menu = Submenu::with_items(app, "Deepwater", true, &[
         &PredefinedMenuItem::about(app, None, None)?, &sep()?, &settings, &sep()?, &PredefinedMenuItem::services(app, None)?, &sep()?,
@@ -295,10 +298,10 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
         &split, &sep()?, &zoom_in, &zoom_out, &zoom_reset,
         &sep()?, &PredefinedMenuItem::fullscreen(app, None)?,
     ])?;
-    let window = Submenu::with_items(app, "Window", true, &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?])?;
+    let window = Submenu::with_items(app, "Window", true, &[&claude, &sep()?, &minimize, &PredefinedMenuItem::maximize(app, None)?])?;
     let help = Submenu::with_items(app, tr("help", "Help"), true, &[&help_item])?;
     let _ = MENU_ITEMS.set(
-        [settings.clone(), quit.clone(), split.clone(), zoom_in.clone(), zoom_out.clone(), zoom_reset.clone(), help_item.clone()]
+        [settings.clone(), quit.clone(), split.clone(), zoom_in.clone(), zoom_out.clone(), zoom_reset.clone(), help_item.clone(), claude.clone()]
             .into_iter()
             .map(|i| (i.id().0.clone(), i))
             .collect(),
@@ -308,6 +311,12 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
         // Quit: the normal exit (children killed, quit hooks run), or the split view's focused pane closed
         if e.id().0 == "quit" && !SPLIT_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
             app.exit(0);
+            return;
+        }
+        if e.id().0 == "minimize" {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.minimize();
+            }
             return;
         }
         let id = if e.id().0 == "quit" { "close-pane" } else { e.id().0.as_str() };

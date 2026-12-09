@@ -2,6 +2,25 @@
 
 Deepwater peut laisser votre propre Claude (Claude Code ou Claude Desktop) lire ce que montrent ses pages : vous pouvez donc interroger Claude sur les marchés, le calendrier ou les banques centrales pendant que Deepwater est ouvert. C'est en lecture seule : Claude peut regarder, jamais agir. Ce chapitre n'est pas un onglet de l'en-tête : on y arrive par le **?**. Claude Code utilisé comme modèle dans les environnements de l'onglet IA est décrit au chapitre **IA**.
 
+## La fenêtre Claude
+
+### L'ouvrir
+
+**⌘M** (Ctrl+M sous Windows et Linux ; la touche se change dans Options › Raccourcis, et le menu Fenêtre a l'élément sur Mac) ouvre une fenêtre pour discuter avec Claude par-dessus n'importe quelle page. Elle flotte au-dessus de la page, qui reste utilisable autour : faites glisser son titre pour la déplacer, son coin en bas à droite pour la redimensionner ; elle se rouvre là où vous l'avez laissée. **⌘M** à nouveau, ou **Échap**, la ferme quand elle a le focus ; une réponse en cours continue, et la conversation est gardée jusqu'à ce que vous l'effaciez avec la corbeille. Sur un téléphone, elle occupe tout l'écran.
+
+### Ce que Claude lit
+
+Claude répond à partir des données de Deepwater, lues avec les mêmes outils que dans Claude Desktop (marchés, actualité, calendrier, économie, positionnement, la page ouverte), plus votre journal de trading. Chaque outil qu'il appelle apparaît comme une ligne **OUTIL** dans la conversation. Il n'a aucun autre outil : ni web, ni fichiers, ni ordres ; au plus 24 appels d'outils par question. Son raisonnement, quand le modèle en montre un, est replié sous **RÉFLEXION**.
+
+### Configurer la connexion
+
+La roue dentée ouvre les réglages à la place de la conversation :
+
+- **Claude Code** : votre abonnement Claude, par le programme `claude` installé sur cet ordinateur, avec votre propre connexion. Deepwater ne garde aucune clé. La ligne en dessous indique s'il est installé et connecté.
+- **Clé API** : Deepwater appelle l'API Claude avec votre propre clé, créée sur platform.claude.com et facturée au token par Anthropic. La clé est rangée avec celles de l'onglet Sources et n'est plus jamais affichée (**Remplacer**, **Supprimer**).
+
+**MODÈLE** choisit le modèle (avec une clé, Opus 5.5 est le recommandé), **EFFORT** la profondeur de sa réflexion (plus d'effort : des réponses plus approfondies, plus lentes et plus chères). **VÉRIFIER LA CONNEXION** teste la connexion ou la clé sans rien demander. **CE QUI EST ENVOYÉ** rappelle ce qui quitte votre ordinateur : vos messages et les données que les outils de Claude lisent pour y répondre partent chez Anthropic.
+
 ## L'activer
 
 ### Dans l'onglet IA

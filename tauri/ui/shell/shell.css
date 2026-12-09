@@ -67,5 +67,18 @@
 /* the + after a custom tab's sub-tabs (the edit mode): a new sub-tab */
 .dw-header .sub.dw-subplus { width: 24px; padding: 0 !important; margin-left: 4px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-mute); outline-style: dashed; }
 .dw-header .sub.dw-subplus:hover { color: var(--accent); }
+/* the + list's foot: SHOW ALL, and the backup icon at the bottom right (the deleted custom tabs) */
+.dw-hidden-menu .foot { display: flex; align-items: center; gap: 4px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+.dw-hidden-menu .foot .fill { flex: 1; }
+.dw-hidden-menu .foot .all { flex: 1; margin: 0; border: 0; border-radius: 3px; }
+.dw-hidden-menu .foot .backup { position: relative; flex: none; width: 30px; padding: 0; justify-content: center; }
+.dw-hidden-menu .foot .backup svg { color: var(--text-mute); }
+.dw-hidden-menu .foot .backup:hover svg, .dw-hidden-menu .foot .backup.on svg { color: var(--accent); }
+.dw-hidden-menu .foot .backup.on { background: var(--row-hover); }
+.dw-hidden-menu .foot .backup .n { position: absolute; top: -2px; right: -3px; min-width: 12px; height: 12px; padding: 0 2px; border-radius: 6px;
+  font: 700 8px/12px var(--mono); letter-spacing: 0; text-align: center; color: var(--on-accent); background: var(--accent); }
+.dw-hidden-menu button.deleted { height: auto; min-height: 38px; padding-top: 3px; padding-bottom: 3px; }
+.dw-hidden-menu button.deleted > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dw-hidden-menu button.deleted em { font: 400 10px var(--mono); letter-spacing: .4px; }
 .dw-hidden-menu .new { color: var(--accent); border-bottom: 1px solid var(--border); border-radius: 0; margin-bottom: 4px; padding-bottom: 2px; }
 .drawer-armed .drawer-x { color: var(--down); }

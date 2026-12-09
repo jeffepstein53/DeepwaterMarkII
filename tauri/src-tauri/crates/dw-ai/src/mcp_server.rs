@@ -14,8 +14,11 @@
 //! relays each JSON-RPC line here. Only the read_data skill, less the user's own data (EXT_PERSONAL: the trading journal), at
 //! most 30 calls a minute, each written to <data>/mcp/journal.jsonl (which tool, its arguments, whether it answered: not
 //! the data). ML and backtests stay with the cubes (they are named after an environment).
+//!
+//! The Claude window (assistant.rs) with Claude Code: /mcp/chat, its own token (written only to <data>/ai/chat/mcp.json,
+//! mode 0600), the read_data skill whole, each call checked and recorded by the window (none while it is not answering).
 use crate::clock::{self, EXTERNAL_RULE};
-use crate::{engine, slots};
+use crate::{assistant, engine, slots};
 use dw_core::tools::ToolDef;
 use dw_core::{paths, settings};
 use parking_lot::Mutex;
@@ -43,6 +46,7 @@ struct Server {
     port: AtomicU16,
     tokens: Vec<String>,
     ext_token: String,
+    chat_token: String,
     ext_times: Mutex<VecDeque<i64>>,
     ext_calls: AtomicU32,
     listen_lock: Mutex<()>,
@@ -60,6 +64,7 @@ fn server() -> &'static Server {
         port: AtomicU16::new(0),
         tokens: (0..slots::COUNT).map(|_| random_token()).collect(),
         ext_token: random_token(),
+        chat_token: random_token(),
         ext_times: Mutex::new(VecDeque::new()),
         ext_calls: AtomicU32::new(0),
         listen_lock: Mutex::new(()),
@@ -160,6 +165,17 @@ pub fn write_config(env: usize) -> Option<PathBuf> {
     if write_private(&path, &cfg) { Some(path) } else { None }
 }
 
+/// Writes <dir>/mcp.json for the Claude window's `claude --mcp-config`; None on failure.
+pub fn write_chat_config(dir: &std::path::Path) -> Option<PathBuf> {
+    if !listen() {
+        return None;
+    }
+    let cfg = json!({ "mcpServers": { "deepwater": { "type": "http", "url": format!("http://127.0.0.1:{}/mcp/chat", port()),
+        "headers": { "Authorization": format!("Bearer {}", server().chat_token) } } } });
+    let path = dir.join("mcp.json");
+    if write_private(&path, &cfg) { Some(path) } else { None }
+}
+
 fn ct_eq(want: &[u8], got: &[u8]) -> bool {
     // compared in constant time: how long a wrong token takes to refuse must not tell how much of it was right
     let mut diff: u8 = if got.len() == want.len() { 0 } else { 1 };
@@ -186,6 +202,9 @@ fn gate(path: &str, h: &HashMap<String, String>) -> u16 {
             return 404;
         }
         return if ct_eq(format!("Bearer {}", server().ext_token).as_bytes(), got.as_bytes()) { 0 } else { 401 };
+    }
+    if path == "/mcp/chat" {
+        return if ct_eq(format!("Bearer {}", server().chat_token).as_bytes(), got.as_bytes()) { 0 } else { 401 };
     }
     let env: i64 = path[5..].parse().unwrap_or(0) - 1;
     if env < 0 || env >= slots::COUNT as i64 {
@@ -278,7 +297,8 @@ async fn handle(method: &str, path: &str, h: &HashMap<String, String>, body: &[u
         return reply(code, b"", "");
     }
     let ext = path == "/mcp/ext";
-    let env: usize = if ext { 0 } else { (path[5..].parse::<usize>().unwrap_or(1)).saturating_sub(1) };
+    let chat = path == "/mcp/chat";
+    let env: usize = if ext || chat { 0 } else { (path[5..].parse::<usize>().unwrap_or(1)).saturating_sub(1) };
     if method == "DELETE" {
         return reply(200, b"", "");
     }
@@ -302,6 +322,11 @@ async fn handle(method: &str, path: &str, h: &HashMap<String, String>, body: &[u
                 "instructions": "Deepwater's data, as the trading terminal shows it. Only the tools this environment's skills grant." })))
         }
         "ping" => ok(rpc_result(&id, json!({}))),
+        "tools/list" if chat => ok(rpc_result(&id, json!({ "tools": tool_list_of(&assistant::tools()) }))),
+        "tools/call" if chat => {
+            let (good, text) = assistant::mcp_call(&params).await;
+            ok(tool_text(&id, good, &text))
+        }
         "tools/list" if ext => ok(rpc_result(&id, json!({ "tools": tool_list_of(&ext_tools()) }))),
         "tools/list" => ok(rpc_result(&id, json!({ "tools": tool_list_of(&clock::for_skills(&slots::skills(env))) }))),
         "tools/call" if ext => ok(external_call(&id, &params).await),
@@ -389,6 +414,11 @@ mod tests {
         r.insert("host".into(), "evil.example:5000".into());
         assert_eq!(gate("/mcp/1", &r), 403, "a rebound host name");
         assert_eq!(gate("/mcp/ext", &h), 404, "off by default");
+        assert_eq!(gate("/mcp/chat", &h), 401, "an environment's token is not the window's");
+        let mut c = h.clone();
+        c.insert("authorization".into(), format!("Bearer {}", server().chat_token));
+        assert_eq!(gate("/mcp/chat", &c), 0);
+        assert_eq!(gate("/mcp/1", &c), 401, "the window's token is not an environment's");
         assert!(ct_eq(b"abc", b"abc") && !ct_eq(b"abc", b"abd") && !ct_eq(b"abc", b"ab"));
     }
     #[test]

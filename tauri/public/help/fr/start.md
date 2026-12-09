@@ -20,6 +20,16 @@ Un onglet masqué n'apparaît plus dans l'en-tête ni dans le menu du téléphon
 
 Un onglet à vous rassemble des widgets pris dans tous les onglets, placés à votre guise sur une grille. En mode édition (le crayon), la languette sous le crayon ouvre la liste des widgets, et le **+** après les sous-onglets ajoute un sous-onglet. La liste des widgets a une barre latérale de catégories : **Tous**, ou une section à la fois, chacune avec son nombre de widgets ; la recherche porte sur la catégorie choisie, et les nombres la suivent. ⌘W ouvre ou ferme la liste. Un clic montre un aperçu du widget, que vous glissez sur la grille. Le coin d'un widget le redimensionne, et son **ⓘ** explique ce qu'il montre et d'où viennent les données. Un widget qui demande un titre ou une période garde son propre choix.
 
+Certains widgets peuvent être connectés, pour que ce que l'un affiche, les autres l'affichent aussi. En mode édition, un widget connectable porte un nœud sous son nom : **Action**, **Indice** ou **Instrument**. Glissez le nœud sur un autre widget : ceux qui peuvent recevoir la connexion sont encadrés, les autres assombris. Un fil relie alors les deux widgets, et la **✕** en son milieu les déconnecte. Les widgets connectés forment un groupe, signalé hors du mode édition par un trait de la couleur du groupe en haut de chacun.
+
+- **Action** : Profil de la société, États financiers, Actionnariat et initiés, Avis des analystes, Actualités d’un titre et Bêta et risque affichent la même action. Les listes (Plus fortes variations, Carte thermique des actions, Explorateur d’industries, Calendrier des sociétés, Scanner de signaux, Comparaison de performances, Trading de paires, Fondamentaux comparés, Fonds 13F, Transactions du Congrès) ont un nœud marqué **→** : un clic sur l'un de leurs tickers affiche cette action dans le groupe.
+- **Indice** : Performance des secteurs et Carte thermique des actions affichent le même indice.
+- **Instrument** : Saisonnalité, Liquidité et Calculateur de risque affichent la même paire ou matière première.
+
+Le widget dont on tire le nœud donne son choix à l'autre.
+
+La **✕** d'un onglet le supprime avec ses widgets au second clic. Les cinq derniers onglets supprimés sont gardés : l'icône de sauvegarde en bas à droite de la liste du **+** les affiche, et un clic en rétablit un tel qu'il était, sous-onglets et widgets compris.
+
 En plus des panneaux des autres onglets, quatre sections ont leurs propres widgets :
 
 - **Actions** : indices US, performance et poids des secteurs, plus fortes variations, carte thermique des actions, explorateur d'industries, calendrier des sociétés (résultats, dividendes, divisions, introductions en bourse), horaires des bourses mondiales et, pour une action, son profil, ses états financiers, son actionnariat et ses initiés, l'avis des analystes, ses actualités, ainsi que les fondamentaux de plusieurs sociétés comparés. Les cours viennent de Nasdaq, en différé ; les états financiers des déclarations EDGAR de la SEC.
@@ -54,6 +64,7 @@ Quelques raccourcis fonctionnent partout dans l'application ; les pages qui ont 
 | ⌘B | Divise la fenêtre en deux : une deuxième page s'ouvre sur la moitié droite (voir plus bas) |
 | ⌘Q | Quand la fenêtre est divisée, ferme la moitié encadrée ; sinon, quitte Deepwater |
 | ⌘W | Sur un onglet à vous, ouvre le volet des widgets (en mode édition) ou le ferme |
+| ⌘M | Ouvre la fenêtre Claude, pour discuter avec Claude des marchés et de la page affichée (voir [Claude](help:claude)) ; la ferme quand elle a le focus |
 | ⌘, | Options |
 | F1 ou ⌘? | Cette documentation, ouverte au chapitre de l'onglet courant |
 

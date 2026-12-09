@@ -10,16 +10,22 @@
 // there too, or added by its button). Phones (width < 700): one column, the widgets one under another; the panel
 // fills the page and a click adds the widget. The keymap's "widgets" action (⌘W) opens or closes the panel of the
 // focused custom page, in the edit mode.
-import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+// Constructors (ui/widgets/ctor): a widget dropped on a Deck goes into it (the Deck lights up meanwhile and the grid does
+// not move: a Deck never docks a widget beside it — drop that one on the empty grid or another widget); a Market selector placed links itself to the widgets that show a market, and a widget placed links
+// itself to the tab's only Market selector. A Deck takes part in its widgets' links (board.ts linksOf); its edit frame
+// leaves its menu free (renamed, reordered, emptied there).
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../core/i18n'
 import { usePage } from '../core/page'
 import { useSetting } from '../core/settings'
 import { TABS, tabLabel } from '../shell/nav'
-import { CUSTOM_KEY, customBoard, setWidgets, newUid, type Placed } from '../shell/customtabs'
+import { CUSTOM_KEY, DECK, customBoard, setWidgets, setLinks, newUid, type Placed } from '../shell/customtabs'
+import { GROUP_COLORS, LINK_KINDS, linkChannel, linkGroups, linkPost, linkPull, type Link, type LinkKind } from './links'
 import { clampTo, drop, freeSpot, place, remove as removeAt, resize } from './layout'
 import { useEditing } from '../shell/editmode'
 import { handle } from '../shell/keymap'
 import { GRID_COLS, GRID_ROW, WidgetContext, widgetComponent, widgetDef, widgetDefs, widgetCategories, type WidgetDef } from './registry'
+import { BoardContext, Boundary, deckRail, intoDeck, linksOf, sendSym } from './board'
 import './widgets.css'
 
 const PAD = 8, GAP = 6, PANEL_W = 470, SIDE_W = 158, PANEL_H = 680, PHONE = 700, HANDLE_W = 52, HANDLE_H = 16, PEEK_W = 380, PEEK_H = 300
@@ -28,11 +34,15 @@ let panelAt: { x: number; y: number } | null = null
 // the category the panel shows ('' all), for the next time it opens
 let panelCat = ''
 
-class Boundary extends Component<{ children: ReactNode }, { error: string | null }> {
-  state = { error: null as string | null }
-  static getDerivedStateFromError(e: unknown) { return { error: String((e as Error)?.message ?? e) } }
-  render() { return this.state.error ? <div className="dw-wg-error">{this.state.error}</div> : this.props.children }
+/** The strip over a linked widget (outside the edit mode): its groups' colours. */
+function linkBar(g: Partial<Record<LinkKind, { color: number }>>): string {
+  const cols = Object.values(g).map((x) => GROUP_COLORS[x!.color])
+  if (cols.length === 1) return cols[0]
+  return `linear-gradient(90deg, ${cols.map((c, i) => `${c} ${(i * 100) / cols.length}%, ${c} ${((i + 1) * 100) / cols.length}%`).join(', ')})`
 }
+
+/** The Market selector constructor's type (ui/widgets/ctor). */
+const SELECTOR = 'ctor/market'
 
 export default function CustomPage() {
   const { id: pageId, active, focused } = usePage()
@@ -40,6 +50,16 @@ export default function CustomPage() {
   const [raw] = useSetting<unknown>(CUSTOM_KEY, null)
   const tab = useMemo(() => customBoard(tabId, subId), [raw, tabId, subId])
   const items = tab?.widgets ?? []
+  // linked widgets (links.ts): each widget's groups, and their bus channels on this page
+  const links = tab?.links ?? []
+  const groups = useMemo(() => linkGroups(links), [tab])
+  const channels = (uid: string): Partial<Record<LinkKind, string>> | undefined => {
+    const g = groups.get(uid)
+    if (!g) return undefined
+    const out: Partial<Record<LinkKind, string>> = {}
+    for (const k of Object.keys(g) as LinkKind[]) out[k] = linkChannel(pageId, g[k]!.key)
+    return out
+  }
   const [editing, setEditing] = useEditing()
   const [panel, setPanel] = useState(false)
   useEffect(() => { if (!editing) setPanel(false) }, [editing])
@@ -88,6 +108,39 @@ export default function CustomPage() {
   const [preview, setPreview] = useState<Placed[] | null>(null)
   const [moving, setMoving] = useState<string | null>(null)
   const save = (next: Placed[]) => { if (tab) setWidgets(tabId, subId, next) }
+  // the Deck a widget is being dragged into
+  const [deckTarget, setDeckTarget] = useState<string | null>(null)
+  /** The Deck under the pointer that can take a widget of `type` (not a constructor); `skip`: the widget being moved. */
+  const deckAt = (cx: number, cy: number, type: string, skip?: string): string | null => {
+    if (type.startsWith('ctor/')) return null
+    for (const el of document.elementsFromPoint(cx, cy)) {
+      const wg = (el as HTMLElement).closest<HTMLElement>('.dw-wg[data-uid]')
+      if (!wg || wg.dataset.uid === skip) continue
+      return items.find((p) => p.uid === wg.dataset.uid)?.type === DECK ? wg.dataset.uid! : null
+    }
+    return null
+  }
+  /** Links a widget just placed: a Market selector to the widgets that show what it sends (those in no group of that
+   *  kind yet); another widget (or a Deck just filled) to the tab's only Market selector. */
+  const autoLink = (layout: Placed[], uid: string) => {
+    const added = layout.find((p) => p.uid === uid)
+    if (!added) return
+    const cur = customBoard(tabId, subId)?.links ?? []
+    const g = linkGroups(cur)
+    const extra: Link[] = []
+    const kinds = (p: Placed) => linksOf(p) ?? {}
+    const sels = layout.filter((p) => p.type === SELECTOR)
+    if (added.type === SELECTOR) {
+      for (const q of layout) {
+        if (q.uid === uid || q.type === SELECTOR) continue
+        for (const k of Object.keys(kinds(added)) as LinkKind[]) if (kinds(q)[k] === 'both' && !g.get(q.uid)?.[k]) extra.push({ kind: k, a: uid, b: q.uid })
+      }
+    } else if (sels.length === 1) {
+      for (const k of Object.keys(kinds(added)) as LinkKind[]) if (kinds(added)[k] === 'both' && kinds(sels[0])[k] && !g.get(added.uid)?.[k]) extra.push({ kind: k, a: sels[0].uid, b: uid })
+    }
+    if (extra.length) setLinks(tabId, subId, [...cur, ...extra])
+  }
+  const saveNew = (next: Placed[], uid: string) => { save(next); autoLink(next, uid) }
   const shown = preview ?? items
   const ghostAt = shown.find((p) => p.uid === '__ghost') ?? null
   const px = (p: Placed) => ({ left: PAD + p.x * col, top: PAD + p.y * GRID_ROW, width: p.w * col - GAP, height: p.h * GRID_ROW - GAP })
@@ -108,10 +161,14 @@ export default function CustomPage() {
     if (phone || e.button !== 0) return
     e.preventDefault(); e.stopPropagation()
     const x0 = e.clientX, y0 = e.clientY
-    let last: Placed[] | null = null, key = ''
+    let last: Placed[] | null = null, key = '', into: string | null = null
     const move = (ev: PointerEvent) => {
       const dx = Math.round((ev.clientX - x0) / col), dy = Math.round((ev.clientY - y0) / GRID_ROW)
       if (!last && !dx && !dy) return
+      // over a Deck: it goes in (the grid stays as it is meanwhile, the widget faded)
+      into = mode === 'move' ? deckAt(ev.clientX, ev.clientY, p.type, p.uid) : null
+      setDeckTarget(into)
+      if (into) { key = ''; last = null; setPreview(null); return }
       // moved: docked to the widget under the pointer, else its top-left cell follows the pointer; resized: its corner
       const at = cellsAt(ev.clientX, ev.clientY)
       const next = mode === 'move'
@@ -122,8 +179,9 @@ export default function CustomPage() {
     }
     const up = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
-      setPreview(null); setMoving(null)
-      if (last) save(last)
+      setPreview(null); setMoving(null); setDeckTarget(null)
+      if (into) { const next = intoDeck(items, into, { uid: p.uid, type: p.type }); saveNew(next, into) }
+      else if (last) save(last)
     }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
     setMoving(p.uid)
@@ -136,7 +194,7 @@ export default function CustomPage() {
     const spot = freeSpot(items, Math.min(GRID_COLS, d.size.w), d.size.h)
     const uid = newUid()
     const next = place(items, { uid, type, x: spot.x, y: spot.y, w: d.size.w, h: d.size.h })
-    save(next)
+    saveNew(next, uid)
     const p = next.find((it) => it.uid === uid)
     if (p) requestAnimationFrame(() => box.current?.scrollTo({ top: Math.max(0, PAD + p.y * GRID_ROW - 40), behavior: 'smooth' }))
   }
@@ -156,11 +214,14 @@ export default function CustomPage() {
   const carry = (e: React.PointerEvent, d: WidgetDef, click: () => void) => {
     if (e.button !== 0) return
     const x0 = e.clientX, y0 = e.clientY
-    let moved = false, last: Placed[] | null = null, key = ''
+    let moved = false, last: Placed[] | null = null, key = '', into: string | null = null
     const move = (ev: PointerEvent) => {
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return
       moved = true
       setCarried({ d, x: ev.clientX, y: ev.clientY })
+      into = deckAt(ev.clientX, ev.clientY, d.id)
+      setDeckTarget(into)
+      if (into) { key = ''; last = null; setPreview(null); return }
       // docked to the widget under the pointer, else its top-left cell at the pointer
       const at = cellsAt(ev.clientX, ev.clientY)
       const g = { uid: '__ghost', type: d.id, x: 0, y: 0, w: d.size.w, h: d.size.h }
@@ -170,19 +231,84 @@ export default function CustomPage() {
     }
     const up = () => {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
-      setCarried(null); setPreview(null)
+      setCarried(null); setPreview(null); setDeckTarget(null)
       if (!moved) click()
-      else if (last) { const uid = newUid(); save(last.map((p) => (p.uid === '__ghost' ? { ...p, uid } : p))) }
+      else if (into) saveNew(intoDeck(items, into, { type: d.id }), into)
+      else if (last) { const uid = newUid(); saveNew(last.map((p) => (p.uid === '__ghost' ? { ...p, uid } : p)), uid) }
     }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
 
+  // ---- links, in the edit mode: a widget's node dragged onto another widget links them for that kind
+  const inner = useRef<HTMLDivElement>(null)   // the grid's content (the wires' coordinates)
+  const [ports, setPorts] = useState<Map<string, { x: number; y: number }>>(new Map())
+  const [wire, setWire] = useState<{ uid: string; kind: LinkKind; x: number; y: number; target: string | null } | null>(null)
+  const pull = useRef<{ uid: string; kind: LinkKind } | null>(null)
+  // the nodes' centres in the grid's content, measured once they are drawn
+  useLayoutEffect(() => {
+    const el = inner.current
+    if (!el || !editing || phone) { if (ports.size) setPorts(new Map()); return }
+    const b = el.getBoundingClientRect()
+    const m = new Map<string, { x: number; y: number }>()
+    el.querySelectorAll<HTMLElement>('[data-port]').forEach((n) => { const r = n.getBoundingClientRect(); m.set(n.dataset.port!, { x: r.left + 7 - b.left, y: r.top + r.height / 2 - b.top }) })
+    const same = m.size === ports.size && [...m].every(([k, v]) => { const o = ports.get(k); return o && Math.abs(o.x - v.x) < 0.5 && Math.abs(o.y - v.y) < 0.5 })
+    if (!same) setPorts(m)
+  })
+  // a link just made: the widget dragged from gives its value to its new group (once the widgets listen to it)
+  useEffect(() => {
+    const p = pull.current
+    pull.current = null
+    const ch = p && channels(p.uid)?.[p.kind]
+    if (p && ch) linkPull(ch, p.uid)
+  }, [tab])
+  const mode = (it: Placed | undefined, kind: LinkKind) => linksOf(it)?.[kind]
+  /** Whether a node of `from` dragged onto `to` makes a link: both take part in the kind, one at least shows it, and they are not in one group already. */
+  const canLink = (from: string, kind: LinkKind, to: string) => {
+    const a = mode(items.find((x) => x.uid === from), kind), b = mode(items.find((x) => x.uid === to), kind)
+    if (from === to || !a || !b || (a === 'send' && b === 'send')) return false
+    const ga = groups.get(from)?.[kind]?.key
+    return !ga || ga !== groups.get(to)?.[kind]?.key
+  }
+  const startWire = (e: React.PointerEvent, uid: string, kind: LinkKind) => {
+    if (e.button !== 0) return
+    e.preventDefault(); e.stopPropagation()
+    const at = (ev: PointerEvent) => {
+      const b = inner.current!.getBoundingClientRect()
+      const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('.dw-wg[data-uid]')
+      const to = el?.dataset.uid ?? null
+      return { uid, kind, x: ev.clientX - b.left, y: ev.clientY - b.top, target: to && canLink(uid, kind, to) ? to : null }
+    }
+    let last = at(e.nativeEvent)
+    setWire(last)
+    const move = (ev: PointerEvent) => { last = at(ev); setWire(last) }
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
+      setWire(null)
+      if (!last.target || !tab) return
+      // the widget dragged from gives its value to the group, unless a Market selector is in it: the selector drives
+      const sel = [uid, last.target].some((u) => items.find((x) => x.uid === u)?.type === SELECTOR)
+      if (!sel && mode(items.find((x) => x.uid === uid), kind) === 'both') pull.current = { uid, kind }
+      setLinks(tabId, subId, [...links, { kind, a: uid, b: last.target }])
+    }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  const unlink = (l: Link) => setLinks(tabId, subId, links.filter((x) => x !== l))
+  /** A wire's curve (bowed a little), and its middle (the unlink button). */
+  const curve = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, bow = Math.min(70, len * 0.18)
+    const cx = (a.x + b.x) / 2 - (dy / len) * bow, cy = (a.y + b.y) / 2 + (dx / len) * bow
+    return { d: `M${a.x} ${a.y}Q${cx} ${cy} ${b.x} ${b.y}`, mx: 0.25 * a.x + 0.5 * cx + 0.25 * b.x, my: 0.25 * a.y + 0.5 * cy + 0.25 * b.y }
+  }
+  const kindLabel = (k: LinkKind) => t('widgets', LINK_KINDS.find((x) => x.id === k)!.label)
+  const kindTip = (k: LinkKind) => t('widgets', LINK_KINDS.find((x) => x.id === k)!.tip)
   if (!tab) return <div className="dw-placeholder">{t('widgets', 'This tab no longer exists.')}</div>
+  const board = { tabId, subId, editing, items, links, save: (next: Placed[], added?: string) => (added ? saveNew(next, added) : save(next)), channels, deckTarget }
   return (
+    <BoardContext.Provider value={board}>
     <div ref={outer} className="dw-board">
       {/* in the edit mode the grid starts under the panel's tab: it covers no widget */}
       <div ref={box} className={`dw-board-grid${editing ? ' editing' : ''}`} style={{ right: 0, top: handleOn ? HANDLE_H : 0 }}>
-        <div style={{ position: 'relative', height: Math.max(height, 1) }}>
+        <div ref={inner} style={{ position: 'relative', height: Math.max(height, 1) }}>
           {editing && !phone ? <div className="dw-board-cells" style={{ backgroundSize: `${col}px ${GRID_ROW}px`, left: PAD, top: PAD, right: PAD - GAP, height: Math.max(height, box.current?.clientHeight ?? 0) }} /> : null}
           {ghostAt && !phone ? <div className="dw-wg-ghost" style={px(ghostAt)} /> : null}
           {shown.filter((p) => p.uid !== '__ghost').map((p) => {
@@ -190,16 +316,38 @@ export default function CustomPage() {
             const C = widgetComponent(p.type)
             const r = rectOf(p)
             const w = Math.max(0, Math.floor(r.width)), h = Math.max(0, Math.floor(r.height))
+            const ch = channels(p.uid)
+            const g = groups.get(p.uid)
+            const lk = linksOf(p)
+            const sender = !editing && d?.links?.stock === 'send' && ch?.stock
+            const linkCls = wire ? (wire.uid === p.uid ? ' link-from' : wire.target === p.uid ? ' link-to' : canLink(wire.uid, wire.kind, p.uid) ? ' link-ok' : ' link-off') : ''
             return (
-              <div key={p.uid} className={`dw-wg${moving === p.uid ? ' moving' : ''}`} style={r}>
-                <WidgetContext.Provider value={{ uid: p.uid }}>
+              <div key={p.uid} data-uid={p.uid} className={`dw-wg${moving === p.uid ? (deckTarget ? ' moving into-deck' : ' moving') : ''}${sender ? ' link-send' : ''}${linkCls}`} style={r}
+                onClickCapture={sender ? (e) => sendSym(e, p.uid, ch?.stock) : undefined}>
+                <WidgetContext.Provider value={{ uid: p.uid, links: ch }}>
                   <Boundary>
                     <Suspense fallback={null}>{C && w > 0 && h > 0 ? <C w={w} h={h} /> : !C ? <div className="dw-wg-error">{t('widgets', 'Unknown widget: %1', p.type)}</div> : null}</Suspense>
                   </Boundary>
                 </WidgetContext.Provider>
+                {!editing && g ? <span className="dw-wg-linkbar" style={{ background: linkBar(g) }} /> : null}
                 {editing ? (
-                  <div className="dw-wg-edit" onPointerDown={(e) => grab(e, p, 'move')}>
+                  <div className="dw-wg-edit" onPointerDown={(e) => grab(e, p, 'move')} style={p.type === DECK ? { left: deckRail(w) } : undefined}>
                     <span className="dw-wg-name">{d ? t('widgets', d.title) : p.type}</span>
+                    {!phone && lk ? (
+                      <div className="dw-wg-ports">
+                        {(Object.keys(lk) as LinkKind[]).map((k) => {
+                          const gk = g?.[k]
+                          const send = lk[k] === 'send'
+                          return (
+                            <button key={k} data-port={`${p.uid}|${k}`} className={`dw-wg-port${gk ? ' on' : ''}`} style={gk ? { ['--c' as string]: GROUP_COLORS[gk.color] } : undefined}
+                              title={`${kindTip(k)}\n${send ? t('widgets', 'This widget sends the stock clicked in its list.') + '\n' : ''}${t('widgets', 'Drag this node onto another widget to link them.')}`}
+                              onPointerDown={(e) => startWire(e, p.uid, k)}>
+                              <i />{kindLabel(k)}{send ? ' →' : ''}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ) : null}
                     <button className="dw-wg-x" title={t('widgets', 'Remove this widget')} onPointerDown={(e) => e.stopPropagation()} onClick={() => remove(p.uid)}>
                       <svg width="10" height="10" viewBox="-5 -5 10 10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M-3.2 -3.2L3.2 3.2M3.2 -3.2L-3.2 3.2" /></svg>
                     </button>
@@ -209,6 +357,28 @@ export default function CustomPage() {
               </div>
             )
           })}
+          {editing && !phone && (links.length || wire) ? (
+            <svg className="dw-links" width="100%" height={Math.max(height, 1)}>
+              {links.map((l, i) => {
+                const a = ports.get(`${l.a}|${l.kind}`), b = ports.get(`${l.b}|${l.kind}`)
+                if (!a || !b) return null
+                const col = GROUP_COLORS[groups.get(l.a)?.[l.kind]?.color ?? 0]
+                return <path key={i} d={curve(a, b).d} stroke={col} />
+              })}
+              {wire && ports.get(`${wire.uid}|${wire.kind}`) ? <path className="drag" d={curve(ports.get(`${wire.uid}|${wire.kind}`)!, wire).d} /> : null}
+            </svg>
+          ) : null}
+          {editing && !phone && !wire ? links.map((l, i) => {
+            const a = ports.get(`${l.a}|${l.kind}`), b = ports.get(`${l.b}|${l.kind}`)
+            if (!a || !b) return null
+            const c = curve(a, b)
+            return (
+              <button key={i} className="dw-link-x" style={{ left: c.mx, top: c.my, ['--c' as string]: GROUP_COLORS[groups.get(l.a)?.[l.kind]?.color ?? 0] }}
+                title={t('widgets', 'Unlink these two widgets (%1)', kindLabel(l.kind))} onPointerDown={(e) => e.stopPropagation()} onClick={() => unlink(l)}>
+                <svg width="8" height="8" viewBox="-4 -4 8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M-2.4 -2.4L2.4 2.4M2.4 -2.4L-2.4 2.4" /></svg>
+              </button>
+            )
+          }) : null}
         </div>
         {!items.length && !ghostAt ? (
           <div className="dw-board-empty">
@@ -227,8 +397,9 @@ export default function CustomPage() {
         <WidgetPanel phone={phone} page={size} col={col} faded={!!carried || !!moving} peek={peek} setPeek={setPeek}
           onClose={() => setPanel(false)} onPress={carry} onAdd={(id) => add(id)} />
       ) : null}
-      {carried ? <div className="dw-wg-carried" style={{ left: carried.x + 12, top: carried.y + 8 }}>{t('widgets', carried.d.title)}</div> : null}
+      {carried ? <div className="dw-wg-carried" style={{ left: carried.x + 12, top: carried.y + 8 }}>{deckTarget ? t('widgets', 'Into the Deck: %1', t('widgets', carried.d.title)) : t('widgets', carried.d.title)}</div> : null}
     </div>
+    </BoardContext.Provider>
   )
 }
 

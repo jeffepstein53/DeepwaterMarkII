@@ -12,6 +12,8 @@ import { locale } from '../../../core/i18n'
 import { fundamentalScores, fundamentalCompare, fundamentalRead, type Fundamentals, type Comparison, type Reading, type Release } from '../../../api/fundamental'
 import { macroEnsure } from '../../../api/macro'
 import { checksList } from '../../../api/rates'
+import { instruments } from '../../../core/quotes'
+import { useLinked, useLinkSend } from '../../../widgets/links'
 import { Painted, useSize, compact as isCompact } from '../kit/Painted'
 import type { CanvasRef } from '../../../core/canvas'
 import { drawFlag, useImages } from '../kit/images'
@@ -30,6 +32,7 @@ const RULES = 'Level = 100 × mean of six oriented signals (−1…+1, positive 
 const FOOTER = 'LATEST PUBLISHED RELEASES (OFFICIAL AGENCIES, CENTRAL BANKS, BIS) · ▲▼ COLOUR = WHETHER THE FIGURE SUPPORTS THE CURRENCY (LOWER UNEMPLOYMENT SUPPORTS IT) · SCORE = MEAN OF SIX ORIENTED SIGNALS'
 const YEARS = [5, 10, 20, 0]
 const ok2 = (r: Release | undefined) => !!r && ok(r.value)
+const CCYS = ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD']
 
 export default function FundamentalPage() {
   useThemeRevision()
@@ -75,7 +78,26 @@ export default function FundamentalPage() {
       setSel(scored ? data.scores[0].ccy : 'USD'); setAuto(!scored)
     }
   }, [data])
-  const pick = (c: string) => { setAuto(false); select(c) }
+  // on a custom tab, linked by instrument (widgets/links.ts): the pair of two of the eight (EURUSD) shows its base
+  // currency's file compared with its quote currency; the currency picked (or the one compared with) is sent as the pair
+  // of the instruments list made of the two (EUR + USD: EURUSD, JPY + USD: USDJPY)
+  const [fxPairs, setFxPairs] = useState<string[]>([])
+  useEffect(() => { instruments().then((l) => setFxPairs(l.filter((i) => i.category === 'Forex').map((i) => i.symbol))).catch(() => {}) }, [])
+  const pairOf = (a: string, b: string) => fxPairs.find((s) => s === a + b) ?? fxPairs.find((s) => s === b + a) ?? ''
+  const majors = data?.metas.length ? data.metas.map((m) => m.ccy) : CCYS
+  useLinked('instrument', [pairOf(sel, other), (v: string) => {
+    const b = v.slice(0, 3), q = v.slice(3)
+    setAuto(false)
+    if (b !== sel) setReplay((n) => n + 1)
+    setSel(b); setOther(q); setFresh(true)
+  }], (v) => (v.length === 6 && v.slice(0, 3) !== v.slice(3) && majors.includes(v.slice(0, 3)) && majors.includes(v.slice(3)) ? v : null))
+  const send = useLinkSend('instrument')
+  const sendPair = (a: string, b: string) => { const s = pairOf(a, b); if (send && s) send(s) }
+  const pick = (c: string) => {
+    setAuto(false); select(c)
+    sendPair(c, c !== sel ? (c === 'USD' ? 'EUR' : 'USD') : other)
+  }
+  const pickOther = (o: string) => { setOther(o); sendPair(sel, o) }
   const select = (c: string) => {
     if (c !== sel) { setReplay((n) => n + 1); if (c !== sel) setOther(c === 'USD' ? 'EUR' : 'USD') }
     setSel(c); setFresh(true)
@@ -306,7 +328,7 @@ export default function FundamentalPage() {
             </div>
           </div>
           <div style={abs(box.read)}><ReadCard r={inputs ? reading : null} loading={tw('Reading the latest releases…')} /></div>
-          <div style={abs(box.cmp)}><ComparatorCard base={sel} other={other} cmp={cmp} ready={ready} scores={scores} checks={checks} onOther={setOther} /></div>
+          <div style={abs(box.cmp)}><ComparatorCard base={sel} other={other} cmp={cmp} ready={ready} scores={scores} checks={checks} onOther={pickOther} /></div>
           <div style={abs(box.heat)}>
             <HeatmapCard scores={scores} ready={ready} sel={sel} columns={data?.columns ?? ['RATES', 'INFLATION', 'GROWTH', 'LABOUR', 'ACTIVITY', 'SENTIMENT'].map((x) => tw(x))}
               onPick={pick} hoverHook={hoverHook ? { x: hoverHook.x - box.heat[0], y: hoverHook.y - 37 - box.heat[1] + (scrollRef.current?.scrollTop ?? 0) } : null} />

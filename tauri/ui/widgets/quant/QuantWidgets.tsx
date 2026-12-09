@@ -18,6 +18,7 @@ import {
   tw, fin, signedPct, fixed, signCls, useWidgetSetting, useDaily, Msg, TickerBox, PERIODS, periodStart, aligned, returns, mean, std,
   corr, ols, adf, halfLife, rsi, useSorted,
 } from '../common/util'
+import { useLinked } from '../links'
 import { useIndex, useScreener } from '../equities/MarketWidgets'
 
 const LOOKBACKS: [string, number][] = [['3M', 63], ['6M', 126], ['1Y', 252], ['2Y', 504], ['3Y', 756], ['5Y', 1260]]
@@ -159,7 +160,7 @@ const BETA_INFO = 'Daily returns of the ticker against the benchmark over the lo
   + 'BETA: how much the ticker moves per 1% of the benchmark. ALPHA: α × 252, annualised. R²: share of the ticker\'s variance the benchmark explains. TRACKING ERROR: annualised volatility of the return difference.\n'
   + 'UP / DOWN CAPTURE: the ticker\'s mean return on the benchmark\'s up (down) days as a % of the benchmark\'s. ROLLING BETA: over 60 days.'
 export function BetaWidget({ w, h }: WidgetProps) {
-  const [sym, setSym] = useWidgetSetting('symbol', 'NVDA')
+  const [sym, setSym] = useLinked('stock', useWidgetSetting('symbol', 'NVDA'))
   const [bench, setBench] = useWidgetSetting('bench', 'SPY')
   const [lb, setLb] = useWidgetSetting('lookback', 2)
   const { bars, error, loading } = useDaily([sym, bench])

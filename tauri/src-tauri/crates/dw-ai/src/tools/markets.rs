@@ -1,5 +1,5 @@
 //! The read_data tools of the data the other tools did not reach (the 2026-12 audit): currency strength, the session
-//! recap, the Bias widgets (monetary bias, economic surprises, risk regime), Geo (sea traffic at the chokepoints, Russian
+//! recap, the Bias widgets (monetary bias, economic surprises, risk regime, trend, carry), Geo (sea traffic at the chokepoints, Russian
 //! oil exports, crop health), Economy › Activity (NO2), the systemic banks' registry, and the equity widgets (a stock's
 //! profile / analysts / ownership / financials, market movers, index members, the corporate calendar, 13F funds,
 //! Congress trades, FRED's US economy, crypto sentiment). Each reads what its page or widget reads (the same RPC
@@ -250,6 +250,444 @@ async fn risk_regime(_a: Value, _c: ToolCaller) -> ToolResult {
     );
     for r in arr(&v["rows"]) {
         out += &format!("{} | {} | {} | {} | {}\n", s(&r["ccy"]), opt_num(&r["beta"], 3), opt_num(&r["correlation"], 2), signed(f(&r["score"]), 0), s(&r["label"]));
+    }
+    ok_text(out)
+}
+
+async fn trend_bias(a: Value, _c: ToolCaller) -> ToolResult {
+    let filter = str_arg(&a, "filter").to_lowercase();
+    let top = int_arg(&a, "top", 0, 0, 200) as usize;
+    // the scan reads the 127 instruments' closes (cached for 30 min): wait for it, up to 40 s
+    let mut v = Value::Null;
+    for i in 0..41 {
+        v = match call("bias.trend", json!({})).await {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        if v["pending"].as_u64().unwrap_or(0) == 0 || i == 40 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    let p = &v["params"];
+    let hz: Vec<String> = arr(&p["horizons"]).iter().map(|h| h.as_u64().unwrap_or(0).to_string()).collect();
+    let mut rows: Vec<&Value> = arr(&v["rows"]).iter().filter(|r| {
+        filter.is_empty() || [&r["symbol"], &r["name"], &r["category"], &r["group"]].iter().any(|x| s(x).to_lowercase().contains(&filter))
+    }).collect();
+    if rows.is_empty() {
+        return fail(if filter.is_empty() { "trend bias not available".to_string() } else { format!("no instrument matches \"{filter}\"") });
+    }
+    let sc = |r: &Value| r["read"]["score"].as_i64().unwrap_or(-999);
+    rows.sort_by_key(|r| std::cmp::Reverse(sc(r)));
+    let mut out = format!(
+        "Trend bias (Bias › Trend), computed by Deepwater from past daily closes only (Yahoo Finance; the session under way is not used): for each horizon h in trading days ({}), ratio = log return over h / (EWMA daily volatility, span {} days, × √h), capped at ±{}; score = 100 × mean of the capped ratios / {} (−100 … +100, BULLISH ≥ 15, BEARISH ≤ −15); alignment UP / DOWN when every horizon agrees, MIXED otherwise. For bond yields, bullish = yield rising.{}\nsymbol | name | category | last close (day) | daily vol % | {} | score | label | alignment\n",
+        hz.join(", "), p["volWindow"].as_u64().unwrap_or(0), opt_num(&p["bound"], 1), opt_num(&p["bound"], 1),
+        if v["pending"].as_u64().unwrap_or(0) > 0 { format!(" Still reading {} instruments.", v["pending"]) } else { String::new() },
+        hz.iter().map(|h| format!("{h}d change % / ratio")).collect::<Vec<_>>().join(" | ")
+    );
+    // with `top`, the n strongest and the n weakest of those read, the others named after them
+    let pick: Vec<&Value> = if top > 0 {
+        let read: Vec<&Value> = rows.iter().copied().filter(|r| !r["read"].is_null()).collect();
+        let n = top.min(read.len());
+        let mut p: Vec<&Value> = if read.len() > 2 * n { read[..n].iter().chain(read[read.len() - n..].iter()).copied().collect() } else { read };
+        p.extend(rows.iter().copied().filter(|r| r["read"].is_null()));
+        p
+    } else {
+        rows
+    };
+    for r in pick {
+        let x = &r["read"];
+        if x.is_null() {
+            out += &format!("{} | {} | {} | n/a: {}\n", s(&r["symbol"]), s(&r["name"]), s(&r["category"]), if s(&r["error"]).is_empty() { "not read yet" } else { s(&r["error"]) });
+            continue;
+        }
+        let cols: Vec<String> = arr(&x["horizons"]).iter().map(|h| format!("{} / {}", signed(f(&h["changePct"]), 1), signed(f(&h["ratio"]), 2))).collect();
+        out += &format!("{} | {} | {} | {} ({}) | {} | {} | {} | {} | {}\n", s(&r["symbol"]), s(&r["name"]), s(&r["category"]), opt_num(&r["close"], r["decimals"].as_u64().unwrap_or(2) as usize), s(&r["asOf"]),
+            opt_num(&x["dailyVolPct"], 2), cols.join(" | "), signed(f(&x["score"]), 0), s(&x["label"]), s(&x["alignment"]));
+    }
+    ok_text(out)
+}
+
+async fn carry_bias(a: Value, _c: ToolCaller) -> ToolResult {
+    let filter = str_arg(&a, "filter").to_lowercase();
+    // the scan reads the rates, the futures and the 64 instruments' closes: wait for it, up to 50 s
+    let mut v = Value::Null;
+    for i in 0..51 {
+        v = match call("bias.carry", json!({})).await {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        if v["pending"].as_u64().unwrap_or(0) == 0 || i == 50 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    let p = &v["params"];
+    let mut rows: Vec<&Value> = arr(&v["rows"]).iter().filter(|r| {
+        filter.is_empty() || [&r["symbol"], &r["name"], &r["category"]].iter().any(|x| s(x).to_lowercase().contains(&filter))
+    }).collect();
+    if rows.is_empty() {
+        return fail(if filter.is_empty() { "carry bias not available".to_string() } else { format!("no instrument matches \"{filter}\"") });
+    }
+    let sc = |r: &Value| r["read"]["score"].as_i64().unwrap_or(-999);
+    rows.sort_by_key(|r| std::cmp::Reverse(sc(r)));
+    let mut out = format!(
+        "Carry bias (Bias › Carry), computed by Deepwater from past data only. Carry (% a year, + = holding the instrument long earns it): a pair = 3-month rate of the base − the quote's (OECD 3-month interbank, monthly; the BIS policy rate where the OECD series is missing or stale; CNH = China's onshore rates; a monthly average counts from the 1st of the next month + {} days); a commodity = (first contract − second) / second annualised by the months between them, + = backwardation (Databento daily bars, a day counted from the next); a US yield = the curve's slope 10Y − 2Y (US Treasury), + favouring holding the bond (against a rise of the yield). Ratio = carry / realised volatility annualised ({} sessions). Z = the ratio against its last {} years. Score = 100 × ({} × clamp(Z / {}) + {} × clamp(ratio / {})) / weights, −100 … +100, BULLISH ≥ 15, BEARISH ≤ −15. Commodities need the user's Databento key.{}\nsymbol | category | legs (rate, source, period) | carry | vol | ratio | z (sessions) | score | label | a month ago\n",
+        p["lagDays"], p["volWindow"], p["zYears"], p["zWeight"], p["zBound"], p["levelWeight"], p["levelBound"],
+        if v["pending"].as_u64().unwrap_or(0) > 0 { format!(" Still reading {} instruments.", v["pending"]) } else { String::new() },
+    );
+    for r in rows {
+        let legs: Vec<String> = arr(&r["legs"]).iter().map(|l| format!("{} {} {} {}{}", s(&l["ccy"]), opt_num(&l["value"], 2), s(&l["kind"]), s(&l["period"]), if s(&l["note"]).is_empty() { String::new() } else { format!(" ({})", s(&l["note"])) })).collect();
+        let x = &r["read"];
+        if x.is_null() {
+            out += &format!("{} | {} | {} | n/a: {}\n", s(&r["symbol"]), s(&r["category"]), legs.join("; "), if s(&r["error"]).is_empty() { "not read yet" } else { s(&r["error"]) });
+            continue;
+        }
+        out += &format!("{} | {} | {} | {} | {} | {} | {} ({}) | {} | {} | {}\n", s(&r["symbol"]), s(&r["category"]), legs.join("; "), signed(f(&x["carry"]), 2), opt_num(&x["vol"], 2), signed(f(&x["ratio"]), 2),
+            if x["z"].is_null() { "n/a".to_string() } else { signed(f(&x["z"]), 2) }, x["zDays"], signed(f(&x["score"]), 0), s(&x["label"]), if x["monthAgo"].is_null() { "n/a".to_string() } else { signed(f(&x["monthAgo"]), 0) });
+    }
+    ok_text(out)
+}
+
+/// Polls a bias scan until it has read everything (or `secs` passed).
+async fn scan_of(method: &str, secs: u64) -> Result<Value, ToolResult> {
+    let mut v = Value::Null;
+    for i in 0..=secs {
+        v = call(method, json!({})).await?;
+        if v["pending"].as_u64().unwrap_or(0) == 0 || i == secs {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    Ok(v)
+}
+fn rows_matching<'a>(v: &'a Value, filter: &str) -> Vec<&'a Value> {
+    arr(&v["rows"]).iter().filter(|r| filter.is_empty() || [&r["symbol"], &r["name"], &r["category"]].iter().any(|x| s(x).to_lowercase().contains(filter))).collect()
+}
+
+async fn positioning_bias(a: Value, _c: ToolCaller) -> ToolResult {
+    let filter = str_arg(&a, "filter").to_lowercase();
+    let v = match scan_of("bias.positioning", 40).await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let p = &v["params"];
+    let mut rows = rows_matching(&v, &filter);
+    if rows.is_empty() {
+        return fail(if filter.is_empty() { "positioning bias not available".to_string() } else { format!("no instrument matches \"{filter}\"") });
+    }
+    // instruments with a contract first, by score
+    rows.sort_by_key(|r| (s(&r["error"]) == "Not available", std::cmp::Reverse(r["read"]["score"].as_i64().unwrap_or(-999))));
+    let mut out = format!(
+        "Positioning bias (Bias › Positioning), computed by Deepwater from the CFTC's weekly Commitments of Traders (futures only): speculators = Leveraged Funds (TFF report) for financial contracts, Large Speculators (Legacy non-commercials) for commodities; net % = (long − short) / open interest, in the instrument's sign (a USD/XXX pair reads the XXX contract reversed); z = net % against its last {} published weeks; score = 0 while |z| ≤ {}, beyond it contrarian (crowded long → negative, crowded short → positive), full ±100 at |z| = {}; BULLISH ≥ 15, BEARISH ≤ −15. A week (Tuesday's positions) is used only from its publication (Friday 15:30 New York). Instruments without a CFTC contract of their own: not available.{}\nsymbol | contract (code) | speculators | positions of (published) | net contracts | open interest | net % | 4-week change pts | z (weeks) | score | label | extreme\n",
+        p["window"], opt_num(&p["threshold"], 1), opt_num(&p["full"], 1),
+        if v["pending"].as_u64().unwrap_or(0) > 0 { format!(" Still reading {} contracts.", v["pending"]) } else { String::new() },
+    );
+    for r in rows {
+        let x = &r["read"];
+        if x.is_null() {
+            out += &format!("{} | {} | n/a: {}\n", s(&r["symbol"]), if s(&r["contract"]).is_empty() { "none".to_string() } else { format!("{} ({})", s(&r["contract"]), s(&r["code"])) },
+                if s(&r["error"]).is_empty() { "not read yet" } else { s(&r["error"]) });
+            continue;
+        }
+        out += &format!("{} | {} ({}){} | {} | {} ({}) | {} | {} | {} | {} | {} ({}) | {} | {} | {}\n", s(&r["symbol"]), s(&r["contract"]), s(&r["code"]), if r["reversed"].as_bool().unwrap_or(false) { " read reversed" } else { "" },
+            s(&r["group"]), s(&x["date"]), s(&x["published"]).get(..10).unwrap_or(""), opt_num(&x["net"], 0), opt_num(&x["oi"], 0), signed(f(&x["netPct"]), 1),
+            if x["change4w"].is_null() { "n/a".to_string() } else { signed(f(&x["change4w"]), 1) }, signed(f(&x["z"]), 2), x["weeks"], signed(f(&x["score"]), 0), s(&x["label"]),
+            if s(&x["extreme"]).is_empty() { "-" } else { s(&x["extreme"]) });
+    }
+    ok_text(out)
+}
+
+async fn cycle_bias(a: Value, _c: ToolCaller) -> ToolResult {
+    let filter = str_arg(&a, "filter").to_lowercase();
+    // the read waits for the Economy store (up to 90 s on a cold start), then is immediate
+    let v = match scan_of("bias.cycle", 100).await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let p = &v["params"];
+    let zones = arr(&v["zones"]);
+    let mut rows = rows_matching(&v, &filter);
+    if rows.is_empty() && zones.is_empty() {
+        return fail(if filter.is_empty() { "economic cycle bias not available".to_string() } else { format!("no instrument matches \"{filter}\"") });
+    }
+    // instruments with a read first, by score
+    rows.sort_by_key(|r| (r["read"].is_null(), std::cmp::Reverse(r["read"]["score"].as_i64().unwrap_or(-999))));
+    let table: Vec<String> = ["fx", "equity", "bonds", "commodities", "gold", "crypto"]
+        .iter()
+        .map(|c| {
+            let t = &p["table"][*c];
+            format!("{c} {}/{}/{}/{}", t["recovery"], t["overheating"], t["stagflation"], t["slowdown"])
+        })
+        .collect();
+    let gw: Vec<String> = p["globalWeights"].as_object().map(|o| o.iter().map(|(k, w)| format!("{k} {}", opt_num(w, 2))).collect()).unwrap_or_default();
+    let mut out = format!(
+        "Economic cycle bias (Bias › Economic cycle), computed by Deepwater from the Economy store (complements the economic surprises: this is the state and direction of the cycle, not the gap to forecasts). Per zone: growth = OECD business confidence (centred on 100; used in place of a PMI, which has no free history; for the US and China the OECD builds it from the PMI), inflation = core inflation y/y (China: headline, no core series). A month's value counts from the 1st of the next month + {} days (confidence) / {} days (inflation); a quarterly value is for the quarter's last month; nothing published later is used. G = weighted mean of clamp((BCI − 100) / {}, ±1) (weight {}) and clamp(Δ3m / {}, ±1) (weight {}); I = the same with (core − target) / {} (weight {}) and Δ3m / {} (weight {}); without a Δ3m the level alone. Quadrant: G ≥ 0 & I < 0 RECOVERY, both ≥ 0 OVERHEATING, G < 0 & I ≥ 0 STAGFLATION, both < 0 SLOWDOWN; strength k = min(1, min(|G|, |I|) / {}). Global cycle (commodities, gold, crypto) = weighted G and I of {} renormalised over the zones read. Score = round(table[class][quadrant] × k) with the table (recovery/overheating/stagflation/slowdown) {}; a pair = round((s_base − s_quote) / 2), DXY = the USD's; US yields in the long-bond sense (+ favours holding the bond, against a rise of the yield). BULLISH ≥ 15, BEARISH ≤ −15. STALE = latest data more than {} months old (still classified).{}\n",
+        p["bciLagDays"], p["inflLagDays"], opt_num(&p["gLevelScale"], 2), opt_num(&p["gLevelWeight"], 2), opt_num(&p["gMomScale"], 2), opt_num(&p["gMomWeight"], 2),
+        opt_num(&p["iLevelScale"], 2), opt_num(&p["iLevelWeight"], 2), opt_num(&p["iMomScale"], 2), opt_num(&p["iMomWeight"], 2), opt_num(&p["edge"], 2), gw.join(", "), table.join("; "), p["staleMonths"],
+        if v["pending"].as_u64().unwrap_or(0) > 0 { " Still reading the economic data.".to_string() } else { String::new() },
+    );
+    let axis = |x: &Value| {
+        if x.is_null() {
+            return "n/a".to_string();
+        }
+        let ch = if x["change3m"].is_null() { "n/a".to_string() } else { signed(f(&x["change3m"]), 2) };
+        format!("{} for {}{} (known from {}), Δ3m {}", opt_num(&x["level"], 2), s(&x["asOf"]).get(..7).unwrap_or(""), if x["quarterly"].as_bool().unwrap_or(false) { " (quarter's last month)" } else { "" }, s(&x["knownFrom"]), ch)
+    };
+    let num_or = |x: &Value, d: usize| if x.is_null() { "n/a".to_string() } else { signed(f(x), d) };
+    out += &format!("Zones (read on {}):\nzone | business confidence | inflation (series, target %) | G | I | quadrant | k | stale\n", s(&v["asOf"]));
+    for z in zones {
+        if !s(&z["error"]).is_empty() && z["quadrant"].is_null() {
+            out += &format!("{} {} | n/a: {}\n", s(&z["iso2"]), s(&z["name"]), s(&z["error"]));
+            continue;
+        }
+        out += &format!("{} {} | {} | {} ({}, target {}) | {} | {} | {} | {} | {}\n", s(&z["iso2"]), s(&z["name"]), axis(&z["growth"]), axis(&z["inflation"]), s(&z["inflationSeries"]), opt_num(&z["target"], 1),
+            num_or(&z["g"], 2), num_or(&z["i"], 2), s(&z["quadrant"]), opt_num(&z["k"], 2), if z["stale"].as_bool().unwrap_or(false) { "STALE" } else { "-" });
+    }
+    let g = &v["global"];
+    if g["quadrant"].is_null() {
+        out += &format!("Global cycle: n/a ({})\n", if s(&g["error"]).is_empty() { "not read yet" } else { s(&g["error"]) });
+    } else {
+        let parts: Vec<String> = arr(&g["parts"]).iter().map(|x| format!("{} {:.0}%", s(&x["iso2"]), f(&x["weight"]) * 100.0)).collect();
+        out += &format!("Global cycle ({}): G {} | I {} | {} | k {}{}\n", parts.join(", "), num_or(&g["g"], 2), num_or(&g["i"], 2), s(&g["quadrant"]), opt_num(&g["k"], 2), if g["stale"].as_bool().unwrap_or(false) { " | STALE" } else { "" });
+    }
+    out += "Instruments:\nsymbol | name | category | class | legs (ccy zone quadrant: cell × k = value) | score | label | stale\n";
+    for r in rows {
+        let x = &r["read"];
+        if x.is_null() {
+            out += &format!("{} | {} | {} | n/a: {}\n", s(&r["symbol"]), s(&r["name"]), s(&r["category"]), if s(&r["error"]).is_empty() { "not read yet" } else { s(&r["error"]) });
+            continue;
+        }
+        let legs: Vec<String> = arr(&x["legs"]).iter().map(|l| format!("{}{} {}: {} × {} = {}", if s(&l["ccy"]).is_empty() { String::new() } else { format!("{} ", s(&l["ccy"])) }, s(&l["zone"]), s(&l["quadrant"]),
+            l["cell"], opt_num(&l["k"], 2), signed(f(&l["value"]), 1))).collect();
+        out += &format!("{} | {} | {} | {} | {} | {} | {} | {}\n", s(&r["symbol"]), s(&r["name"]), s(&r["category"]), s(&x["class"]), legs.join("; "), signed(f(&x["score"]), 0), s(&x["label"]),
+            if x["stale"].as_bool().unwrap_or(false) { "STALE" } else { "-" });
+    }
+    ok_text(out)
+}
+
+// For src-tauri/crates/dw-ai/src/tools/markets.rs, beside positioning_bias / seasonality_bias (uses scan_of, rows_matching,
+// s, f, signed, opt_num, arr, ok_text, fail that exist there). The RPC is bias.tot (crates/dw-market-tab/src/tot.rs).
+
+async fn tot_bias(a: Value, _c: ToolCaller) -> ToolResult {
+    let filter = str_arg(&a, "filter").to_lowercase();
+    // the scan reads 24 futures' 10-year daily closes (once per 6 hours): wait for it, up to 45 s
+    let v = match scan_of("bias.tot", 45).await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let p = &v["params"];
+    // a currency code also matches its pairs' legs (base / quote)
+    let mut rows: Vec<&Value> = arr(&v["rows"]).iter().filter(|r| {
+        filter.is_empty() || [&r["symbol"], &r["name"], &r["category"], &r["group"], &r["base"], &r["quote"]].iter().any(|x| s(x).to_lowercase().contains(&filter))
+    }).collect();
+    if rows.is_empty() {
+        return fail(if filter.is_empty() { "terms of trade bias not available".to_string() } else { format!("no instrument matches \"{filter}\"") });
+    }
+    // pairs read first by score, then the pairs without a basket, the other instruments last
+    let rank = |r: &Value| match s(&r["error"]) {
+        "Not applicable" => 3,
+        "No terms-of-trade basket for either currency." => 2,
+        _ if r["read"].is_null() => 1,
+        _ => 0,
+    };
+    rows.sort_by_key(|r| (rank(r), std::cmp::Reverse(r["read"]["score"].as_i64().unwrap_or(-999))));
+    let hz: Vec<String> = arr(&p["horizons"]).iter().map(|h| h.as_u64().unwrap_or(0).to_string()).collect();
+    let mut out = format!(
+        "Terms of trade bias (Bias › Terms of trade), computed by Deepwater for currencies only, from past daily closes of continuous futures (Yahoo Finance; the session under way is not used). Index of a currency: ln ToT = cX × Σ wx ln(export price) − cM × Σ wm ln(import price), w = each commodity's share of its basket (sums to 1), cX / cM = the share of the country's TOTAL exports / imports the basket covers (JPY and EUR: imports only). Legs aligned on the union of their days, a close carried forward {} days at most. Change_h = the index's log change over h sessions ({}); z_h = change_h against the same change over the last {} years (at least {}); currency z = mean of the z_h; improving terms of trade = positive for the currency. Pair z = z(base) − z(quote), a currency without a basket counting as 0; score = 100 × clamp(z / {}, ±1), −100 … +100, BULLISH ≥ 15, BEARISH ≤ −15. Caveats: continuous futures jump at contract rolls; coal is left out of AUD (its series stopped in Dec 2025); DC=F (US Class III milk) is a weak proxy for NZ dairy; TTF=F starts in Oct 2017.{}{}\n",
+        p["carryDays"], hz.join(", "), opt_num(&p["zYears"], 1), opt_num(&p["zMinYears"], 1), opt_num(&p["zBound"], 1),
+        if v["pending"].as_u64().unwrap_or(0) > 0 { " Still reading the futures." } else { "" },
+        if arr(&v["failed"]).is_empty() { String::new() } else { format!(" Not read: {}.", arr(&v["failed"]).iter().map(s).collect::<Vec<_>>().join(", ")) },
+    );
+    // the currencies first: what moved each index
+    out += &format!("currency | basket coverage | as of | {} | z | alone score | largest contributions over the longest horizon (ticker side weight: price change % → log pts)\n",
+        hz.iter().map(|h| format!("{h}d index % (exports %, imports %) z")).collect::<Vec<_>>().join(" | "));
+    let ccy_filter = |c: &str| filter.is_empty() || rows.iter().any(|r| s(&r["base"]) == c || s(&r["quote"]) == c);
+    for c in arr(&v["currencies"]).iter().filter(|c| ccy_filter(s(&c["ccy"]))) {
+        let x = &c["read"];
+        if x.is_null() {
+            out += &format!("{} | n/a: {}\n", s(&c["ccy"]), if s(&c["error"]).is_empty() { "not read yet" } else { s(&c["error"]) });
+            continue;
+        }
+        let hs: Vec<String> = arr(&x["horizons"]).iter().map(|h| format!("{}% ({}, {}) z {}", signed(f(&h["changePct"]), 2),
+            if h["exportPct"].is_null() { "-".to_string() } else { signed(f(&h["exportPct"]), 1) },
+            if h["importPct"].is_null() { "-".to_string() } else { signed(f(&h["importPct"]), 1) }, signed(f(&h["z"]), 2))).collect();
+        let k = arr(&x["horizons"]).len().saturating_sub(1);
+        let mut comps: Vec<&Value> = arr(&x["components"]).iter().collect();
+        comps.sort_by(|a, b| f(&b["contribution"][k]).abs().total_cmp(&f(&a["contribution"][k]).abs()));
+        let top: Vec<String> = comps.iter().take(4).map(|c| format!("{} {} {} {}: {}% → {}", s(&c["ticker"]), s(&c["name"]), s(&c["side"]).to_lowercase(), opt_num(&c["weight"], 2),
+            signed(f(&c["changePct"][k]), 1), signed(f(&c["contribution"][k]), 2))).collect();
+        out += &format!("{} | exports {} of total, imports {} of total | {} | {} | {} | {} | {}\n", s(&c["ccy"]), opt_num(&x["cx"], 2), opt_num(&x["cm"], 2), s(&x["asOf"]),
+            hs.join(" | "), signed(f(&x["z"]), 2), signed(f(&x["score"]), 0), top.join("; "));
+    }
+    out += &format!("\npair | sides with a basket | as of | {} | z | score | label\n", hz.iter().map(|h| format!("{h}d pair z")).collect::<Vec<_>>().join(" | "));
+    for r in rows {
+        let x = &r["read"];
+        if x.is_null() {
+            out += &format!("{} | n/a: {}\n", s(&r["symbol"]), if s(&r["error"]).is_empty() { "not read yet" } else { s(&r["error"]) });
+            continue;
+        }
+        let hs: Vec<String> = arr(&x["horizons"]).iter().map(|h| signed(f(&h["z"]), 2)).collect();
+        let sides = match s(&x["sides"]) {
+            "BASE" => format!("{} only ({} counts as 0)", s(&r["base"]), s(&r["quote"])),
+            "QUOTE" => format!("{} only ({} counts as 0)", s(&r["quote"]), s(&r["base"])),
+            _ => "both".to_string(),
+        };
+        out += &format!("{} | {} | {} | {} | {} | {} | {}\n", s(&r["symbol"]), sides, s(&x["asOf"]), hs.join(" | "), signed(f(&x["z"]), 2), signed(f(&x["score"]), 0), s(&x["label"]));
+    }
+    ok_text(out)
+}
+
+async fn valuation_bias(a: Value, _c: ToolCaller) -> ToolResult {
+    let filter = str_arg(&a, "filter").to_lowercase();
+    // the scan reads three sources (BIS REER, US Treasury real yields, Shiller's CAPE file): wait for them, up to 60 s
+    let v = match scan_of("bias.valuation", 60).await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let p = &v["params"];
+    let mut rows = rows_matching(&v, &filter);
+    if rows.is_empty() {
+        return fail(if filter.is_empty() { "valuation bias not available".to_string() } else { format!("no instrument matches \"{filter}\"") });
+    }
+    // the instruments covered first, by score
+    rows.sort_by_key(|r| (s(&r["kind"]).is_empty(), std::cmp::Reverse(r["read"]["score"].as_i64().unwrap_or(-999))));
+    let mut out = format!(
+        "Valuation bias (Bias › Valuation), computed by Deepwater: a SLOW, LONG-HORIZON bias (several quarters to several years) from monthly data, not a short-term signal. Measure per month: a currency's GAP = BIS real effective exchange rate (broad basket) / its average over the last {} months − 1, in %; a pair = GAP(base) − GAP(quote) (CNH = China, DXY = the USD's gap alone); the S&P 500's ERP = 100 / Shiller's CAPE − the US Treasury real 10-year yield (month's average), in points; US5Y / US10Y / US30Y = the Treasury real (TIPS) par yield of that maturity, month's average, in %. Z = the measure against its own last {} months (at least {}). Score = 100 × clamp(Z / {}), against the price: currencies contrarian (dear = high gap → negative, cheap → positive); a high ERP or a high real yield = cheap → positive; for the US yields the score is in the long-bond sense (+ = favours holding the bond, i.e. the yield falling). −100 … +100, BULLISH ≥ 15, BEARISH ≤ −15. Publication respected: a REER month from day {} of the next month, Shiller's month from the 1st of month +{}, a Treasury month's average {} day(s) after it ends; sources as they stand today (revisions included). Other indices and stocks: not available; commodities, crypto, VIX, US13W: not applicable.{}\nsymbol | category | measure | month (public from) | detail | z (months, mean, sd) | score | label | a month ago\n",
+        p["meanMonths"], p["zMonths"], p["zMinMonths"], opt_num(&p["zBound"], 1), p["reerLagDays"], p["shillerLagMonths"], p["treasuryLagDays"],
+        if v["pending"].as_u64().unwrap_or(0) > 0 { format!(" Still reading {} of 3 sources.", v["pending"]) } else { String::new() },
+    );
+    let mut out_of_scope: Vec<String> = vec![];
+    for r in rows {
+        let kind = s(&r["kind"]);
+        if kind.is_empty() {
+            out_of_scope.push(format!("{} ({})", s(&r["symbol"]), s(&r["error"]).to_lowercase()));
+            continue;
+        }
+        let x = &r["read"];
+        if x.is_null() {
+            out += &format!("{} | {} | {} | n/a: {}\n", s(&r["symbol"]), s(&r["category"]), kind, if s(&r["error"]).is_empty() { "not read yet" } else { s(&r["error"]) });
+            continue;
+        }
+        let d = &x["detail"];
+        let legs = arr(&r["legs"]);
+        let leg = |i: usize| legs.get(i).map(|l| s(l).to_string()).unwrap_or_default();
+        let (measure, detail) = match kind {
+            "PAIR" => (
+                format!("REER gap difference {}%", signed(f(&x["measure"]), 2)),
+                format!("{} REER {} gap {}%; {} REER {} gap {}%", leg(0), opt_num(&d["baseReer"], 2), signed(f(&d["baseGap"]), 2), leg(1), opt_num(&d["quoteReer"], 2), signed(f(&d["quoteGap"]), 2)),
+            ),
+            "CCY" => (format!("REER gap {}%", signed(f(&x["measure"]), 2)), format!("{} REER {}", leg(0), opt_num(&d["baseReer"], 2))),
+            "ERP" => (
+                format!("ERP {} pts", signed(f(&x["measure"]), 2)),
+                format!("CAPE {} → earnings yield {}%, real 10Y {}%", opt_num(&d["cape"], 2), opt_num(&d["earningsYield"], 2), opt_num(&d["realYield"], 2)),
+            ),
+            _ => (format!("real yield {}%", opt_num(&x["measure"], 2)), "US Treasury real par yield, month average".to_string()),
+        };
+        out += &format!("{} | {} | {} | {} ({}) | {} | {} ({} from {}, mean {}, sd {}) | {} | {} | {}\n", s(&r["symbol"]), s(&r["category"]), measure, s(&x["month"]).get(..7).unwrap_or(""), s(&x["knownFrom"]),
+            detail, signed(f(&x["z"]), 2), x["zMonths"], s(&x["zFirst"]).get(..7).unwrap_or(""), signed(f(&x["zMean"]), 2), opt_num(&x["zSd"], 2), signed(f(&x["score"]), 0), s(&x["label"]),
+            if x["monthAgo"].is_null() { "n/a".to_string() } else { signed(f(&x["monthAgo"]), 0) });
+    }
+    if !out_of_scope.is_empty() {
+        out += &format!("not covered: {}\n", out_of_scope.join(", "));
+    }
+    ok_text(out)
+}
+
+async fn liquidity_bias(a: Value, _c: ToolCaller) -> ToolResult {
+    let filter = str_arg(&a, "filter").to_lowercase();
+    // four sources (FRED, the ECB's balance sheet and rates, the BoJ), then the calculation: wait up to 40 s
+    let v = match scan_of("bias.liquidity", 40).await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let p = &v["params"];
+    let g = &v["global"];
+    let name = |id: &str| match id {
+        "nfci" => "Financial conditions (Chicago Fed NFCI credit + leverage sub-indexes, FRED NFCICREDIT/NFCILEVERAGE; higher = tighter, orientation −1)",
+        "hy" => "High-yield spread (ICE BofA US HY OAS, FRED BAMLH0A0HYM2, %; higher = tighter, orientation −1)",
+        "balance" => "Central bank balance sheets (Fed + ECB + BoJ total assets in USD, % change; higher = more abundant, orientation +1)",
+        "basis" => "Cross-currency basis EUR/USD, USD/JPY 3-month",
+        _ => "?",
+    };
+    let mut out = format!(
+        "Liquidity bias (Bias › Liquidity), computed by Deepwater from data public at each date only. Components: NFCI credit + leverage (weekly, counted from the Wednesday 13:30 UTC after its week; FRED revises the whole history and the revised history is used); high-yield OAS (daily, counted from the next day 17:00 UTC; partly overlaps the risk regime's credit component); the {}-week % change of Fed (FRED WALCL) + ECB (weekly) + BoJ (monthly) total assets summed in dollars at ECB reference rates (the score uses the {} change; the change at constant exchange rates is also given — the dollar change is mostly FX); cross-currency basis: no free source. Each component's z against its weekly values over {} weeks (at least {}), oriented so + = abundant liquidity; L = mean of the available oriented z; global score = 100 × clamp(L / {}), ABUNDANT ≥ 15, TIGHT ≤ −15. Instrument score = global score × sensitivity (bias.liquidity.params: indices, stocks, crypto +1, VIX −1, commodities +0.5, gold +0.3, a pair = base currency's − quote's with USD −1, JPY/CHF −0.5, GBP +0.25, AUD/NZD/MXN/ZAR/BRL +0.75, CAD/NOK/SEK +0.5, DXY = USD's; US yields not applicable), capped at ±100, BULLISH ≥ 15, BEARISH ≤ −15.{}\n",
+        p["changeWeeks"], if s(&p["balanceFx"]) == "constant" { "constant-rate" } else { "dollar" }, p["windowWeeks"], p["minWeeks"], opt_num(&p["zBound"], 1),
+        if v["pending"].as_u64().unwrap_or(0) > 0 { format!(" Still reading {} sources.", v["pending"]) } else { String::new() },
+    );
+    if g.is_null() || g["score"].is_null() {
+        out += &format!("Global liquidity: n/a ({})\n", if s(&v["error"]).is_empty() { "not read yet" } else { s(&v["error"]) });
+    } else {
+        out += &format!("Global liquidity score {} ({}), 4 weeks ago {}, L {} from {} of 4 components; left out: {}\n",
+            signed(f(&g["score"]), 0), s(&g["label"]), if g["score4w"].is_null() { "n/a".to_string() } else { signed(f(&g["score4w"]), 0) }, signed(f(&g["l"]), 2),
+            arr(&g["used"]).len(), arr(&g["missing"]).iter().map(|x| s(x).to_string()).collect::<Vec<_>>().join(", "));
+    }
+    out += "component | status | value | as of (public from) | z | oriented z | weeks | oriented z 4 weeks ago | detail\n";
+    for c in arr(&v["components"]) {
+        let id = s(&c["id"]);
+        let detail = if id == "balance" {
+            let banks: Vec<String> = arr(&c["banks"]).iter().map(|b| if b["included"].as_bool().unwrap_or(false) {
+                format!("{} ${} bn ({})", s(&b["bank"]), opt_num(&b["usdBn"], 0), s(&b["asOf"]))
+            } else {
+                format!("{} left out: {}", s(&b["bank"]), s(&b["error"]))
+            }).collect();
+            format!("change in USD {}%, at constant FX {}%, sum ${} bn; {}; EURUSD {} USDJPY {} ({})", signed(f(&c["changeUsd"]), 2), signed(f(&c["changeConstant"]), 2),
+                opt_num(&c["sumUsdBn"], 0), banks.join("; "), opt_num(&c["eurusd"], 4), opt_num(&c["usdjpy"], 2), s(&c["fxAsOf"]))
+        } else {
+            String::new()
+        };
+        out += &format!("{} | {}{} | {} | {} ({}) | {} | {} | {} | {} | {}\n", name(id), s(&c["status"]), if s(&c["error"]).is_empty() { String::new() } else { format!(": {}", s(&c["error"])) },
+            opt_num(&c["value"], 2), s(&c["asOf"]), s(&c["publicFrom"]).get(..16).unwrap_or(""),
+            if c["z"].is_null() { "n/a".to_string() } else { signed(f(&c["z"]), 2) }, if c["oriented"].is_null() { "n/a".to_string() } else { signed(f(&c["oriented"]), 2) },
+            c["weeks"], if c["oriented4w"].is_null() { "n/a".to_string() } else { signed(f(&c["oriented4w"]), 2) }, detail);
+    }
+    let mut rows = rows_matching(&v, &filter);
+    if rows.is_empty() && !filter.is_empty() {
+        return fail(format!("no instrument matches \"{filter}\""));
+    }
+    rows.sort_by_key(|r| (s(&r["error"]) == "Not applicable", std::cmp::Reverse(r["read"]["score"].as_i64().unwrap_or(-999))));
+    out += "symbol | category | sensitivity (rule) | score | label | 4 weeks ago\n";
+    for r in rows {
+        let x = &r["read"];
+        let sens = &r["sensitivity"];
+        if x.is_null() {
+            out += &format!("{} | {} | n/a: {}\n", s(&r["symbol"]), s(&r["category"]), if s(&r["error"]).is_empty() { "not read yet" } else { s(&r["error"]) });
+            continue;
+        }
+        out += &format!("{} | {} | {} ({}) | {} | {} | {}\n", s(&r["symbol"]), s(&r["category"]), signed(f(&sens["value"]), 2), s(&sens["rule"]),
+            signed(f(&x["score"]), 0), s(&x["label"]), if x["score4w"].is_null() { "n/a".to_string() } else { signed(f(&x["score4w"]), 0) });
+    }
+    ok_text(out)
+}
+
+async fn seasonality_bias(a: Value, _c: ToolCaller) -> ToolResult {
+    let filter = str_arg(&a, "filter").to_lowercase();
+    let v = match scan_of("bias.seasonality", 50).await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let p = &v["params"];
+    let mut rows = rows_matching(&v, &filter);
+    if rows.is_empty() {
+        return fail(if filter.is_empty() { "seasonality bias not available".to_string() } else { format!("no instrument matches \"{filter}\"") });
+    }
+    rows.sort_by_key(|r| std::cmp::Reverse(r["read"]["score"].as_i64().map(|x| x.abs()).unwrap_or(-1)));
+    let st = |x: &Value| if x.is_null() { "too few years".to_string() } else {
+        format!("{} yrs {}–{}: mean {}%, median {}%, {}% positive, t {}{}", x["n"], x["first"], x["last"], signed(f(&x["mean"]), 2), signed(f(&x["median"]), 2),
+            (f(&x["positive"]) * 100.0).round(), signed(f(&x["t"]), 2), if x["significant"].as_bool().unwrap_or(false) { ", significant" } else { "" })
+    };
+    let mut out = format!(
+        "Seasonality bias (Bias › Seasonality), a secondary bias of small weight, computed by Deepwater from daily closes (Yahoo Finance) of the last {} years (at least {}), the current year never included: MONTH = the current calendar month's return each past year; TURN = close before the month's last {} sessions to the close of session {} of the next month. t = mean / (sd / √years). Significant only when |t| > {} and at least {}% of the years agree; signal = sign × min(1, |t| / {}). Score = {} × weighted mean of the two signals (capped at ±{}), BULLISH ≥ 15, BEARISH ≤ −15.{}\nsymbol | category | month | turn of the month | score | label\n",
+        p["years"], p["minYears"], p["turnBefore"], p["turnAfter"], opt_num(&p["tMin"], 1), (f(&p["agree"]) * 100.0).round(), opt_num(&p["tFull"], 1), opt_num(&p["cap"], 0), opt_num(&p["cap"], 0),
+        if v["pending"].as_u64().unwrap_or(0) > 0 { format!(" Still reading {} instruments.", v["pending"]) } else { String::new() },
+    );
+    for r in rows {
+        let x = &r["read"];
+        if x.is_null() {
+            out += &format!("{} | {} | n/a: {}\n", s(&r["symbol"]), s(&r["category"]), if s(&r["error"]).is_empty() { "not read yet" } else { s(&r["error"]) });
+            continue;
+        }
+        out += &format!("{} | {} | month {}: {} | {} | {} | {}\n", s(&r["symbol"]), s(&r["category"]), x["month"], st(&x["monthStat"]), st(&x["turnStat"]), signed(f(&x["score"]), 0), s(&x["label"]));
     }
     ok_text(out)
 }
@@ -771,6 +1209,22 @@ pub fn tools() -> Vec<ToolDef> {
             schema(vec![("releases", sint("latest releases listed per currency, default 4, 0 = none"))], &[]), economic_surprises),
         ToolDef::new("get_risk_regime", SK, "Bias › Regime: the risk-on / risk-off regime now and its trend, and how each major currency has traded with risk appetite (beta and correlation): which ones the current regime favours.",
             schema(vec![], &[]), risk_regime),
+        ToolDef::new("get_trend_bias", SK, "Bias › Trend: how strongly each of the 127 instruments (FX, indices, commodities, stocks, crypto, US yields) trends in units of its own volatility over 21, 63 and 252 trading days, its −100…+100 score and whether the horizons agree.",
+            schema(vec![("filter", sstr("optional: a symbol, name or category (Forex, Indices, Commodities, Stocks, Crypto, Bonds), e.g. EURUSD, gold, Crypto")), ("top", sint("optional: only the n strongest and n weakest"))], &[]), trend_bias).timeout_ms(60_000),
+        ToolDef::new("get_carry_bias", SK, "Bias › Carry: what holding each FX pair (3-month rate differential), commodity (first two contracts' spread) or US yield (curve slope 10Y − 2Y) earns over its volatility, against its own last 3 years: −100…+100 score with the rates and sources behind it.",
+            schema(vec![("filter", sstr("optional: a symbol, name or category (Forex, Commodities, Bonds), e.g. USDJPY, JPY, gold, Bonds"))], &[]), carry_bias).timeout_ms(70_000),
+        ToolDef::new("get_positioning_bias", SK, "Bias › Positioning: the speculators' net futures position (CFTC Commitments of Traders: Leveraged Funds or non-commercials) as % of open interest for each instrument with a CFTC contract, its z over 156 weeks and 4-week change, read as a contrarian −100…+100 score beyond ±1.5 z.",
+            schema(vec![("filter", sstr("optional: a symbol, name or category (Forex, Indices, Commodities, Crypto), e.g. EURUSD, gold"))], &[]), positioning_bias).timeout_ms(60_000),
+        ToolDef::new("get_seasonality_bias", SK, "Bias › Seasonality: a weak, secondary bias — for the current calendar month and its turn of the month, each instrument's mean and median return, share of positive years and t-statistic over the last 20 years, scored (capped ±50) only when significant.",
+            schema(vec![("filter", sstr("optional: a symbol, name or category (Forex, Indices, Commodities, Stocks, Crypto, Bonds)"))], &[]), seasonality_bias).timeout_ms(70_000),
+        ToolDef::new("get_cycle_bias", SK, "Bias › Economic cycle: where the US, euro area, UK, Japan, Canada, Australia, New Zealand, Switzerland and China (and a global cycle) stand — recovery, overheating, stagflation or slowdown — from OECD business confidence and core inflation (level and 3-month change, publication delays respected), and the −100…+100 bias that gives each instrument through the user's mapping table.",
+            schema(vec![("filter", sstr("optional: a symbol, name or category (Forex, Indices, Commodities, Stocks, Crypto, Bonds), e.g. EURUSD, SPX, gold; the zones are always listed"))], &[]), cycle_bias).timeout_ms(110_000),
+        ToolDef::new("get_tot_bias", SK, "Bias › Terms of trade: for currencies only, each commodity currency's terms-of-trade index (coverage-weighted export minus import commodity futures baskets: AUD, CAD, NOK, NZD, JPY, EUR, BRL, ZAR) — its change over 3 and 6 months, z against its last 5 years, what moved it — and each FX pair's −100…+100 score from z(base) − z(quote).",
+            schema(vec![("filter", sstr("optional: a pair, a currency code or a group (Majors, Crosses, Exotics), e.g. AUDJPY, NOK, Exotics"))], &[]), tot_bias).timeout_ms(70_000),
+        ToolDef::new("get_valuation_bias", SK, "Bias › Valuation: a slow, long-horizon bias (quarters to years, monthly data) of how cheap or dear each FX pair (BIS real effective exchange rate gap to its 10-year average, base − quote), the S&P 500 (100 / CAPE − real 10-year Treasury yield) and the US 5/10/30-year yields (real TIPS yields) are against their own last 10 years: z and a −100…+100 score read against the price (dear → negative).",
+            schema(vec![("filter", sstr("optional: a symbol, name or category (Forex, Indices, Bonds), e.g. EURUSD, JPY, SPX, Bonds"))], &[]), valuation_bias).timeout_ms(80_000),
+        ToolDef::new("get_liquidity_bias", SK, "Bias › Liquidity: global liquidity from the Chicago Fed NFCI (credit + leverage), the US high-yield spread and the 13-week change of the Fed + ECB + BoJ balance sheets in dollars, each as an oriented z over 3 years, averaged into a −100…+100 score (ABUNDANT / TIGHT), and what it means per instrument (risk assets favoured when liquidity is abundant, the dollar when it is tight).",
+            schema(vec![("filter", sstr("optional: a symbol, name or category (Forex, Indices, Commodities, Stocks, Crypto, Bonds), e.g. SPX, USDJPY, gold"))], &[]), liquidity_bias).timeout_ms(60_000),
         ToolDef::new("get_chokepoint_traffic", SK, "Geo › History: ship transits through the 28 strategic chokepoints (Suez, Hormuz, Panama, Malacca, Bab el-Mandeb…) by vessel type, against the previous period and a year earlier, and worldwide port calls (IMF PortWatch).",
             schema(vec![("days", sint("window in days, default 7")), ("chokepoint", sstr("optional: one chokepoint, e.g. Suez, Hormuz"))], &[]), chokepoint_traffic).timeout_ms(45_000),
         ToolDef::new("get_russia_oil_exports", SK, "Geo › History: Russia's seaborne exports by tanker, tonnes loaded per port and per sea over the last 28 days against a year earlier (IMF PortWatch).",

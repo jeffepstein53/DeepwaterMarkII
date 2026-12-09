@@ -10,6 +10,7 @@ import { TABS } from './nav'
 import { hiddenNow, visibleMains, visibleSubs } from './hidden'
 import { HelpWindow } from './HelpWindow'
 import { UpdateDialog } from './UpdateDialog'
+import { ClaudeWindow } from './ClaudeWindow'
 import { notify } from './notify'
 import { apply as applyZoom, step as zoomStep } from './zoom'
 import { schedulePreloads } from './PageHost'
@@ -24,6 +25,9 @@ let launchHandled = false
 export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: number; onNavigate: (m: number, s: number) => void }) {
   const [help, setHelp] = useState<{ chapter: string; section?: string; search?: string } | null>(null)
   const [update, setUpdate] = useState(false)
+  // the Claude window (⌘M): opened, focused when open elsewhere, closed when it has the focus
+  const [claude, setClaude] = useState(false)
+  const [claudeFocus, setClaudeFocus] = useState(0)
   const pos = useRef({ main, sub })
   pos.current = { main, sub }
   const openHelp = (topic?: string, search?: string) => {
@@ -98,6 +102,12 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
       })),
       handle('help', () => openHelp()),
       handle('options', () => shellHooks.openOptions()),
+      handle('claude', () => {
+        const w = document.querySelector('.cw-win')
+        if (!w) setClaude(true)
+        else if (w.contains(document.activeElement)) setClaude(false)
+        else setClaudeFocus((n) => n + 1)
+      }),
       handle('zoom.in', () => zoomStep(1)),
       handle('zoom.out', () => zoomStep(-1)),
       handle('zoom.reset', () => zoomStep(0)),
@@ -108,6 +118,7 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
     <>
       {help ? <HelpWindow chapter={help.chapter} section={help.section} search={help.search} onClose={() => setHelp(null)} /> : null}
       {update ? <UpdateDialog onClose={() => setUpdate(false)} /> : null}
+      {claude ? <ClaudeWindow focusReq={claudeFocus} onClose={() => setClaude(false)} /> : null}
     </>
   )
 }

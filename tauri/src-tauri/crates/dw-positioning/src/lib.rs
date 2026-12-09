@@ -7,6 +7,8 @@
 //! RPC methods: see `register` (typed wrappers in ui/api/positioning.ts and ui/api/banks.ts).
 pub mod banks;
 pub mod cot;
+pub mod cotbias;
+pub mod liquidity;
 pub mod retail;
 pub mod regime;
 pub mod risk;
@@ -268,6 +270,8 @@ pub fn register(r: &mut Registry) {
     r.method("risk.index", |a: Ttl| async move { Ok(risk::load(a.ttl.unwrap_or(1800)).await) });
     r.method("risk.current", |_: Value| async { Ok(risk::current()) });
     // the regime bias (a widget): the composite's regime and each major's measured sensitivity to it
+    r.method("bias.liquidity", |a: Value| async move { Ok(liquidity::state(a["force"].as_bool().unwrap_or(false))) });
+    r.method("bias.positioning", |a: Value| async move { Ok(cotbias::state(a["force"].as_bool().unwrap_or(false))) });
     r.method("risk.regime", |a: Ttl| async move { Ok(regime::load(a.ttl.unwrap_or(1800)).await) });
     r.method("risk.inputs", |_: Value| async { Ok(risk::INPUTS.to_vec()) });
 

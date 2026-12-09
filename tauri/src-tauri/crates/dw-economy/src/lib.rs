@@ -6,7 +6,10 @@
 pub mod activity;
 pub mod banks;
 pub mod bias;
+pub mod carry;
 pub mod curves;
+pub mod cycle;
+pub mod databento;
 pub mod fundamental;
 pub mod keyfigures;
 pub mod national;
@@ -16,6 +19,7 @@ pub mod registry;
 pub mod solver;
 pub mod store;
 pub mod util;
+pub mod valuation;
 pub mod xlsx;
 
 use dw_core::Registry;
@@ -126,6 +130,8 @@ pub fn register(r: &mut Registry) {
     store::register_sources(r);
     banks::register_sources(r);
     curves::register_sources(r);
+    databento::register(r);
+    valuation::register(r);
 
     // ---------------------------------------------------------------------------------------- registry
     r.method("macro.economies", |a: GroupArg| async move {
@@ -236,6 +242,9 @@ pub fn register(r: &mut Registry) {
     // ---------------------------------------------------------------------------------------- biases (widgets)
     r.method("bias.monetary", |_: J| async { Ok(tokio::task::spawn_blocking(bias::monetary).await?) });
     r.method("bias.surprise", |_: J| async { Ok(tokio::task::spawn_blocking(bias::surprise).await?) });
+    r.method("bias.valuation", |a: J| async move { Ok(valuation::state(a["force"].as_bool().unwrap_or(false))) });
+    r.method("bias.cycle", |a: J| async move { Ok(cycle::state(a["force"].as_bool().unwrap_or(false))) });
+    r.method("bias.carry", |a: J| async move { Ok(carry::state(a["force"].as_bool().unwrap_or(false))) });
 
     // ---------------------------------------------------------------------------------------- fundamental
     r.method("fundamental.scores", |_: J| async {

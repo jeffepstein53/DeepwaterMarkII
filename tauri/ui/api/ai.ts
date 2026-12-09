@@ -53,6 +53,28 @@ export const ask = (env: number, text: string) => call<boolean>('ai.ask', { env,
 export const cancel = (env: number) => call<void>('ai.cancel', { env })
 export const clear = (env: number) => call<void>('ai.clear', { env })
 
+// ------------------------------------------------------------------------------------------------ the Claude window (⌘M)
+// One conversation with Claude over every page (crates/dw-ai/src/assistant.rs), through Claude Code or an API key.
+// Event: on('ai', ({ kind }) => …) kind 'chat' (messages, state) | 'chatConfig' | 'claude' (Claude Code's status).
+export interface AssistantView {
+  busy: boolean; error: string; /** "Claude Code 2.1.339 · claude-opus-5-5", "Claude API · claude-opus-5-5" */ device: string
+  count: number; from: number; messages: ChatMessage[]; activeTool: { name: string; arguments?: Record<string, unknown> } | null
+}
+export type AssistantVia = 'code' | 'api'
+export interface AssistantConfig {
+  via: AssistantVia; /** API model id */ model: string; /** Claude Code alias, '' = its default */ codeModel: string; /** '' = the model's default */ effort: string
+  hasKey: boolean; models: string[]; codeModels: string[]; efforts: string[]; claude: ClaudeStatus; /** tools Claude may call */ tools: number
+}
+export const assistantView = (from = 0) => call<AssistantView>('ai.assistant.view', { from })
+/** False when not taken (empty, or an answer is under way). */
+export const assistantAsk = (text: string) => call<boolean>('ai.assistant.ask', { text })
+export const assistantCancel = () => call<void>('ai.assistant.cancel')
+export const assistantClear = () => call<boolean>('ai.assistant.clear')
+export const assistantConfig = () => call<AssistantConfig>('ai.assistant.config')
+export const assistantSetConfig = (c: Partial<Pick<AssistantConfig, 'via' | 'model' | 'codeModel' | 'effort'>>) => call<AssistantConfig>('ai.assistant.setConfig', c)
+/** Checks the connection without asking anything (Claude Code's sign-in, or the key against the model's page). */
+export const assistantTest = () => call<{ ok: boolean; text: string }>('ai.assistant.test')
+
 // ------------------------------------------------------------------------------------------------ model hub
 export interface HubModel { id: string; downloads: number; likes: number; pipeline: string; license: string; gated: string; lastModified: string }
 export interface HubFile { path: string; size: number; sha256: string; quant: string; gguf: boolean }

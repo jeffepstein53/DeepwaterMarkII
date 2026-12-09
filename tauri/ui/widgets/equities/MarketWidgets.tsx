@@ -21,6 +21,7 @@ import {
   tw, fin, errText, money, compactNum, signedPct, fixed, signCls, isoDay, useWidgetSetting, useDaily, Msg, PERIODS, periodStart,
   periodReturn, aligned, returns, corr, std, useSorted,
 } from '../common/util'
+import { useLinked, useLinkSend } from '../links'
 
 // ------------------------------------------------------------------------------------------------ shared data
 let screenerCache: { at: number; p: Promise<ScreenerRow[]> } | null = null
@@ -57,6 +58,8 @@ function useIndex(id: IndexId | '') {
   return { index: d, err }
 }
 const INDEXES: [IndexId, string][] = [['sp500', 'S&P 500'], ['ndx', 'NASDAQ-100'], ['djia', 'DJIA']]
+/** An index id from a linked widget (links.ts), or null. */
+const asIndex = (v: string): IndexId | null => INDEXES.find((x) => x[0] === v)?.[0] ?? null
 const key = (s: string) => s.replace(/[.\-/]/g, '').toUpperCase()
 /** The screener rows of an index's members, each with its GICS sector (Wikipedia) where known. */
 function membersRows(rows: ScreenerRow[], index: Index) {
@@ -130,7 +133,7 @@ const SECTORS_INFO = 'PERFORMANCE: the 11 S&P 500 sectors through their SPDR ETF
 export function SectorsWidget({ h }: WidgetProps) {
   const [view, setView] = useWidgetSetting('view', 0)
   const [period, setPeriod] = useWidgetSetting('period', 2)
-  const [idx, setIdx] = useWidgetSetting<IndexId>('index', 'sp500')
+  const [idx, setIdx] = useLinked('index', useWidgetSetting<IndexId>('index', 'sp500'), asIndex)
   const syms = [...SECTOR_ETFS.map((x) => x[0]), 'SPY']
   const { bars, error, loading } = useDaily(view === 0 ? syms : [], 300)
   const days = PERIODS[period]?.[1] ?? 21
@@ -233,7 +236,8 @@ export function MoversWidget({ w }: WidgetProps) {
 // ================================================================================================ heat map
 const HEATMAP_INFO = 'The members of an index as rectangles sized by market value, grouped by GICS sector, coloured by the day\'s change (green up, red down, full colour at ±3%). Prices from the delayed US screener (Nasdaq).'
 export function HeatmapWidget({ h }: WidgetProps) {
-  const [idx, setIdx] = useWidgetSetting<IndexId>('index', 'sp500')
+  const [idx, setIdx] = useLinked('index', useWidgetSetting<IndexId>('index', 'sp500'), asIndex)
+  const send = useLinkSend('stock')   // a rectangle clicked: its stock to the widgets linked
   const { rows, err } = useScreener()
   const { index, err: ierr } = useIndex(idx)
   const nodes: TreeNode[] = useMemo(() => {
@@ -250,7 +254,7 @@ export function HeatmapWidget({ h }: WidgetProps) {
       right={<PillBar variant="boxed" px={10} items={INDEXES.map((x) => x[1])} current={Math.max(0, INDEXES.findIndex((x) => x[0] === idx))} onChange={(i) => setIdx(INDEXES[i][0])} />}>
       {!nodes.length ? <Msg>{err || ierr || tw('Loading…')}</Msg> : (
         <>
-          <Treemap nodes={nodes} height={Math.max(120, h - 72)} tip={(n) => {
+          <Treemap nodes={nodes} height={Math.max(120, h - 72)} onPick={send ? (n) => send(n.id) : undefined} tip={(n) => {
             const r = byId.get(n.id)
             return `${n.id} · ${r?.name ?? ''}\n${n.group}\n${tw('Price')} ${fixed(r?.price)} · ${signedPct(r?.changePct)}\n${tw('Mkt cap')} ${money(r?.marketCap)}`
           }} />

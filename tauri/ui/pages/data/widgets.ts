@@ -6,4 +6,4 @@ registerWidget({ id: 'data/macro-data', category: 'data', title: 'Macro data',
   size: { w: 20, h: 30 }, min: { w: 10, h: 16 }, load: () => import('./macro-data/MacroDataPage') })
 registerWidget({ id: 'data/technical-data', category: 'data', title: 'Technical data',
   description: 'The pairs recorded, each timeframe’s collection, the archives and the last bars with their indicators.',
-  size: { w: 20, h: 30 }, min: { w: 10, h: 16 }, load: () => import('./technical-data/TechnicalDataPage') })
+  links: { instrument: 'both' }, size: { w: 20, h: 30 }, min: { w: 10, h: 16 }, load: () => import('./technical-data/TechnicalDataPage') })

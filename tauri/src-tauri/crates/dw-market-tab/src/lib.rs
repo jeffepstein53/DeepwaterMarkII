@@ -4,12 +4,16 @@
 //! - [`technical`]: the Technical Heatmap's reads (trend, momentum, volatility, volume, structure, liquidity, radar) and
 //!   the scanner over the 127-instrument catalogue.
 //! - [`seasonality`]: calendar-slot seasonality (year paths, average path, period statistics).
+//! - [`trend`]: the trend bias (volatility-scaled returns over three horizons) of the Bias widgets.
 //!
 //! RPC methods: see `register` (typed wrappers in ui/api/analytics.ts and ui/api/seasonality.ts).
 pub mod indicators;
 pub mod liquidity;
 pub mod seasonality;
 pub mod technical;
+pub mod seasonbias;
+pub mod tot;
+pub mod trend;
 #[cfg(test)]
 mod tests;
 
@@ -100,6 +104,10 @@ pub fn register(r: &mut Registry) {
         technical::start();
         Ok(())
     });
+    // ---------------------------------------------------------------- trend bias (Bias widgets)
+    r.method("bias.tot", |a: Value| async move { Ok(tot::state(a["force"].as_bool().unwrap_or(false))) });
+    r.method("bias.seasonality", |a: Value| async move { Ok(seasonbias::state(a["force"].as_bool().unwrap_or(false))) });
+    r.method("bias.trend", |a: Value| async move { Ok(trend::state(a["force"].as_bool().unwrap_or(false))) });
     r.method("technical.state", |_: Value| async { Ok(technical::state()) });
     r.method("technical.read", |a: Symbol| async move { Ok(technical::read_one(&a.symbol).await) });
     r.method("technical.volumeSources", |a: Symbol| async move { Ok(technical::volume_sources(&a.symbol)) });

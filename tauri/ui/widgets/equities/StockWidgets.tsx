@@ -21,8 +21,10 @@ import {
   periodReturn, returns, std, rsi, sma, atr,
 } from '../common/util'
 import { useScreener } from './MarketWidgets'
+import { useLinked } from '../links'
 
-function useTicker(def = 'AAPL') { return useWidgetSetting<string>('symbol', def) }
+/** The widget's ticker, shared with the widgets linked to it by stock (links.ts). */
+function useTicker(def = 'AAPL') { return useLinked('stock', useWidgetSetting<string>('symbol', def)) }
 
 // ================================================================================================ profile
 const PROFILE_INFO = 'The company (Nasdaq\'s profile and quote summary, delayed), its key statistics (as the Charts tab\'s financials panel shows them) and technicals computed here from its daily closes:\n'

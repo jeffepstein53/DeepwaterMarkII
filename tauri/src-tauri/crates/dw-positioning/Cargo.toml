@@ -24,3 +24,4 @@ sha1 = "0.10"
 base64 = "0.21"
 # iOS: the system print sheet and viewer for the research PDFs (empty on other systems)
 dw-ios-platform = { path = "../dw-ios-platform" }
+dw-equities = { path = "../dw-equities" }

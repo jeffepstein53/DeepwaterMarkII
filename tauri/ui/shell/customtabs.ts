@@ -7,18 +7,25 @@
 // ({ id, label, widgets }): read as a tab with that one sub-tab. nav.ts TABS is kept in step with the setting
 // (syncCustomTabs), so the header, the hidden tabs, the shortcuts and the split view treat them as any other tab.
 // Presets carry them.
+// Constructors (ui/widgets/ctor) are placed like widgets; a Deck (type "ctor/deck") holds widgets of its own in `items`
+// ([{ uid, type, label? }], shown one at a time by its menu); their uids are unique on the sub-tab with the others'.
 import { useSyncExternalStore } from 'react'
 import { get, set } from '../core/settings'
 import { TABS, BUILTIN_TABS, pageId, type MainTab } from './nav'
 import { registerPage, hasPage } from './registry'
+import { isLinkKind, type Link } from '../widgets/links'
 
-export interface Placed { uid: string; type: string; x: number; y: number; w: number; h: number }
-/** A sub-tab: its widgets; `label` empty: the tab's name. */
-export interface Board { id: string; label: string; widgets: Placed[] }
+/** A widget inside a Deck: `label` empty = the widget's title. */
+export interface DeckItem { uid: string; type: string; label?: string }
+export interface Placed { uid: string; type: string; x: number; y: number; w: number; h: number; /** a Deck's widgets */ items?: DeckItem[] }
+/** A sub-tab: its widgets, and the links between them (widgets/links.ts); `label` empty: the tab's name. */
+export interface Board { id: string; label: string; widgets: Placed[]; links?: Link[] }
 export interface CustomTab { id: string; label: string; subs: Board[] }
 
 export const CUSTOM_KEY = 'ui.customTabs'
 export const BOARD = 'board'
+/** The Deck constructor's widget type (ui/widgets/ctor). */
+export const DECK = 'ctor/deck'
 export const isCustomTab = (mainId: string) => mainId.startsWith('my-')
 export const boardPage = (id: string) => pageId(id, BOARD)
 
@@ -26,7 +33,18 @@ const num = (v: unknown, lo: number, hi: number, def: number) => (typeof v === '
 
 /** The custom tabs saved (a setting edited by hand: what can be read of it). */
 export function customTabs(): CustomTab[] {
-  const v = get<unknown>(CUSTOM_KEY, [])
+  return readTabs(get<unknown>(CUSTOM_KEY, []))
+}
+/** A sub-tab's widgets and its links between two of them (a widget gone takes its links; the same link once). */
+function placedAndLinks(widgets: Placed[], v: unknown): { widgets: Placed[]; links?: Link[] } {
+  const here = new Set(widgets.map((p) => p.uid))
+  const seen = new Set<string>()
+  const links = (Array.isArray(v) ? v : []).filter((l: any) => l && isLinkKind(l.kind) && here.has(l.a) && here.has(l.b) && l.a !== l.b)
+    .map((l: any): Link => ({ kind: l.kind, a: l.a, b: l.b }))
+    .filter((l) => { const k = `${l.kind}|${[l.a, l.b].sort().join('|')}`; return !seen.has(k) && !!seen.add(k) })
+  return links.length ? { widgets, links } : { widgets }
+}
+function readTabs(v: unknown): CustomTab[] {
   if (!Array.isArray(v)) return []
   const seen = new Set<string>()
   const out: CustomTab[] = []
@@ -34,11 +52,15 @@ export function customTabs(): CustomTab[] {
     if (!x || typeof x.id !== 'string' || !isCustomTab(x.id) || seen.has(x.id)) continue
     seen.add(x.id)
     const uids = new Set<string>()
-    const widgets = (v: unknown): Placed[] => (Array.isArray(v) ? v : []).filter((p: any) => p && typeof p.type === 'string' && typeof p.uid === 'string' && !uids.has(p.uid) && uids.add(p.uid))
-      .map((p: any) => ({ uid: p.uid, type: p.type, x: num(p.x, 0, 23, 0), y: num(p.y, 0, 10000, 0), w: num(p.w, 1, 24, 6), h: num(p.h, 1, 200, 8) }))
+    const fresh = (p: any) => p && typeof p.type === 'string' && typeof p.uid === 'string' && !uids.has(p.uid) && !!uids.add(p.uid)
+    const deckItems = (v: unknown): DeckItem[] => (Array.isArray(v) ? v : []).filter((it: any) => fresh(it) && !it.type.startsWith('ctor/'))
+      .map((it: any) => ({ uid: it.uid, type: it.type, ...(typeof it.label === 'string' && it.label.trim() ? { label: it.label.trim().slice(0, 40) } : {}) }))
+    const widgets = (v: unknown): Placed[] => (Array.isArray(v) ? v : []).filter(fresh)
+      .map((p: any) => ({ uid: p.uid, type: p.type, x: num(p.x, 0, 23, 0), y: num(p.y, 0, 10000, 0), w: num(p.w, 1, 24, 6), h: num(p.h, 1, 200, 8),
+        ...(p.type === DECK ? { items: deckItems(p.items) } : {}) }))
     const ids = new Set<string>()
     const subs: Board[] = (Array.isArray(x.subs) ? x.subs : []).filter((b: any) => b && typeof b.id === 'string' && /^[a-z0-9-]{1,40}$/.test(b.id) && !ids.has(b.id) && ids.add(b.id))
-      .map((b: any) => ({ id: b.id, label: typeof b.label === 'string' ? b.label.trim().slice(0, 40) : '', widgets: widgets(b.widgets) }))
+      .map((b: any) => ({ id: b.id, label: typeof b.label === 'string' ? b.label.trim().slice(0, 40) : '', ...placedAndLinks(widgets(b.widgets), b.links) }))
     // the first version's one board
     if (!subs.length) subs.push({ id: BOARD, label: '', widgets: widgets(x.widgets) })
     out.push({ id: x.id, label: typeof x.label === 'string' && x.label.trim() ? x.label.trim().slice(0, 40) : 'My tab', subs })
@@ -109,9 +131,46 @@ export function renameTab(id: string, label: string) {
   if (!l) return
   save(customTabs().map((c) => (c.id === id ? { ...c, label: l } : c)))
 }
-export function deleteTab(id: string) { save(customTabs().filter((c) => c.id !== id)) }
+/** Deletes a tab and its widgets; the last TRASH_MAX deleted are kept to be brought back (restoreTab). */
+export function deleteTab(id: string) {
+  const c = customTab(id)
+  if (c) set(TRASH_KEY, [{ tab: c, deleted: Date.now() }, ...deletedTabs().filter((d) => d.tab.id !== id)].slice(0, TRASH_MAX))
+  save(customTabs().filter((x) => x.id !== id))
+}
+
+/** The deleted tabs kept (setting `ui.customTabsTrash`: [{ tab, deleted }], newest first): the + list's backup brings
+ *  one back whole, sub-tabs and widgets. Not in the presets: a preset loaded does not empty it. */
+export const TRASH_KEY = 'ui.customTabsTrash'
+export const TRASH_MAX = 5
+export interface DeletedTab { tab: CustomTab; deleted: number }
+export function deletedTabs(): DeletedTab[] {
+  const v = get<unknown>(TRASH_KEY, [])
+  if (!Array.isArray(v)) return []
+  const out: DeletedTab[] = []
+  for (const d of v as any[]) {
+    const tab = d ? readTabs([d.tab])[0] : undefined
+    if (tab && !out.some((x) => x.tab.id === tab.id)) out.push({ tab, deleted: typeof d.deleted === 'number' ? d.deleted : 0 })
+  }
+  return out.slice(0, TRASH_MAX)
+}
+/** Brings a deleted tab back at the end of the custom tabs, as it was; its first page id (null: no longer kept). */
+export function restoreTab(id: string): string | null {
+  const list = deletedTabs()
+  const d = list.find((x) => x.tab.id === id)
+  if (!d) return null
+  const rest = list.filter((x) => x !== d)
+  set(TRASH_KEY, rest.length ? rest : null)
+  // the id taken again since (a preset that had the tab): the tab comes back under a new one
+  const tab = customTab(id) ? { ...d.tab, id: newId('my-') } : d.tab
+  save([...customTabs(), tab])
+  return pageId(tab.id, tab.subs[0].id)
+}
 export function setWidgets(id: string, sub: string, widgets: Placed[]) {
   set(CUSTOM_KEY, customTabs().map((c) => (c.id === id ? { ...c, subs: c.subs.map((b) => (b.id === sub ? { ...b, widgets } : b)) } : c)))
+}
+/** A sub-tab's links (widgets/links.ts). */
+export function setLinks(id: string, sub: string, links: Link[]) {
+  set(CUSTOM_KEY, customTabs().map((c) => (c.id === id ? { ...c, subs: c.subs.map((b) => (b.id === sub ? { ...b, links: links.length ? links : undefined } : b)) } : c)))
 }
 export const newUid = () => newId('w')
 /** A custom tab's next free sub-tab name: "Sub-tab 2", "Sub-tab 3"… */

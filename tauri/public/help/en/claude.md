@@ -2,6 +2,25 @@
 
 Deepwater can let your own Claude (Claude Code or Claude Desktop) read what its pages show, so you can ask Claude about the markets, the calendar or the central banks while Deepwater is open. It is read only: Claude can look, never act. This chapter is not a tab of the header: it is reached from the **?**. Claude Code used as a model inside the AI tab's environments is described in the **AI** chapter.
 
+## The Claude window
+
+### Opening it
+
+**⌘M** (Ctrl+M on Windows and Linux; the key can be changed in Options › Keymap, and the Window menu has the item on the Mac) opens a window to talk with Claude over any page. It floats over the page, which stays usable around it: drag its title to move it, its bottom-right corner to resize it; it reopens where you left it. **⌘M** again, or **Esc**, closes it while it has the focus; an answer being written goes on, and the conversation is kept until you clear it with the bin. On a phone it fills the screen.
+
+### What Claude reads
+
+Claude answers from Deepwater's data, read through the same tools as in Claude Desktop (markets, news, calendar, economy, positioning, the page you have open), plus your trading journal. Each tool it calls appears as a **TOOL** line in the conversation. It has no other tool: no web, no files, no orders; at most 24 tool calls a question. Its reasoning, when the model shows one, is folded under **REASONING**.
+
+### Setting up the connection
+
+The gear opens the settings in place of the conversation:
+
+- **Claude Code**: your Claude subscription, through the `claude` program installed on this computer, with your own sign-in. Deepwater keeps no key. The line below says whether it is installed and signed in.
+- **API key**: Deepwater calls the Claude API with your own key, created on platform.claude.com and billed per token by Anthropic. The key is kept with the Sources tab's keys and never shown again (**Replace**, **Remove**).
+
+**MODEL** chooses the model (with a key, Opus 5.5 is the recommended one), **EFFORT** how deeply it thinks (more effort: deeper, slower and dearer answers). **CHECK THE CONNECTION** tests the sign-in or the key without asking anything. **WHAT IS SENT** recalls what leaves your computer: your messages and the data Claude's tools read to answer them go to Anthropic.
+
 ## Switching it on
 
 ### In the AI tab

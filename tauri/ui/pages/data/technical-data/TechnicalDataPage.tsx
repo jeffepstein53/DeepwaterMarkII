@@ -21,6 +21,8 @@ import { ArchivesView, CollectionView } from './Collection'
 import { FootprintPanel, modesOf } from './FootprintPanel'
 import { Confirm, PairDialog } from './PairDialog'
 import { footprintState, int, num, stateOf, tr, trn, when } from './common'
+import { instruments } from '../../../core/quotes'
+import { useLinked } from '../../../widgets/links'
 
 // The order flow panel's minimum height in the two-column layout: the Qt FootprintPanel's minimumSizeHint, which its
 // QVBoxLayout honours before the 1:1 stretch (measured at 1600x640: Last bars 214 px, Order flow 278 px). Taller
@@ -120,6 +122,29 @@ export default function TechnicalDataPage() {
   useEffect(() => { if (market && active) tdBars(market, tf, 300).then(setBars).catch(() => setBars(null)) }, [market, tf, barsRev, active])
 
   const pick = (m: string) => { setMarket(m); set('technicaldata.pair', m) }
+  // on a custom tab, shared with the widgets linked to it by instrument (widgets/links.ts): a recorded pair as the
+  // instruments list names it (DUKASCOPY:EURUSD is EURUSD, BINANCE:BTCUSDT is BTCUSD); one not recorded is turned down,
+  // one received before the pairs are read waits for them
+  const [known, setKnown] = useState<Map<string, string>>(new Map())
+  useEffect(() => { instruments().then((l) => setKnown(new Map(l.map((i) => [i.symbol, i.category])))).catch(() => {}) }, [])
+  const symOf = (m: string) => {
+    if (m.startsWith('DUKASCOPY:')) { const s = m.slice(10); return known.get(s) === 'Forex' ? s : '' }
+    if (m.startsWith('BINANCE:') && m.endsWith('USDT')) { const s = m.slice(8, -1); return known.get(s) === 'Crypto' ? s : '' }
+    return ''
+  }
+  const marketOf = (s: string) => (view?.pairs ?? []).map((x) => x.market).find((m) => symOf(m) === s) ?? ''
+  const waiting = useRef('')
+  const loaded = !!view && known.size > 0
+  const [, pickLinked] = useLinked('instrument', [symOf(market), (s: string) => { const m = marketOf(s); if (m) pick(m); else if (!loaded) waiting.current = s }],
+    (s) => (!loaded || marketOf(s) ? s : null))
+  useEffect(() => {
+    if (!loaded || !waiting.current) return
+    const m = marketOf(waiting.current)
+    waiting.current = ''
+    if (m && m !== market) pick(m)
+  }, [loaded, view])
+  // the pair picked in the bar: sent when it has an instrument of the list, else only picked
+  const pickPair = (m: string) => { const s = symOf(m); if (s && marketOf(s) === m) pickLinked(s); else pick(m) }
   const v = view
   const fx = !!v?.forex
   const paused = !!v?.paused
@@ -160,7 +185,7 @@ export default function TechnicalDataPage() {
     <Panel title={tr('Collection')} className="td-left" right={phone ? null : buttons}
       info={tr('Closed bars of each pair you record: its timeframes, from its first day or a day you choose, and its indicators (SETTINGS; + PAIR for another). Crypto: Binance\'s public klines, caught up at launch and kept up every minute; a hole is asked for once more, what stays is the exchange\'s own outage. Forex: Dukascopy\'s bid prices, the day cut at 17:00 New York; Dukascopy publishes a day once it is over, so the newest bars are yesterday\'s; no bar on weekends. Indicators are Charts\' engine, on each series\' whole history.')}>
       {phone ? <div className="td-tools">{buttons}</div> : null}
-      {pairs.length ? <PillBar items={pairs.map((x) => x.label)} current={Math.max(0, pairs.findIndex((x) => x.market === market))} onChange={(i) => pick(pairs[i].market)} px={phone ? 14 : 11} /> : null}
+      {pairs.length ? <PillBar items={pairs.map((x) => x.label)} current={Math.max(0, pairs.findIndex((x) => x.market === market))} onChange={(i) => pickPair(pairs[i].market)} px={phone ? 14 : 11} /> : null}
       <div className="td-market">{summary}</div>
       {market && v ? <CollectionView rows={v.rows} collecting={v.collecting} /> : null}
       {v?.archives.length ? <ArchivesView rows={v.archives} collecting={v.archiveCollecting} /> : null}

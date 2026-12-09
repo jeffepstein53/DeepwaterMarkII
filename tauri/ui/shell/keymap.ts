@@ -39,6 +39,7 @@ export const ACTIONS: Action[] = [
   { id: 'split', label: () => kt('Split view'), defaults: ['Mod+B'], menu: 'split' },
   { id: 'close-pane', label: () => (macMenu ? kt('Close the framed half (split view), otherwise quit') : kt('Close the framed half (split view)')), defaults: ['Mod+Q'], menu: 'quit' },
   { id: 'widgets', label: () => kt('Widget panel of your own tab (edit mode)'), defaults: ['Mod+W'] },
+  { id: 'claude', label: () => kt('Claude window (chat)'), defaults: ['Mod+M'], menu: 'claude' },
   { id: 'options', label: () => kt('Options'), defaults: ['Mod+,'], menu: 'settings' },
   { id: 'help', label: () => kt('Documentation'), defaults: ['F1', 'Mod+?'], menu: 'help' },
   { id: 'zoom.in', label: () => kt('Zoom in'), defaults: isIOS ? [] : ['Mod+=', 'Mod++'], menu: 'zoom-in' },
@@ -120,7 +121,7 @@ function split(combo: string): { mods: string[]; key: string } {
 }
 
 const RESERVED = ['Mod+C', 'Mod+V', 'Mod+X', 'Mod+Z', 'Shift+Mod+Z', 'Mod+A',
-  ...(isMac ? ['Mod+H', 'Alt+Mod+H', 'Mod+M', 'Ctrl+Mod+F', 'Mod+Tab', 'Mod+Space'] : ['Mod+Y', 'Alt+F4'])]
+  ...(isMac ? ['Mod+H', 'Alt+Mod+H', 'Ctrl+Mod+F', 'Mod+Tab', 'Mod+Space'] : ['Mod+Y', 'Alt+F4'])]
 /** Why a combination cannot be a shortcut, or null when it can. */
 export function refusal(combo: string): string | null {
   const { mods, key } = split(combo)

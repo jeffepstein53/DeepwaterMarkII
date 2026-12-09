@@ -7,6 +7,7 @@
 //!   `Deepwater --mcp-stdio`
 //! - blind / evaluation: blind trials, the evaluation protocol, the knowledge probe, the forward test
 //! The interface's methods are "ai.*" (ui/api/ai.ts); pushes on the event "ai" {kind, env?}.
+pub mod assistant;
 pub mod blind;
 pub mod claudecode;
 pub mod clock;
@@ -223,6 +224,20 @@ pub fn register(r: &mut Registry) {
         key_name: "huggingface".into(),
         ..Default::default()
     });
+    // the Claude window with the user's own API key (assistant.rs); nothing is sent before a question
+    r.source(Source {
+        id: assistant::SOURCE_ID.into(),
+        publisher: "Anthropic (Claude API)".into(),
+        hosts: vec![assistant::HOST.into()],
+        access: Access::Key,
+        key_name: assistant::SOURCE_ID.into(),
+        pace_ms: 0,
+        parallel: 4,
+        data: "The Claude window (Cmd+M) when it is set to an API key: the conversation, and the Deepwater data Claude's tools read to answer it, are sent to Claude".into(),
+        terms: "The user's own API key (platform.claude.com › API keys), billed per token by Anthropic under its commercial terms; nothing is sent until a question is asked in the window".into(),
+        pages: vec!["ai/models".into()],
+        ..Default::default()
+    });
     for t in tools::all() {
         r.tool(t);
     }
@@ -371,6 +386,20 @@ pub fn register(r: &mut Registry) {
         claudecode::set_effort(&a.alias);
         Ok(())
     });
+    // ------------------------------------------------------------------------------------------- the Claude window
+    r.method("ai.assistant.view", |a: EnvArg| async move { Ok(assistant::view(a.from)) });
+    r.method("ai.assistant.ask", |a: EnvArg| async move { Ok(assistant::ask(&a.text)) });
+    r.method("ai.assistant.cancel", |_: Value| async {
+        assistant::cancel();
+        Ok(())
+    });
+    r.method("ai.assistant.clear", |_: Value| async { Ok(assistant::clear()) });
+    r.method("ai.assistant.config", |_: Value| async { Ok(assistant::config()) });
+    r.method("ai.assistant.setConfig", |a: Value| async move {
+        assistant::set_config(&a);
+        Ok(assistant::config())
+    });
+    r.method("ai.assistant.test", |_: Value| async { Ok(assistant::test().await) });
     r.method("ai.mcp.state", |_: Value| async { Ok(mcp_view()) });
     r.method("ai.mcp.setExternal", |a: ClaudeArg| async move {
         mcp_server::set_external_enabled(a.on);

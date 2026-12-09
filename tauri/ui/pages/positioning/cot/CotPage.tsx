@@ -11,12 +11,25 @@ import { t, lang as uiLang } from '../../../core/i18n'
 import { Flag } from '../../../kit/Flag'
 import { cot, type CotHistory, type CotMarket, type CotPrice } from '../../../api/positioning'
 import { PkPage, Footer, Segmented, SectionHeading, useWidth } from '../kit/kit'
+import { useLinked } from '../../../widgets/links'
 import { PricePanel, SplitPanel, DonutPanel, NetChart, ReportTable, SectorPanel, StatsPanel, ReadPanel, readHeight, PHONE_PITCH } from './panels'
 
 const tp = (s: string, ...a: unknown[]) => t('positioning', s, ...a)
 const CLASSES = ['fx', 'commodities', 'indices']
 const RANGE_WEEKS = [26, 52, 104, 156]
 type R = [number, number, number, number]
+/** The CFTC markets and their instrument of the instruments list (widgets/links.ts), with their class: a pair is its
+ *  currency's contract only against USD (as cot.marketForSymbol), the dollar's is the Dollar index. */
+const LINKED: [string, string, string][] = [
+  ['USD', 'DXY', 'fx'], ['EUR', 'EURUSD', 'fx'], ['GBP', 'GBPUSD', 'fx'], ['JPY', 'USDJPY', 'fx'], ['CHF', 'USDCHF', 'fx'], ['CAD', 'USDCAD', 'fx'],
+  ['AUD', 'AUDUSD', 'fx'], ['NZD', 'NZDUSD', 'fx'],
+  ['GOLD', 'XAUUSD', 'commodities'], ['SILVER', 'XAGUSD', 'commodities'], ['COPPER', 'COPPER', 'commodities'], ['WTI', 'WTI', 'commodities'],
+  ['NATGAS', 'NATGAS', 'commodities'], ['CORN', 'CORN', 'commodities'], ['WHEAT', 'WHEAT', 'commodities'], ['SOY', 'SOYBEAN', 'commodities'],
+  ['ES', 'SPX', 'indices'], ['NQ', 'NDX', 'indices'], ['YM', 'DOW', 'indices'], ['RTY', 'RUT', 'indices'], ['NIKKEI', 'NIKKEI', 'indices'],
+  ['VIX', 'VIX', 'indices'], ['BTC', 'BTCUSD', 'indices'],
+]
+const symOfCot = (id: string) => LINKED.find((x) => x[0] === id)?.[1] ?? ''
+const cotOfSym = (s: string) => LINKED.find((x) => x[1] === s)
 
 export default function CotPage() {
   useThemeRevision()
@@ -82,11 +95,19 @@ export default function CotPage() {
     cot.price(market.id, fx && mode === 0).then((p) => { if (n === priceReq.current) { setPrice(p); setPriceLoading(false) } })
       .catch(() => { if (n === priceReq.current) setPriceLoading(false) })
   }, [market?.id, mode])
+  // on a custom tab, shared with the widgets linked to it by instrument (widgets/links.ts): an instrument with a CFTC
+  // contract here (EURUSD: EUR, XAUUSD: GOLD, SPX: ES…); a cross, or a market without one, is turned down
+  const [, pickLinked] = useLinked('instrument', [symOfCot(marketId), (s: string) => {
+    const x = cotOfSym(s)
+    if (!x) return
+    setMarketId(x[0]); setCls(all.find((m) => m.id === x[0])?.assetClass ?? x[2])
+  }], (s) => { const x = cotOfSym(s); return x && (!all.length || all.some((m) => m.id === x[0])) ? s : null })
+  const pickMarket = (id: string) => { const s = symOfCot(id); if (s) pickLinked(s); else setMarketId(id) }
   const pickClass = (i: number) => {
     const c = CLASSES[i]
     setCls(c)
     const ms = all.filter((m) => m.assetClass === c)
-    if (ms.length && !ms.find((m) => m.id === marketId)) setMarketId(ms[0].id)
+    if (ms.length && !ms.find((m) => m.id === marketId)) pickMarket(ms[0].id)
   }
 
   // ------------------------------------------------------------------------ layout
@@ -101,7 +122,7 @@ export default function CotPage() {
       {markets.map((m, i) => {   // Qt widths: text + 33 with a flag (text at 27 px), text + 16 without; phone + 8
         const on = m.id === marketId, hov = i === hoverMk
         return (
-          <button key={m.id} onClick={() => setMarketId(m.id)} onMouseEnter={() => setHoverMk(i)} onMouseLeave={() => setHoverMk(-1)}
+          <button key={m.id} onClick={() => pickMarket(m.id)} onMouseEnter={() => setHoverMk(i)} onMouseLeave={() => setHoverMk(-1)}
             style={{ height: phone ? 32 : 25, display: 'inline-flex', alignItems: 'center', gap: 4, padding: m.flagCode ? `0 ${phone ? 13 : 5}px 0 6px` : `0 ${phone ? 16 : 8}px 0 6px`, boxSizing: 'border-box', borderRadius: 2, cursor: 'pointer',
               border: `1px solid ${on ? map('#43381e') : hov ? map('#3d3a26') : map('#2b2a1a')}`, background: on ? map('#302404') : 'transparent',
               font: '11px var(--mono)', color: on ? map('#d5c788') : map('#a09d94'), whiteSpace: 'nowrap' }}>

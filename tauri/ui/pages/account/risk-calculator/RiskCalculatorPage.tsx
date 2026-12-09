@@ -19,6 +19,7 @@ import {
   c, M, mono, chart, cond, condW, setFont, textW, text, textIn, elide, rect, A, ccySymbol, trimNum, unitLabel, tagLabel, roundRect,
   wrapHeight, compact, drawLine, type Font, type R,
 } from '../kit'
+import { useLinked } from '../../../widgets/links'
 
 const TITLE_H = 37
 let mctx: CanvasRenderingContext2D | null = null
@@ -178,19 +179,22 @@ export default function RiskCalculatorPage() {
   const q = quotes.get(sym)
   // levels prefilled from the live price: FX 50 pips, others 0.5% rounded to a readable step; target at twice the stop
   useEffect(() => {
-    if (prefilled.current || touched.current || !q || q.price == null) return
+    // not before the instruments are read: until then `sym` stands in as EURUSD (its price would fill the levels)
+    if (prefilled.current || touched.current || !cat || !q || q.price == null) return
     const dec = sp.decimals
     let dist: number
     if (sp.tag === 'FX') dist = sp.pip * 50
     else { const raw = q.price * 0.005; const mag = Math.pow(10, Math.floor(Math.log10(raw))); dist = Math.round(raw / mag * 2) / 2 * mag }
     setEntry(fixed(q.price, dec)); setStop(fixed(q.price - dist, dec)); setTp(fixed(q.price + 2 * dist, dec))
     prefilled.current = true
-  }, [q?.price, sym])
+  }, [q?.price, sym, !!cat])
   const pick = (s: string) => {
     setSymbol(s); setSetting('account.risk.instrument', s)
     touched.current = false; prefilled.current = false
     setEntry(''); setStop(''); setTp('')
   }
+  // on a custom tab, shared with the widgets linked to it by instrument (widgets/links.ts): one of its list (any while the list loads: it falls back to EURUSD if unknown)
+  const [, pickLinked] = useLinked('instrument', [symbol, pick], (v) => (!cat ? v : findInstrument(cat.list, v)?.symbol ?? null))
   const rate = cat ? fxRate(cat.list, quotes, sp.quoteCcy, ccy) : NaN
   const m = useMemo<Calc>(() => {
     const numOf = (s: string) => (s.trim() ? parseNumber(s, true) : NaN)
@@ -386,7 +390,7 @@ export default function RiskCalculatorPage() {
                 g.fillStyle = onAccent(); textIn(g, on, A.C, cash ? curSym : '%')
                 g.fillStyle = hovOff ? M('#f0d040') : M('#55514b'); textIn(g, off, A.C, cash ? '%' : curSym)
               }} />
-            {cat ? <Picker items={cat.items} symbol={sym} open={open} setOpen={setOpen} onPick={pick} box={L.picker} compactMode={phone} /> : null}
+            {cat ? <Picker items={cat.items} symbol={sym} open={open} setOpen={setOpen} onPick={pickLinked} box={L.picker} compactMode={phone} /> : null}
           </div>
           <PaintPanel box={L.pos} title={t('account', 'POSITION')} titleColor={M('#6b665a')} titlePx={9} titleSp={2.8} deps={[m, sp, phone]} paint={(g, r) => {
             const step = r.w * 0.328

@@ -8,6 +8,7 @@
 // Titles and descriptions are English; t('widgets', …) translates them.
 import { createContext, lazy, useContext, type ComponentType, type LazyExoticComponent } from 'react'
 import { usePage } from '../core/page'
+import type { LinkKind, LinkMode } from './links'
 
 /** The custom tab's grid: columns across its width, and the height of one row (px). */
 export const GRID_COLS = 24
@@ -24,6 +25,8 @@ export interface WidgetDef {
   size: { w: number; h: number }
   min: { w: number; h: number }
   load: () => Promise<{ default: ComponentType<WidgetProps> }>
+  /** the kinds it can be linked by on a custom tab, and how (ui/widgets/links.ts) */
+  links?: Partial<Record<LinkKind, LinkMode>>
 }
 
 /** A section of the widget panel that is not a header tab (the Bias widgets): shown before the tabs' sections. */
@@ -51,7 +54,7 @@ export function widgetComponent(id: string): LazyExoticComponent<ComponentType<W
 }
 
 /** The widget being drawn: its instance id on its tab ('' on a built-in page, which draws the same widgets). */
-export const WidgetContext = createContext<{ uid: string }>({ uid: '' })
+export const WidgetContext = createContext<{ uid: string; /** its groups' bus channels (links.ts) */ links?: Partial<Record<LinkKind, string>> }>({ uid: '' })
 /** An owner name for the Rust services a widget keeps alive (wire.setActive, centralbanks.setActive…): one per widget
  *  instance, so two instances (or the page and a custom tab) hold and let go of them on their own. */
 export function useWidgetOwner(name: string): string {
