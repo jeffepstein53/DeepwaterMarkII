@@ -219,6 +219,27 @@ export function applyTheme() {
   st.setProperty('--on-accent', onAccent())
   st.colorScheme = isDark() ? 'dark' : 'light'
   document.body.style.background = p.bg
+  // the launch splash's colours for the next start (index.html, read by public/splash.js before the first paint)
+  try { localStorage.setItem(SPLASH_KEY, JSON.stringify(splashColors())) } catch { /* storage off: the default colours */ }
+}
+
+/** Where the launch splash's colours are kept (public/splash.js reads the same key). */
+export const SPLASH_KEY = 'dw.splash'
+/** The launch splash's colours (index.html's --sp-* variables) from the current theme: the page and the tile in the
+ *  theme's background, the globe and its ocean in its accent (as the logo was drawn), the name in its accent text. */
+export function splashColors(): Record<string, string> {
+  const p = pal(), dark = isDark(), a = p.accent, bg = p.bg
+  const shade = (t: number) => mix(bg, dark ? '#000000' : p.text, t)
+  const light = (t: number) => mix(bg, dark ? p.text : '#ffffff', t)
+  return {
+    '--sp-page-hi': light(dark ? 0.06 : 0.5), '--sp-page': bg, '--sp-page-lo': shade(dark ? 0.6 : 0.05),
+    '--sp-tile-top': light(dark ? 0.09 : 0.75), '--sp-tile-bottom': shade(dark ? 0.35 : 0.06),
+    '--sp-hair': dark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.08)',
+    '--sp-sphere-0': mix(bg, a, dark ? 0.32 : 0.1), '--sp-sphere-1': mix(bg, a, dark ? 0.14 : 0.2), '--sp-sphere-2': mix(bg, a, dark ? 0.05 : 0.3),
+    '--sp-sea-0': a, '--sp-sea-1': mix(a, dark ? '#000000' : p.text, dark ? 0.45 : 0.3),
+    '--sp-glow': a, '--sp-wave': mix(a, '#ffffff', dark ? 0.75 : 0.85),
+    '--sp-grid': mix(a, p.text, dark ? 0.45 : 0.25), '--sp-rim': a, '--sp-word': dark ? p.accentText : mix(a, p.text, 0.35),
+  }
 }
 
 // ------------------------------------------------------------------------------------------------- helpers

@@ -13,6 +13,9 @@ import './widgets'
 import { App, initialPage } from './App'
 import { syncCustomTabs } from './shell/customtabs'
 
+// the launch splash (index.html) ends by itself in 1.45 s (CSS); taken out of the page once it has
+setTimeout(() => document.getElementById('dw-splash')?.remove(), 1500)
+
 async function start() {
   startupMark('modules')
   // the page hooks and the settings at once (two independent calls); the first page's code as soon as the settings
