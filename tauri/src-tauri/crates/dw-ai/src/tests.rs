@@ -48,6 +48,29 @@ fn external_text_is_marked_and_defused() {
     let _ = json!({});
 }
 
+#[tokio::test]
+async fn a_panicking_tool_answers_an_error() {
+    let t: &'static ToolDef = Box::leak(Box::new(ToolDef::new("panics", "read_data", "", json!({}), |_a, _c| async move {
+        let v = "2024年3月1日";
+        dw_core::tools::ToolResult::ok(v[..5].to_string()) // a byte cut inside 年
+    })));
+    let r = clock::run(t, json!({}), clock::caller(-1, "test"), &crate::blind::Mask::default()).await;
+    assert!(!r.ok);
+    assert!(r.text.starts_with("error: the tool panics failed inside Deepwater"), "{}", r.text);
+}
+
+#[test]
+fn int_arg_reads_decimal_strings_and_defaults_on_words() {
+    use crate::tools::int_arg;
+    let a = json!({ "a": "20.0", "b": "twenty", "c": 7.9, "d": " 12 ", "e": "" });
+    assert_eq!(int_arg(&a, "a", 5, 1, 100), 20);
+    assert_eq!(int_arg(&a, "b", 5, 1, 100), 5);
+    assert_eq!(int_arg(&a, "c", 5, 1, 100), 7);
+    assert_eq!(int_arg(&a, "d", 5, 1, 100), 12);
+    assert_eq!(int_arg(&a, "e", 5, 1, 100), 5);
+    assert_eq!(int_arg(&a, "missing", 5, 1, 100), 5);
+}
+
 /// The intent of the Qt app's tools/check_asof_leaks.py: the AsOf tools answer the same at a moment whatever future is
 /// stored after it (random bars added after the moment change nothing), and a tool that ignores the clock (the planted
 /// leak: the same call without the clock) is caught by the same comparison. Runs in the test binary's own temp profile.

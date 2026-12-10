@@ -6,8 +6,9 @@ import { usePageActive } from '../../core/page'
 
 let listP: Promise<Session[]> | null = null
 let clockP: Promise<unknown> | null = null
-export const sessionList = () => (listP ??= api.list())
-export const clockReady = () => (clockP ??= loadClock().catch(() => null))
+// a failed load is asked again next time, not kept
+export const sessionList = () => (listP ??= api.list().catch((e) => { listP = null; throw e }))
+export const clockReady = () => (clockP ??= loadClock().catch(() => { clockP = null; return null }))
 
 /** Session list + clock, loaded once. */
 export function useSessionList(): { list: Session[]; ready: boolean } {

@@ -214,7 +214,8 @@ fn save_retention(m: &FlowMarket, st: &mut State) {
     }
 }
 fn retention_of(dir: &std::path::Path) -> i64 {
-    std::fs::read_to_string(dir.join(RETENTION_FILE)).ok().and_then(|s| s.trim().parse::<i64>().ok()).filter(|d| *d > 0).unwrap_or(0)
+    // clamped as the days asked for (open/hold): a hand-edited huge number put the cut out of chrono's range
+    std::fs::read_to_string(dir.join(RETENTION_FILE)).ok().and_then(|s| s.trim().parse::<i64>().ok()).filter(|d| *d > 0).map(|d| d.min(3650)).unwrap_or(0)
 }
 /// At start: every market's folder under <data>/charts/depth pruned with its saved days (default_days without one), so
 /// the folders of markets no longer opened don't keep every hour recorded. Blocking file work. Returns the files deleted.
@@ -388,6 +389,23 @@ mod writer_tests {
         assert!(b.error.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn prune_survives_odd_names_and_huge_retentions() {
+        let dir = std::env::temp_dir().join(format!("dw-hm-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in ["2026-11-01T10.dwhm", "2026-11-01T1é.dwhm", "x.dwhm", "2026-11-18T05.dwhm"] {
+            std::fs::write(dir.join(n), b"").unwrap();
+        }
+        std::fs::write(dir.join(RETENTION_FILE), "9223372036854775807\n").unwrap();
+        assert_eq!(retention_of(&dir), 3650);
+        let now = chrono::DateTime::parse_from_rfc3339("2026-11-18T12:00:00Z").unwrap().timestamp_millis();
+        assert_eq!(prune(&dir, i64::MAX, now), 0, "ten years kept: nothing deleted, no panic");
+        assert_eq!(prune(&dir, 7, i64::MIN), 0, "a cut out of range deletes nothing");
+        assert_eq!(prune(&dir, 7, now), 1); // only 2026-11-01; the odd names are left
+        assert!(dir.join("2026-11-01T1é.dwhm").exists() && dir.join("x.dwhm").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// The records with from_ms ≤ time < to_ms in the hourly files of dir, in time order (files of another tick size left out).
@@ -419,12 +437,15 @@ pub fn load_range(dir: &std::path::Path, from_ms: i64, to_ms: i64, head: Option<
 }
 /// Deletes the hourly files older than keep_days (by their name).
 pub fn prune(dir: &std::path::Path, keep_days: i64, now: i64) -> usize {
-    let cut = file_name(now - keep_days * 86_400_000);
+    let cut = file_name(now.saturating_sub(keep_days.clamp(1, 3650) * 86_400_000));
+    // by the date-hour prefix (YYYY-MM-DDTHH); get(): a cut out of range is empty and a stray name may hold a
+    // multi-byte character within those 13 bytes, where a slice panics
+    let Some(cut) = cut.get(..13) else { return 0 };
     let mut n = 0;
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            if name.ends_with(".dwhm") && name.len() >= 13 && name[..13] < cut[..13] && std::fs::remove_file(e.path()).is_ok() {
+            if name.ends_with(".dwhm") && name.get(..13).is_some_and(|h| h < cut) && std::fs::remove_file(e.path()).is_ok() {
                 n += 1;
             }
         }
@@ -497,7 +518,7 @@ async fn socket_loop(sh: Arc<Shared>) {
     let mut fails = 0u32;
     loop {
         sh.state.lock().feed = "connecting";
-        let mut opened = false;
+        let (mut opened, mut stable) = (false, false);
         for url in &urls {
             let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
             if dw_core::sources::is_host_disabled(&host) {
@@ -517,7 +538,7 @@ async fn socket_loop(sh: Arc<Shared>) {
                 sync.reset(book);
                 st.want_snapshot = true;
             }
-            fails = 0;
+            let up_since = std::time::Instant::now();
             let (mut tx, mut rx) = ws.split();
             let mut ping = tokio::time::interval(Duration::from_secs(30));
             let renew = tokio::time::sleep(Duration::from_secs((23 * 60 + 50) * 60));
@@ -534,6 +555,9 @@ async fn socket_loop(sh: Arc<Shared>) {
                     _ = &mut renew => break,
                 }
             }
+            // the backoff starts over only after a minute up: a host that takes the connection and drops it at once
+            // (over Binance's connection limit) is not asked again every second, which would keep it over
+            stable = up_since.elapsed() >= Duration::from_secs(60);
             break;
         }
         {
@@ -542,7 +566,9 @@ async fn socket_loop(sh: Arc<Shared>) {
             let State { sync, book, .. } = &mut *st;
             sync.reset(book);
         }
-        if !opened {
+        if opened && stable {
+            fails = 0;
+        } else {
             fails += 1;
         }
         tokio::time::sleep(Duration::from_millis(60_000u64.min(1000u64 << fails.min(6)))).await;

@@ -1141,7 +1141,9 @@ fn fact_num(v: f64) -> String {
 fn period_text(ms: i64, freq: &str) -> String {
     let t = Utc.timestamp_millis_opt(ms).single().unwrap_or_default();
     match freq {
-        "A" => t.format("%Y").to_string(),
+        // "2024 (year)", not a bare "2024": blind trials shift the years of the marked forms only (blind.rs year_re), and
+        // date_arg still reads it back (its first 4 characters)
+        "A" => format!("{} (year)", t.format("%Y")),
         "Q" => format!("{}-Q{}", t.format("%Y"), (t.month() - 1) / 3 + 1),
         "M" => t.format("%Y-%m").to_string(),
         _ if t.format("%H:%M:%S").to_string() != "00:00:00" => t.format("%Y-%m-%d %H:%M").to_string(),
@@ -1161,13 +1163,14 @@ fn date_arg(v: &str, end_of_day: bool) -> i64 {
         return t * 1000;
     }
     let ok = |d: Option<NaiveDate>| d.map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp_millis());
-    if v.len() >= 10 {
-        if let Some(ms) = ok(NaiveDate::parse_from_str(&v[..10], "%Y-%m-%d").ok()) {
+    // `get`, not `[..n]`: the model's text can be "2024年3月1日" or carry an en dash, and a byte cut inside a character panics
+    if let Some(head) = v.get(..10) {
+        if let Some(ms) = ok(NaiveDate::parse_from_str(head, "%Y-%m-%d").ok()) {
             return if end_of_day { ms + 86_400_000 - 1 } else { ms };
         }
     }
-    if v.len() >= 7 {
-        if let Ok(d) = NaiveDate::parse_from_str(&format!("{}-01", &v[..7]), "%Y-%m-%d") {
+    if let Some(head) = v.get(..7) {
+        if let Ok(d) = NaiveDate::parse_from_str(&format!("{head}-01"), "%Y-%m-%d") {
             let ms = ok(Some(d)).unwrap();
             if !end_of_day {
                 return ms;
@@ -1176,8 +1179,8 @@ fn date_arg(v: &str, end_of_day: bool) -> i64 {
             return ok(next).unwrap() - 1;
         }
     }
-    if v.len() >= 4 {
-        if let Ok(y) = v[..4].parse::<i32>() {
+    if let Some(head) = v.get(..4) {
+        if let Ok(y) = head.parse::<i32>() {
             let ms = ok(NaiveDate::from_ymd_opt(y, 1, 1)).unwrap();
             return if end_of_day { ok(NaiveDate::from_ymd_opt(y + 1, 1, 1)).unwrap() - 1 } else { ms };
         }
@@ -1436,6 +1439,16 @@ mod tests {
         assert_eq!(fact_num(4.2500), "4.25");
         assert_eq!(fact_num(1234.5), "1234.5");
         assert_eq!(period_text(1709251200000, "Q"), "2024-Q1");
+        assert_eq!(period_text(1709251200000, "A"), "2024 (year)");
+        assert_eq!(date_arg("2024 (year)", false), 1704067200000);
+    }
+    #[test]
+    fn multibyte_dates_do_not_panic() {
+        // a byte cut inside 年 or an en dash used to panic the tool
+        assert_eq!(date_arg("2024年3月1日", false), 1704067200000);
+        assert_eq!(date_arg("2024–03", false), 1704067200000);
+        assert_eq!(date_arg("年年年年", false), -1);
+        assert_eq!(date_arg("é", false), -1);
     }
     #[test]
     fn resolves_instruments() {

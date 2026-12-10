@@ -16,7 +16,7 @@
 // leaves its menu free (renamed, reordered, emptied there).
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../core/i18n'
-import { usePage } from '../core/page'
+import { InView, usePage } from '../core/page'
 import { useSetting } from '../core/settings'
 import { TABS, tabLabel } from '../shell/nav'
 import { CUSTOM_KEY, DECK, customBoard, setWidgets, setLinks, newUid, type Placed } from '../shell/customtabs'
@@ -326,7 +326,7 @@ export default function CustomPage() {
                 onClickCapture={sender ? (e) => sendSym(e, p.uid, ch?.stock) : undefined}>
                 <WidgetContext.Provider value={{ uid: p.uid, links: ch }}>
                   <Boundary>
-                    <Suspense fallback={null}>{C && w > 0 && h > 0 ? <C w={w} h={h} /> : !C ? <div className="dw-wg-error">{t('widgets', 'Unknown widget: %1', p.type)}</div> : null}</Suspense>
+                    <InView><Suspense fallback={null}>{C && w > 0 && h > 0 ? <C w={w} h={h} /> : !C ? <div className="dw-wg-error">{t('widgets', 'Unknown widget: %1', p.type)}</div> : null}</Suspense></InView>
                   </Boundary>
                 </WidgetContext.Provider>
                 {!editing && g ? <span className="dw-wg-linkbar" style={{ background: linkBar(g) }} /> : null}

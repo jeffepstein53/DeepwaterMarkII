@@ -7,6 +7,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -197,15 +198,31 @@ pub async fn get_json(url: &str, headers: &[(&str, &str)], o: GetOpts) -> DResul
 type AnyVal = Arc<dyn Any + Send + Sync>;
 type SharedFut = Shared<BoxFuture<'static, DResult<AnyVal>>>;
 struct Entry {
-    at: i64,
     fut: SharedFut,
     seq: u64,
+    /// When the answer came (ms), set by the request's own task; 0 while in flight. The TTL counts from it, and only
+    /// from it: a hit never extends it, and a request every caller gave up on still settles.
+    done: Arc<AtomicI64>,
 }
-fn cache() -> &'static Mutex<(HashMap<String, Entry>, Vec<String>, u64)> {
-    static C: OnceLock<Mutex<(HashMap<String, Entry>, Vec<String>, u64)>> = OnceLock::new();
+impl Entry {
+    fn settled(&self) -> bool {
+        self.done.load(Ordering::Acquire) != 0
+    }
+}
+type Cache = (HashMap<String, Entry>, Vec<String>, u64);
+fn cache() -> &'static Mutex<Cache> {
+    static C: OnceLock<Mutex<Cache>> = OnceLock::new();
     C.get_or_init(Default::default)
 }
 const CACHE_MAX: usize = 400;
+
+/// Takes a failed request out of the cache (errors are not kept), if the entry is still that request.
+fn forget(c: &mut Cache, key: &str, seq: u64) {
+    if c.0.get(key).is_some_and(|e| e.seq == seq) {
+        c.0.remove(key);
+        c.1.retain(|x| x != key);
+    }
+}
 
 /// The JS `cached(key, ttlMs, fn)`: in-memory, with in-flight de-duplication (ten charts asking for the same thing
 /// make one request), bounded to 400 entries (oldest settled ones go first). Errors are not kept.
@@ -214,13 +231,13 @@ where
     T: Clone + Send + Sync + 'static,
     F: std::future::Future<Output = DResult<T>> + Send + 'static,
 {
-    let (fut, seq) = {
+    let fut = {
         let mut c = cache().lock();
         let now = now_ms();
         let reuse = c.0.get(key).and_then(|e| {
-            let settled = e.fut.peek().is_some();
-            if !settled || now - e.at < ttl_ms {
-                Some((e.fut.clone(), e.seq))
+            let done = e.done.load(Ordering::Acquire);
+            if done == 0 || now - done < ttl_ms {
+                Some(e.fut.clone())
             } else {
                 None
             }
@@ -234,7 +251,7 @@ where
                         if c.0.len() < (CACHE_MAX as f64 * 0.9) as usize {
                             break;
                         }
-                        if c.0.get(&k).map(|e| e.fut.peek().is_some()).unwrap_or(true) {
+                        if c.0.get(&k).map(|e| e.settled()).unwrap_or(true) {
                             c.0.remove(&k);
                             c.1.retain(|x| x != &k);
                         }
@@ -242,36 +259,40 @@ where
                 }
                 c.2 += 1;
                 let seq = c.2;
+                let done = Arc::new(AtomicI64::new(0));
                 // Run on its own task: if every caller goes away (a page closed, an AI tool's time limit), a future
                 // nobody polls would keep its ticket in the host's net queue, take the host's place on the wire when
-                // its turn came and never give it back (Nasdaq, one at a time, then stuck until restart).
-                let task = tokio::spawn(async move { f.await.map(|v| Arc::new(v) as AnyVal) });
-                let fut: SharedFut =
-                    async move { task.await.unwrap_or_else(|e| Err(DataError::new(format!("request task failed: {e}")))) }.boxed().shared();
+                // its turn came and never give it back (Nasdaq, one at a time, then stuck until restart). The task also
+                // settles the entry itself, so an answer nobody waited for still starts its TTL (or is dropped if it failed).
+                let (k, d) = (key.to_string(), done.clone());
+                let task = tokio::spawn(async move {
+                    let r = f.await.map(|v| Arc::new(v) as AnyVal);
+                    let mut c = cache().lock();
+                    if r.is_ok() {
+                        d.store(now_ms().max(1), Ordering::Release);
+                    } else {
+                        forget(&mut c, &k, seq);
+                    }
+                    r
+                });
+                let k = key.to_string();
+                let fut: SharedFut = async move {
+                    task.await.unwrap_or_else(|e| {
+                        forget(&mut cache().lock(), &k, seq);
+                        Err(DataError::new(format!("request task failed: {e}")))
+                    })
+                }
+                .boxed()
+                .shared();
                 if !c.0.contains_key(key) {
                     c.1.push(key.to_string());
                 }
-                c.0.insert(key.to_string(), Entry { at: now, fut: fut.clone(), seq });
-                (fut, seq)
+                c.0.insert(key.to_string(), Entry { fut: fut.clone(), seq, done });
+                fut
             }
         }
     };
     let r = fut.await;
-    {
-        let mut c = cache().lock();
-        if let Some(e) = c.0.get_mut(key) {
-            if e.seq == seq {
-                if r.is_err() {
-                    c.0.remove(key);
-                    c.1.retain(|x| x != key);
-                } else {
-                    // settled: the TTL counts from when the answer came
-                    e.at = now_ms();
-                    e.seq = 0;
-                }
-            }
-        }
-    }
     r.map(|v| v.downcast_ref::<T>().cloned().expect("cached type"))
 }
 pub fn clear_cache() {
@@ -466,6 +487,49 @@ pub fn candles_json(bars: &[Bar]) -> Value {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// The TTL counts from the answer: callers coming back faster than the TTL do not keep an old answer alive.
+    #[tokio::test]
+    async fn hits_do_not_extend_the_ttl() {
+        static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let key = "test:ttl";
+        let get = || cached(key, 120, async { Ok::<usize, DataError>(CALLS.fetch_add(1, Ordering::SeqCst)) });
+        assert_eq!(get().await.unwrap(), 0);
+        for _ in 0..4 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            get().await.unwrap();
+        }
+        // 200 ms after the first answer, with a hit every 50 ms: the 120 ms TTL ran out, a new request was made
+        assert!(CALLS.load(Ordering::SeqCst) >= 2);
+    }
+
+    /// A request nobody waits for any more settles anyway: its TTL starts when it answers, not never.
+    #[tokio::test]
+    async fn an_abandoned_answer_expires() {
+        static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let key = "test:abandoned-ttl";
+        let slow = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            Ok::<usize, DataError>(CALLS.fetch_add(1, Ordering::SeqCst))
+        };
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(5), cached(key, 100, slow)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let v = cached(key, 100, async { Ok::<usize, DataError>(CALLS.fetch_add(1, Ordering::SeqCst)) }).await.unwrap();
+        assert_eq!(v, 1, "the abandoned answer is older than its TTL: asked again");
+    }
+
+    /// A failed request is not kept, even when nobody waited for it.
+    #[tokio::test]
+    async fn an_abandoned_error_is_not_kept() {
+        let key = "test:abandoned-err";
+        let failing = async {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            Err::<i32, DataError>(DataError::new("down"))
+        };
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(5), cached(key, 60_000, failing)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert_eq!(cached(key, 60_000, async { Ok::<i32, DataError>(3) }).await.unwrap(), 3);
+    }
 
     /// A request whose every caller went away still runs to its end (its place in the host's net queue is given back),
     /// and the next caller of the same key gets its answer.

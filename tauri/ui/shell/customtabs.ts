@@ -44,7 +44,7 @@ function placedAndLinks(widgets: Placed[], v: unknown): { widgets: Placed[]; lin
     .filter((l) => { const k = `${l.kind}|${[l.a, l.b].sort().join('|')}`; return !seen.has(k) && !!seen.add(k) })
   return links.length ? { widgets, links } : { widgets }
 }
-function readTabs(v: unknown): CustomTab[] {
+export function readTabs(v: unknown): CustomTab[] {
   if (!Array.isArray(v)) return []
   const seen = new Set<string>()
   const out: CustomTab[] = []

@@ -111,17 +111,18 @@ export default function CalendarPage() {
     if (current) table.openToday = true
     refill()
     calendarCached(w).then(take).catch(() => {})
-    calendarWeek(w).then(take).catch((e) => { table.setNote(String(e?.message ?? e)) })
+    calendarWeek(w).then(take).catch((e) => { if (weekRef.current === w) table.setNote(String(e?.message ?? e)) })
   }, [filters, table, refill, take])
 
-  // first load: the hooked week, else this week
+  // first load: the hooked week, else this week. take adopts its week only if none was picked yet: a user who stepped
+  // to another week before this answered stays there
   useEffect(() => {
     const hw = hook('DW_CAL_WEEK')
     if (hw && /^\d{4}-\d{2}-\d{2}/.test(hw)) {
-      calendarWeek(hw).then((w) => { weekRef.current = w.week; setWeek(w.week); filters.week = w.week; take(w) }).catch(() => {})
+      calendarWeek(hw).then(take).catch(() => {})
     } else {
       table.openToday = true
-      calendarWeek().then((w) => { weekRef.current = w.week; setWeek(w.week); filters.week = w.week; take(w) }).catch((e) => table.setNote(String(e?.message ?? e)))
+      calendarWeek().then(take).catch((e) => { if (!weekRef.current) table.setNote(String(e?.message ?? e)) })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -152,7 +153,7 @@ export default function CalendarPage() {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') closePanel() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [active, closePanel])
+  }, [focused, closePanel])
 
   // ------------------------------------------------------------------------------------------------ layout
   const scrollMode = compact(W) || (H > 0 && H < 420)

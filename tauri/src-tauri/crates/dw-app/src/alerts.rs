@@ -3,8 +3,8 @@
 //! from the `app.notify` event) and a sound. Never on prices. Several at once are one notification; a problem already told
 //! is not told again for a week, even after a restart (`<data>/sources/alerts-told.json`, the Qt app's file).
 //!
-//! Releases: the news domain emits `calendar.actual` with {key, currency, title, impact: "high"|…, actual, forecast,
-//! previous, revised, time (UTC ms)} when an actual arrives; this service listens to it.
+//! Releases: the news domain emits `calendar.actual` with an `EventView` ({key, currency, title, impact: "High"|…,
+//! actual/forecast/previous/revised: {text, v, …}, time: RFC 3339}) when an actual arrives; this service listens to it.
 use crate::watchdog::Issue;
 use chrono::{DateTime, Utc};
 use dw_core::i18n::{tr, trf};
@@ -66,17 +66,36 @@ pub fn start() {
     }
     tokio::spawn(async {
         let mut ev = dw_core::events::subscribe();
-        while let Ok(e) = ev.recv().await {
-            if e.topic == "calendar.actual" {
-                result(&e.payload);
+        loop {
+            match ev.recv().await {
+                Ok(e) if e.topic == "calendar.actual" => result(&e.payload),
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             }
         }
     });
 }
 
 /// The sentence of a result: ("USD · Core PCE Price Index m/m: 0.3%", "Forecast 0.3% · previous 0.2%").
+/// A field of the event as text: a plain string, or the `text` of a figure ({text, v, suffix, decimals}).
+fn field(e: &Value, k: &str) -> String {
+    match e.get(k) {
+        Some(Value::String(t)) => t.clone(),
+        Some(v) => v.get("text").and_then(|t| t.as_str()).unwrap_or("").to_string(),
+        None => String::new(),
+    }
+}
+/// The event's time in UTC ms: a number, or an RFC 3339 string (a `DateTime<Utc>`).
+fn time_ms(e: &Value) -> i64 {
+    match e.get("time") {
+        Some(Value::String(t)) => DateTime::parse_from_rfc3339(t).map(|d| d.timestamp_millis()).unwrap_or(0),
+        Some(v) => v.as_i64().unwrap_or(0),
+        None => 0,
+    }
+}
+
 pub fn result_text(e: &Value) -> (String, String) {
-    let s = |k: &str| e.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let s = |k: &str| field(e, k);
     let mut t = vec![];
     if !s("forecast").is_empty() {
         t.push(trf("alerts", "Forecast %1", &[&s("forecast")]));
@@ -89,11 +108,11 @@ pub fn result_text(e: &Value) -> (String, String) {
 }
 
 fn result(e: &Value) {
-    let s = |k: &str| e.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let s = |k: &str| field(e, k);
     if !on(Kind::Results) || s("impact").to_lowercase() != "high" || s("actual").is_empty() {
         return;
     }
-    let time = e.get("time").and_then(|v| v.as_i64()).unwrap_or(0);
+    let time = time_ms(e);
     let age = (Utc::now().timestamp_millis() - time) / 1000;
     if !(-120..=OLD_RESULT_SEC).contains(&age) {
         return;
@@ -219,4 +238,29 @@ fn load_told(st: &mut State) {
 fn save_told() {
     let o: Map<String, Value> = state().lock().told.iter().map(|(k, t)| (k.clone(), json!(t.format("%Y-%m-%dT%H:%M:%SZ").to_string()))).collect();
     let _ = dw_core::paths::write_atomic(&told_file(), &serde_json::to_vec(&Value::Object(o)).unwrap_or_default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_event_view_of_the_news_domain() {
+        // the shape dw-news emits: figures are {text, v, suffix, decimals}, time is a DateTime<Utc>
+        let e = json!({
+            "key": "USD|CPI m/m|2026-12-10T13:30:00Z", "currency": "USD", "title": "CPI m/m", "impact": "High",
+            "actual": {"text": "0.3%", "v": 0.3, "suffix": "%", "decimals": 1},
+            "forecast": {"text": "0.2%", "v": 0.2, "suffix": "%", "decimals": 1},
+            "previous": {"text": "0.1%", "v": 0.1, "suffix": "%", "decimals": 1},
+            "revised": {"text": "", "v": null, "suffix": "", "decimals": 0},
+            "time": "2026-12-10T13:30:00Z",
+        });
+        assert_eq!(field(&e, "actual"), "0.3%");
+        assert_eq!(field(&e, "impact"), "High");
+        assert_eq!(field(&e, "missing"), "");
+        assert_eq!(time_ms(&e), 1_796_909_400_000);
+        assert_eq!(time_ms(&json!({"time": 5})), 5);
+        let (title, _) = result_text(&e);
+        assert_eq!(title, "USD · CPI m/m: 0.3%");
+    }
 }

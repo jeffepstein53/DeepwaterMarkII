@@ -36,6 +36,22 @@ struct Store {
 }
 
 impl Store {
+    /// The store this process writes: a settings file that is there but cannot be read as a map (a write cut by a crash
+    /// or a power loss, an edit by hand gone wrong) is set aside as `settings.json.corrupt-<time>` and said in the log,
+    /// not overwritten by the next change with the near-empty map the app starts from.
+    fn load_own(file: PathBuf) -> Store {
+        if let Ok(b) = std::fs::read(&file) {
+            let ok = serde_json::from_slice::<Value>(&b).ok().is_some_and(|v| v.is_object());
+            if !ok {
+                let aside = file.with_extension(format!("json.corrupt-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S")));
+                match std::fs::rename(&file, &aside) {
+                    Ok(()) => log::error!("[settings] {} could not be read: set aside as {}, starting from the defaults", file.display(), aside.display()),
+                    Err(e) => log::error!("[settings] {} could not be read, nor set aside ({e})", file.display()),
+                }
+            }
+        }
+        Store::load(file)
+    }
     fn load(file: PathBuf) -> Store {
         let values = std::fs::read(&file)
             .ok()
@@ -68,13 +84,13 @@ fn store() -> &'static Mutex<Store> {
             let _ = crate::paths::create_private_dir_all(&p);
             let file = p.join("settings.json");
             crate::paths::make_private(&file);
-            return Mutex::new(Store::load(file));
+            return Mutex::new(Store::load_own(file));
         }
         let file = user_file();
         // a file an older version wrote readable by others (0644): owner only from now on
         crate::paths::make_private(&file);
         let fresh = !file.exists();
-        let mut s = Store::load(file);
+        let mut s = Store::load_own(file);
         if fresh {
             let imported = import_qt();
             if !imported.is_empty() {
@@ -442,6 +458,26 @@ fn import_qt() -> Map<String, Value> {
 
 #[cfg(test)]
 mod tests {
+    // A settings file that cannot be read is set aside, not overwritten by the next change.
+    #[test]
+    fn a_corrupt_settings_file_is_set_aside() {
+        let dir = std::env::temp_dir().join(format!("dw-settings-corrupt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        std::fs::write(&file, b"{\"keys.fred\": \"abc\", \"ui.zo").unwrap(); // cut mid-write
+        let s = super::Store::load_own(file.clone());
+        assert!(s.values.is_empty());
+        assert!(!file.exists());
+        let aside: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        assert!(aside.iter().any(|n| n.starts_with("settings.json.corrupt-")), "{aside:?}");
+        // a good file is read as it is and stays
+        std::fs::write(&file, b"{\"a\": 1}").unwrap();
+        assert_eq!(super::Store::load_own(file.clone()).values.get("a"), Some(&serde_json::json!(1)));
+        assert!(file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // A key removed in a test profile stays removed (the Qt app's __removed/ marker): no fallback to the user's store.
     #[test]
     fn removed_key_stays_removed_in_a_test_profile() {

@@ -52,7 +52,9 @@ fn local_date(tz: Tz, t: i64) -> (NaiveDate, NaiveTime) {
 }
 
 /// Bars to a larger timeframe, one bar at a time. Below one day: multiples since the epoch (UTC); days, weeks (Monday)
-/// and months: by the calendar of a time zone, the day starting `day_start_minutes` after local midnight.
+/// and months: by the calendar of a time zone, the day starting `day_start_minutes` after local midnight. A day that
+/// starts at or after noon is the NEXT date's trading day (FX / CME: Sunday 17:00 New York opens Monday), so a week
+/// runs Sunday 17:00 → Sunday 17:00 and a month from the evening before its 1st.
 #[derive(Clone)]
 pub struct Resampler {
     unit: String,
@@ -75,6 +77,8 @@ impl Resampler {
     }
     fn calendar(&self) -> bool { matches!(self.unit.as_str(), "D" | "W" | "M") }
     fn at(&self) -> NaiveTime { NaiveTime::from_num_seconds_from_midnight_opt(((self.day_start * 60) % 86400) as u32, 0).unwrap() }
+    /// the day starts the evening before its date (at or after noon): the trading date is the calendar date + 1
+    fn evening(&self) -> bool { self.at() >= NaiveTime::from_hms_opt(12, 0, 0).unwrap() }
     pub fn bucket_start(&self, t: i64) -> i64 {
         if !self.calendar() {
             return t.div_euclid(self.seconds) * self.seconds;
@@ -83,6 +87,10 @@ impl Resampler {
         let (mut d, _) = local_date(self.tz, t);
         if local_to_utc(self.tz, d, start) > t {
             d = d.pred_opt().unwrap();
+        }
+        // d: the date the trading day starts on; the weekday, month and day count are the trading date's
+        if self.evening() {
+            d = d.succ_opt().unwrap();
         }
         let first = match self.unit.as_str() {
             "D" => {
@@ -103,6 +111,7 @@ impl Resampler {
                 NaiveDate::from_ymd_opt((m0 / 12) as i32, (m0 % 12) as u32 + 1, 1).unwrap()
             }
         };
+        let first = if self.evening() { first.pred_opt().unwrap() } else { first };
         local_to_utc(self.tz, first, start)
     }
     pub fn bucket_end(&self, start: i64) -> i64 {
@@ -114,6 +123,10 @@ impl Resampler {
         if time < at && at != NaiveTime::MIN {
             d = d.pred_opt().unwrap();
         }
+        // counted on trading dates (as bucket_start): the next month starts the evening before its 1st
+        if self.evening() {
+            d = d.succ_opt().unwrap();
+        }
         let next = match self.unit.as_str() {
             "D" => d + Duration::days(self.n),
             "W" => d + Duration::days(7 * self.n),
@@ -122,6 +135,7 @@ impl Resampler {
                 NaiveDate::from_ymd_opt((m / 12) as i32, (m % 12) as u32 + 1, d.day().min(28)).unwrap()
             }
         };
+        let next = if self.evening() { next.pred_opt().unwrap() } else { next };
         local_to_utc(self.tz, next, at)
     }
     /// A source bar; the bucket it closes (when it starts a new one).
@@ -883,6 +897,19 @@ mod tests {
         let t = chrono::Utc.with_ymd_and_hms(2026, 6, 1, 21, 30, 0).unwrap().timestamp();
         assert_eq!(r.bucket_start(t), chrono::Utc.with_ymd_and_hms(2026, 6, 1, 21, 0, 0).unwrap().timestamp());
         assert_eq!(r.bucket_end(r.bucket_start(t)), chrono::Utc.with_ymd_and_hms(2026, 6, 2, 21, 0, 0).unwrap().timestamp());
+        // weeks and months on trading dates: Sunday 2026-06-07 18:00 New York (22:00 UTC) is Monday's session, in the
+        // week that opened Sunday 17:00 EDT (21:00 UTC), not the one that opened Monday 1 June
+        let utc = |y, m, d, h| chrono::Utc.with_ymd_and_hms(y, m, d, h, 0, 0).unwrap().timestamp();
+        let w = Resampler::new("1W", chrono_tz::America::New_York, 17 * 60).unwrap();
+        assert_eq!(w.bucket_start(utc(2026, 6, 7, 22)), utc(2026, 6, 7, 21));
+        assert_eq!(w.bucket_end(utc(2026, 6, 7, 21)), utc(2026, 6, 14, 21));
+        assert_eq!(w.bucket_start(utc(2026, 6, 12, 20)), utc(2026, 6, 7, 21), "Friday 16:00: same week");
+        assert_eq!(w.bucket_start(utc(2026, 6, 7, 20)), utc(2026, 5, 31, 21), "Sunday 16:00: the week before");
+        let m = Resampler::new("1M", chrono_tz::America::New_York, 17 * 60).unwrap();
+        // Sunday 31 May 2026 18:00 New York: June's first session
+        assert_eq!(m.bucket_start(utc(2026, 5, 31, 22)), utc(2026, 5, 31, 21));
+        assert_eq!(m.bucket_end(utc(2026, 5, 31, 21)), utc(2026, 6, 30, 21));
+        assert_eq!(m.bucket_start(utc(2026, 6, 30, 20)), utc(2026, 5, 31, 21));
         let hourly: Vec<Bar> = (0..48).map(|k| bar(1_780_000_000 + k * 3600, 1.0, 2.0 + k as f64, 0.5, 1.5)).collect();
         let d = resample_bars(&hourly, "4h", chrono_tz::UTC, 0).unwrap();
         assert!(d.len() >= 12 && d.len() <= 13);

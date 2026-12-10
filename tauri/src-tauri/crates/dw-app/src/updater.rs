@@ -409,23 +409,36 @@ fn sha256_file(p: &Path) -> String {
 
 /// Download + install + start again (macOS, Windows, AppImage); otherwise the release page is opened by the interface.
 pub async fn install() {
-    let r = {
-        let g = u().lock();
-        if g.state != State::Available || g.latest.version.is_empty() {
-            return;
-        }
-        g.latest.clone()
-    };
     if !can_install_itself() {
         return;
     }
+    // Available → Downloading in one step under the lock: a second click (or DW_UPDATE_AUTO and a click) finds it taken
+    // and does nothing, rather than a second install racing the first one
+    let r = {
+        let mut g = u().lock();
+        if g.state != State::Available || g.latest.version.is_empty() {
+            return;
+        }
+        g.state = State::Downloading;
+        g.error.clear();
+        g.progress = 0.0;
+        g.latest.clone()
+    };
+    dw_core::events::emit("update", json!({}));
     if r.sha256.is_empty() {
         set(State::Available, &tr("update", "GitHub gives no fingerprint for this file: it is not installed."));
         return;
     }
     let dir = dw_core::paths::cache("updates");
     let file = dir.join(&r.asset_name);
-    if std::fs::metadata(&file).map(|m| m.len() == r.size && r.size > 0).unwrap_or(false) && sha256_file(&file) == r.sha256 {
+    let cached = {
+        let (file, size, sha) = (file.clone(), r.size, r.sha256.clone());
+        // a 100+ MB file read off the async workers
+        tokio::task::spawn_blocking(move || std::fs::metadata(&file).map(|m| m.len() == size && size > 0).unwrap_or(false) && sha256_file(&file) == sha)
+            .await
+            .unwrap_or(false)
+    };
+    if cached {
         install_file(file, r).await;
         return;
     }
@@ -436,8 +449,6 @@ pub async fn install() {
     }
     let _ = std::fs::create_dir_all(&dir);
     let part = dir.join(format!("{}.part", r.asset_name));
-    u().lock().progress = 0.0;
-    set(State::Downloading, "");
     let got = download(&r, &host, &part).await;
     let fail = |e: String| {
         let _ = std::fs::remove_file(&part);
@@ -466,17 +477,21 @@ pub async fn install() {
 async fn download(r: &Release, host: &str, part: &Path) -> Result<(u64, String), String> {
     use tokio::io::AsyncWriteExt;
     let mut out = tokio::fs::File::create(part).await.map_err(|e| e.to_string())?;
-    let resp = net::client()
-        .get(&r.asset)
-        .header("User-Agent", net::USER_AGENT)
-        .header("Accept", "application/octet-stream")
-        .send()
-        .await
-        .map_err(|e| {
-            let e = dw_core::sources::redact_urls(&e.without_url().to_string());
-            dw_core::sources::record_result(host, false, &e);
-            e
-        })?;
+    // the answer's headers within 2 minutes too: a proxy or CDN that takes the connection and never answers would
+    // otherwise leave the state at Downloading for good (check and install both refuse then)
+    let sent = net::client().get(&r.asset).header("User-Agent", net::USER_AGENT).header("Accept", "application/octet-stream").send();
+    let resp = match tokio::time::timeout(std::time::Duration::from_secs(120), sent).await {
+        Ok(r) => r,
+        Err(_) => {
+            dw_core::sources::record_result(host, false, "no answer in 2 minutes");
+            return Err(tr("update", "The download was incomplete; try again."));
+        }
+    }
+    .map_err(|e| {
+        let e = dw_core::sources::redact_urls(&e.without_url().to_string());
+        dw_core::sources::record_result(host, false, &e);
+        e
+    })?;
     if !resp.status().is_success() {
         let e = format!("HTTP {}", resp.status().as_u16());
         dw_core::sources::record_result(host, false, &e);
@@ -585,11 +600,12 @@ fn put_in_place(dmg: &Path, r: &Release) -> Result<(), String> {
     }
     // a copy outside an .app bundle, or one in a build folder (the next `tauri build` writes there): installs to
     // /Applications instead
+    // a folder this user cannot write (a standard user's /Applications): ~/Applications
     let target = match app_bundle() {
-        Some(b) if !inside_build_tree(&b) && b.parent().map(|p| std::fs::metadata(p).map(|m| !m.permissions().readonly()).unwrap_or(false)).unwrap_or(false) => b,
+        Some(b) if !inside_build_tree(&b) && b.parent().is_some_and(dir_writable) => b,
         _ => {
             let apps = PathBuf::from("/Applications");
-            let t = if std::fs::metadata(&apps).map(|m| !m.permissions().readonly()).unwrap_or(false) { apps } else { dirs::home_dir().unwrap_or_default().join("Applications") };
+            let t = if dir_writable(&apps) { apps } else { dirs::home_dir().unwrap_or_default().join("Applications") };
             let _ = std::fs::create_dir_all(&t);
             t.join("Deepwater.app")
         }
@@ -623,6 +639,22 @@ fn put_in_place(dmg: &Path, r: &Release) -> Result<(), String> {
     };
     let script = format!("while kill -0 {} 2>/dev/null; do sleep 0.2; done; rm -rf {}; {}", std::process::id(), shell_quote(&old.display().to_string()), start);
     Command::new("/bin/sh").args(["-c", &script]).spawn().map(|_| ()).map_err(|_| trf("update", "Installed in %1; start it from there.", &[&target.display().to_string()]))
+}
+
+/// Whether this user can add and remove entries in `dir`, as the swap does: tried, with a file made and removed. The
+/// mode bits alone (Permissions::readonly) say nothing of whose they are: /Applications (root:admin, rwxrwxr-x) reads
+/// as writable for a standard user, whose swap then failed with "no permission" rather than going to ~/Applications.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".deepwater-write-test-{}", std::process::id()));
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(f) => {
+            drop(f);
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// The version the installed Deepwater.exe must carry afterwards, as PowerShell reads its ProductVersion with the
@@ -762,6 +794,27 @@ mod tests {
         }
         assert!(updates >= 10, "progress shown {updates} times");
         assert_eq!(u().lock().progress, 1.0);
+    }
+    #[test]
+    fn writable_folders_are_tried_not_read_from_mode_bits() {
+        let dir = std::env::temp_dir().join(format!("dw-writable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(dir_writable(&dir));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "the probe is removed");
+        assert!(!dir_writable(&dir.join("missing")));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // write bits for the group and others only (as /Applications for a user outside admin): not writable
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o577)).unwrap();
+            assert!(!std::fs::metadata(&dir).unwrap().permissions().readonly(), "the mode bits say writable");
+            // root writes anywhere
+            if unsafe { libc::geteuid() } != 0 {
+                assert!(!dir_writable(&dir));
+            }
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn build_tree_bundles_are_not_replaced() {

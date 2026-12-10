@@ -101,11 +101,41 @@ impl Registry {
 
 static INSTALLED: OnceLock<parking_lot::RwLock<HashMap<String, Handler>>> = OnceLock::new();
 
+/// Held across "is a registry installed?" and the install or extend that follows: on Android the background job
+/// (RefreshWorker, src/lib.rs) and the activity opening install from two threads of one process, and a check apart
+/// from its act let both install (a panic, "installed twice" or "registered twice"). The start hooks run under it too,
+/// so must not install themselves.
+static INSTALL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn install_lock() -> std::sync::MutexGuard<'static, ()> {
+    // a panicking install poisons it, and that panic is the error to see: the lock itself guards no data
+    INSTALL_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Installs the registry (once, at startup, inside the runtime) and runs the start hooks.
 pub fn install(r: Registry) {
+    let _g = install_lock();
     if INSTALLED.get().is_some() {
         panic!("rpc registry installed twice");
     }
+    add(r);
+}
+
+/// Installs `build()`'s registry unless one is installed already (then nothing, `build` not called); whether it did.
+pub fn install_if_absent(build: impl FnOnce() -> Registry) -> bool {
+    let _g = install_lock();
+    if INSTALLED.get().is_some() {
+        return false;
+    }
+    add(build());
+    true
+}
+
+/// Installs or extends with the registry `build` makes, told whether one is installed already (then it should leave
+/// out what is there), in one step against the other installs of the process.
+pub fn install_or_extend(build: impl FnOnce(bool) -> Registry) {
+    let _g = install_lock();
+    let r = build(INSTALLED.get().is_some());
     add(r);
 }
 
@@ -118,6 +148,7 @@ pub fn installed() -> bool {
 /// its background run installed the data domains only: crates/dw-daemon). A method already there is a programming
 /// error, as in [`Registry::method`].
 pub fn extend(r: Registry) {
+    let _g = install_lock();
     add(r);
 }
 
@@ -177,7 +208,8 @@ mod tests {
         let mut r = super::Registry::new();
         r.method("test.tag", |_: serde_json::Value| async { Ok(crate::net::background_tag()) });
         r.method("test.spawned", |_: serde_json::Value| async { Ok(crate::net::spawn(async { crate::net::background_tag() }).await?) });
-        super::install(r);
+        // not install: the other test of this binary installs too, in either order
+        super::install_or_extend(|_| r);
         let v = super::call_tagged("test.tag", serde_json::Value::Null, Some("market/technical-heatmap".into())).await.unwrap();
         assert_eq!(v, serde_json::json!("market/technical-heatmap"));
         assert_eq!(super::call_tagged("test.tag", serde_json::Value::Null, None).await.unwrap(), serde_json::Value::Null);
@@ -185,5 +217,32 @@ mod tests {
         let v = super::call_tagged("test.spawned", serde_json::Value::Null, Some("economy/rates".into())).await.unwrap();
         assert_eq!(v, serde_json::json!("economy/rates"));
         assert_eq!(super::call_tagged("test.tag", serde_json::Value::Null, Some(String::new())).await.unwrap(), serde_json::Value::Null);
+    }
+
+    // Installs racing from several threads (Android: the background job and the activity) neither panic nor lose a
+    // part: the check and the install are one step, so at most one of them finds no registry.
+    #[test]
+    fn racing_installs_are_serialised() {
+        let fresh = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let fresh = &fresh;
+                s.spawn(move || {
+                    super::install_or_extend(|installed| {
+                        if !installed {
+                            fresh.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        let mut r = super::Registry::new();
+                        r.method(&format!("test.race.{i}"), |_: serde_json::Value| async { Ok(serde_json::Value::Null) });
+                        r
+                    });
+                    // already installed by now: built never, nothing added
+                    assert!(!super::install_if_absent(|| unreachable!()));
+                });
+            }
+        });
+        assert!(fresh.into_inner() <= 1);
+        let names = super::method_names();
+        assert!((0..8).all(|i| names.contains(&format!("test.race.{i}"))));
     }
 }

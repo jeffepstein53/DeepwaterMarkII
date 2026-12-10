@@ -63,6 +63,10 @@ struct Stats {
     /// the liquidation stream: "open" | "connecting" | "closed"
     live: &'static str,
     started: bool,
+    /// counts the starts: a liquidation stream of an earlier start that hasn't noticed the stop yet (it looks at its
+    /// 5 s flush or after a reconnect wait of up to a minute) sees another number and ends, instead of carrying on beside
+    /// the new one with every liquidation pushed twice
+    run: u64,
     /// kept recording for the session (the collector's BTCUSDT)
     pinned: bool,
     used: i64,
@@ -276,6 +280,8 @@ fn acquire(symbol: &str) -> Arc<Mutex<Stats>> {
                 return s.clone();
             }
             st.started = true;
+            st.run += 1;
+            let run = st.run;
             st.oi = load_points(&file(symbol, OI), OI);
             st.ratio = load_points(&file(symbol, RATIO), RATIO);
             st.funding = load_points(&file(symbol, FUNDING), FUNDING);
@@ -285,15 +291,19 @@ fn acquire(symbol: &str) -> Arc<Mutex<Stats>> {
             acquire_lock(symbol, &mut st);   // just loaded: nothing to merge if it is ours
             st.gen += 1;
             tokio::spawn(collect(symbol.to_string(), s.clone()));
-            tokio::spawn(live_liquidations(symbol.to_string(), s.clone()));
+            tokio::spawn(live_liquidations(symbol.to_string(), s.clone(), run));
         }
     }
     s
 }
 
 /// The collector (FuturesCollector): BTCUSDT's statistics kept recording while Deepwater runs, so the liquidation
-/// heatmap's history grows past the 30 days Binance keeps.
+/// heatmap's history grows past the 30 days Binance keeps. Not on a phone: a websocket and a poll for as long as the app
+/// lives (Android keeps it in the background) for one market's history; a chart that shows them still records them.
 pub fn start_collector() {
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        return;
+    }
     tokio::spawn(async {
         tokio::time::sleep(Duration::from_secs(25)).await;
         if dw_core::settings::is_test_profile() && std::env::var("DW_FUTURES_COLLECT").ok().as_deref() != Some("1") {
@@ -539,15 +549,27 @@ pub fn flush_all() {
     }
 }
 
+/// Whether start `run` is still on: neither stopped nor stopped and started again since.
+fn current_run(st: &Stats, run: u64) -> bool {
+    st.started && st.run == run
+}
+
 /// The live liquidation orders (forceOrder): one quiet socket, reconnecting 1 s … 60 s; flushed to disk every 5 s.
-async fn live_liquidations(symbol: String, s: Arc<Mutex<Stats>>) {
+/// `run`: the start it belongs to (it ends when that start is over).
+async fn live_liquidations(symbol: String, s: Arc<Mutex<Stats>>, run: u64) {
     let url = format!("wss://fstream.binance.com/market/ws/{}@forceOrder", symbol.to_lowercase());
     let mut fails = 0u32;
     loop {
-        if !s.lock().started {
-            flush_liquidations(&symbol, &mut s.lock());
-            s.lock().live = "closed";
-            return;
+        {
+            let mut st = s.lock();
+            if st.run != run {
+                return; // started again: the new start's stream owns the flushes and the state shown
+            }
+            if !st.started {
+                flush_liquidations(&symbol, &mut st);
+                st.live = "closed";
+                return;
+            }
         }
         if dw_core::sources::is_host_disabled("fstream.binance.com") {
             s.lock().live = "closed";
@@ -566,7 +588,7 @@ async fn live_liquidations(symbol: String, s: Arc<Mutex<Stats>>) {
             Ok(Ok((ws, _))) => {
                 dw_core::sources::record_result("fstream.binance.com", true, "");
                 s.lock().live = "open";
-                fails = 0;
+                let up_since = std::time::Instant::now();
                 let (mut tx, mut rx) = ws.split();
                 let mut ping = tokio::time::interval(Duration::from_secs(30));
                 let mut flush = tokio::time::interval(Duration::from_secs(5));
@@ -579,6 +601,9 @@ async fn live_liquidations(symbol: String, s: Arc<Mutex<Stats>>) {
                                 if let Some((e, sym)) = parse_force_order(t.as_bytes()) {
                                     if sym.is_empty() || sym.eq_ignore_ascii_case(&symbol) {
                                         let mut st = s.lock();
+                                        if !current_run(&st, run) {
+                                            break;
+                                        }
                                         if st.liq.last().map(|l| e.time_ms < l.time_ms).unwrap_or(false) {
                                             // out of order (never seen; kept sorted anyway)
                                             let k = st.liq.partition_point(|x| x.time_ms <= e.time_ms);
@@ -599,12 +624,17 @@ async fn live_liquidations(symbol: String, s: Arc<Mutex<Stats>>) {
                         _ = flush.tick() => {
                             let mut st = s.lock();
                             flush_liquidations(&symbol, &mut st);
-                            if !st.started { break }
+                            if !current_run(&st, run) { break }
                         },
                         _ = &mut renew => break,
                     }
                 }
                 flush_liquidations(&symbol, &mut s.lock());
+                // the backoff starts over only after a minute up: a host that takes the connection and drops it at
+                // once (over Binance's connection limit) is not asked again every second
+                if up_since.elapsed() >= Duration::from_secs(60) {
+                    fails = 0;
+                }
             }
             Ok(Err(e)) => {
                 dw_core::sources::record_result("fstream.binance.com", false, &e.to_string());
@@ -612,7 +642,13 @@ async fn live_liquidations(symbol: String, s: Arc<Mutex<Stats>>) {
             }
             Err(_) => s.lock().error = "liquidations: the live stream timed out".into(),
         }
-        s.lock().live = "closed";
+        {
+            let mut st = s.lock();
+            if st.run != run {
+                return; // the new start's stream shows its own state
+            }
+            st.live = "closed";
+        }
         tokio::time::sleep(Duration::from_millis(60_000u64.min(1000u64 << fails.min(6)))).await;
         fails += 1;
     }
@@ -917,6 +953,19 @@ mod tests {
         assert_eq!(load_points(&q, FUNDING), vec![(7, 0.0001, 60000.0)]);
         assert!(load_points(&q, OI).is_empty());   // another kind's header: ignored
         let _ = std::fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_stream_of_an_earlier_start_ends_without_touching_the_new_one() {
+        // stopped and started again before the old stream looked: it must not carry on beside the new one
+        let s = Arc::new(Mutex::new(Stats { started: true, run: 2, live: "open", ..Default::default() }));
+        tokio::time::timeout(Duration::from_secs(5), live_liquidations("BTCUSDT".into(), s.clone(), 1)).await.expect("ended at once");
+        assert_eq!(s.lock().live, "open", "the new start's state is left alone");
+        let st = s.lock();
+        assert!(current_run(&st, 2) && !current_run(&st, 1));
+        drop(st);
+        s.lock().started = false;
+        assert!(!current_run(&s.lock(), 2), "stopped");
     }
 
     #[test]

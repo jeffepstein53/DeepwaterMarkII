@@ -344,7 +344,13 @@ fn selftest(app: &tauri::App, strict: bool) {
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let mut rx = dw_core::events::subscribe();
-        while let Ok(e) = rx.recv().await {
+        // a burst of events (Lagged) skips some, it does not end the wait
+        loop {
+            let e = match rx.recv().await {
+                Ok(e) => e,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            };
             if e.topic == "app.selftest.done" {
                 let ok = e.payload.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -360,7 +366,12 @@ fn quit_when_audited(app: &tauri::App) {
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let mut rx = dw_core::events::subscribe();
-        while let Ok(e) = rx.recv().await {
+        loop {
+            let e = match rx.recv().await {
+                Ok(e) => e,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            };
             if e.topic == "app.audit.done" {
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                 handle.exit(0);
@@ -399,11 +410,7 @@ fn notification_clicks(app: &tauri::App) {
 /// The MCP connection file (AI › LLM › Integration) goes with this process: removed at quit when it names this pid
 /// (the Qt app's main.cpp aboutToQuit), so Claude's bridge finds no file rather than a dead port and token.
 fn remove_mcp_connection() {
-    let f = dw_ai::mcp_server::connection_file();
-    let pid = std::fs::read(&f).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v.get("pid").and_then(|p| p.as_f64()));
-    if pid == Some(std::process::id() as f64) {
-        let _ = std::fs::remove_file(&f);
-    }
+    dw_registry::remove_mcp_connection();
 }
 
 fn init_log() {
@@ -524,9 +531,8 @@ mod android {
                 }
                 let budget = std::time::Duration::from_millis(budget_ms.clamp(5_000, 300_000) as u64);
                 Ok(tauri::async_runtime::block_on(async move {
-                    if !dw_core::rpc::installed() {
-                        dw_core::rpc::install(dw_daemon::registry());
-                    }
+                    // checked and installed in one step: the activity may be installing the app's registry now
+                    dw_core::rpc::install_if_absent(dw_daemon::registry);
                     dw_daemon::refresh_pass(budget).await
                 }))
             })

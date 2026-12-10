@@ -149,15 +149,19 @@ async fn run(id: String, symbol: String, tf: String, provider: String) {
             poll(id.clone(), symbol.clone(), tf.clone()).await;
         }
     };
-    let mut fails = 0u32;
+    let (mut fails, mut drops) = (0u32, 0u32);
     loop {
         let mut opened_any = false;
         for h in &hosts {
             let url = format!("{h}{stream}");
+            let t0 = std::time::Instant::now();
             if socket_session(&id, &url).await {
                 opened_any = true;
                 fails = 0;
-                tokio::time::sleep(Duration::from_secs(3)).await; // was open and closed: reconnect after 3 s
+                // was open and closed: reconnect after 3 s, longer each time it drops within a minute of opening (a host
+                // over Binance's connection limit takes the connection and closes it at once: not asked every 3 s)
+                drops = if t0.elapsed() >= Duration::from_secs(60) { 0 } else { drops + 1 };
+                tokio::time::sleep(Duration::from_millis(60_000u64.min(3000u64 << drops.saturating_sub(1).min(5)))).await;
                 break;
             }
         }
@@ -177,9 +181,13 @@ async fn run(id: String, symbol: String, tf: String, provider: String) {
 
 /// Starts (or restarts) the live bars of chart `id`.
 pub fn start(id: &str, symbol: &str, tf: &str, provider: &str) {
-    stop(id);
-    let h = tokio::spawn(run(id.into(), symbol.into(), tf.into(), provider.into()));
-    feeds().lock().insert(id.into(), h);
+    // one lock for the old one's abort and the new one's place: two starts of the same chart at once leave one feed,
+    // not a second one nobody can stop
+    let mut f = feeds().lock();
+    if let Some(old) = f.remove(id) {
+        old.abort();
+    }
+    f.insert(id.into(), tokio::spawn(run(id.into(), symbol.into(), tf.into(), provider.into())));
 }
 pub fn stop(id: &str) {
     if let Some(h) = feeds().lock().remove(id) {

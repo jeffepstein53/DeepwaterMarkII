@@ -18,6 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 const LEFT_OUT: [&str; 4] = ["cache", "technical-data", "macro-data", "mcp"];
+/// Sub-folders the app makes again when missing, left out too: the ML Python environment (about 1 GB, reinstalled by
+/// the ML page) would otherwise be most of every day's copy.
+const REMADE: [&str; 1] = ["ml/venv/"];
 const MODELS: &str = "models";
 const MODELS_COPY: &str = "modeles";
 /// Files of the data folder holding credentials, never copied: your own data feed keys, the local charts API's key (made
@@ -145,7 +148,7 @@ fn files_of(dir: &Path) -> Vec<String> {
             } else if let Ok(rel) = p.strip_prefix(root) {
                 let rel = rel.to_string_lossy().replace('\\', "/");
                 let top = rel.split('/').next().unwrap_or("");
-                if !LEFT_OUT.contains(&top) && !rel.ends_with(".lock") && rel != "settings.json" && !holds_credentials(&rel) {
+                if !LEFT_OUT.contains(&top) && !REMADE.iter().any(|d| rel.starts_with(d)) && !rel.ends_with(".lock") && rel != "settings.json" && !holds_credentials(&rel) {
                     out.push(rel);
                 }
             }

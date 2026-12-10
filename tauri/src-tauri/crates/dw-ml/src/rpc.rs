@@ -473,7 +473,7 @@ pub fn register(r: &mut Registry) {
     r.method("ml.compare", |a: CompareArgs| async move {
         blocking(move || {
             let chosen: Vec<Run> = match a.args {
-                Some(args) => comparison::choose(&args, a.env.unwrap_or(-1)).0,
+                Some(args) => comparison::choose(&args, a.env.unwrap_or(-1), 0).0,
                 None => {
                     let all = runs::list();
                     a.run_ids.iter().filter_map(|id| all.iter().find(|r| &r.id == id).cloned()).collect()

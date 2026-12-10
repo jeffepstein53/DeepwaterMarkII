@@ -80,8 +80,25 @@ export function bucketStart(t: number, tf: string): number {
   const size = n * UNIT_SEC[unit]
   return Math.floor(t / size) * size
 }
-/** lib/indicators.js periodKey (session volume profile). */
-export function periodKey(t: number, period: string) {
+// The CME group's futures trade for a date from 17:00 Chicago the evening before (Rust ind::ta::exchange_session): their
+// days, weeks and months follow that session, as the VWAP and pivots computed in Rust do; anything else keeps UTC days.
+const SESSION_EXCHANGES = new Set(['CME', 'CBOT', 'NYMEX', 'COMEX'])
+const chicago = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+/** The UTC midnight of the trading date of `t` (seconds) on `symbol`'s exchange, or null when it trades on UTC days. */
+function tradingDay(t: number, symbol: string): number | null {
+  const ex = symbol.split(':')[0]?.toUpperCase()
+  if (!symbol.includes(':') || !SESSION_EXCHANGES.has(ex)) return null
+  const p = Object.fromEntries(chicago.formatToParts(new Date(t * 1000)).map((x) => [x.type, x.value]))
+  const y = +p.year, m = +p.month, d = +p.day, h = +p.hour
+  if (![y, m, d, h].every(Number.isFinite)) return null
+  // from 17:00 on, the next date's session
+  return Date.UTC(y, m - 1, d + (h >= 17 ? 1 : 0)) / 1000
+}
+
+/** lib/indicators.js periodKey (session volume profile); with a symbol, on its exchange's trading days. */
+export function periodKey(t: number, period: string, symbol = '') {
+  const day0 = symbol ? tradingDay(t, symbol) : null
+  if (day0 != null) t = day0
   const d = new Date(t * 1000)
   if (period === 'day') return `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`
   if (period === 'month') return `${d.getUTCFullYear()}-${d.getUTCMonth()}`

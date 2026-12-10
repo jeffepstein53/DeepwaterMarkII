@@ -59,11 +59,33 @@ export function useInterval(cb: () => void, ms: number | null, immediate = false
   }, [active, shown, ms, immediate])
 }
 
-/** requestAnimationFrame loop while the page and the window are visible, capped at `fps` (≤ 30 by the Qt app's CPU rule). */
+/** Whether the part of the page around (an InView: a widget's place) is scrolled into view; true outside any InView. */
+export const InViewContext = createContext(true)
+/** Wraps a widget in a positioned box (the box must be `position: absolute` or `relative`): the frame loops inside it
+ *  (useAnimationFrame) wait while it is scrolled out of sight, as on a phone's Overview, one long column whose globe,
+ *  tickers and gauges below the screen kept painting 15 to 30 times a second. A 200 px margin starts them just before. */
+export function InView({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [inView, setInView] = useState(true)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver((es) => { const e = es[es.length - 1]; if (e) setInView(e.isIntersecting) }, { rootMargin: '200px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+  return createElement(Fragment, null,
+    createElement(InViewContext.Provider, { value: inView }, children),
+    createElement('span', { ref, 'aria-hidden': true, style: { position: 'absolute', inset: 0, pointerEvents: 'none', visibility: 'hidden' } }))
+}
+
+/** requestAnimationFrame loop while the page and the window are visible and its widget is scrolled into view (InView),
+ *  capped at `fps` (≤ 30 by the Qt app's CPU rule). */
 export function useAnimationFrame(cb: (t: number) => void, fps = 30, enabled = true) {
   const page = usePageActive()
   const shown = useAppVisible()
-  const active = page && shown
+  const inView = useContext(InViewContext)
+  const active = page && shown && inView
   const ref = useRef(cb)
   ref.current = cb
   useEffect(() => {
@@ -80,10 +102,12 @@ export function useAnimationFrame(cb: (t: number) => void, fps = 30, enabled = t
 
 export interface Rpc<T> { data: T | undefined; error: string | null; loading: boolean; reload: () => void }
 
-/** Calls a Rust method when deps change (and `refreshMs` while visible). Keeps the last data while reloading. */
+/** Calls a Rust method when deps or args change (and `refreshMs` while visible). The data belongs to the method and
+ *  args it was asked with: a reload of the same args keeps it on screen, other args show none (nor the older call's
+ *  error) until theirs lands, so a failed load for a new ticker shows its error, not the last ticker's data. */
 export function useRpc<T>(method: string | null, args?: unknown, deps: unknown[] = [], refreshMs: number | null = null): Rpc<T> {
-  const [data, setData] = useState<T | undefined>(undefined)
-  const [error, setError] = useState<string | null>(null)
+  const key = JSON.stringify([method, args ?? null])
+  const [res, setRes] = useState<{ key: string; data?: T; error: string | null }>({ key: '', error: null })
   const [loading, setLoading] = useState(false)
   const seq = useRef(0)
   const argsRef = useRef(args)
@@ -91,16 +115,20 @@ export function useRpc<T>(method: string | null, args?: unknown, deps: unknown[]
   const run = useCallback(() => {
     if (!method) return
     const n = ++seq.current
+    const k = key
     setLoading(true)
     call<T>(method, argsRef.current)
-      .then((v) => { if (n === seq.current) { setData(v); setError(null) } })
-      .catch((e) => { if (n === seq.current) setError(String(e?.message ?? e)) })
+      .then((v) => { if (n === seq.current) setRes({ key: k, data: v, error: null }) })
+      // an error of the same args keeps their data (a failed refresh); of new args, none
+      .catch((e) => { if (n === seq.current) { const error = String(e?.message ?? e); setRes((r) => (r.key === k ? { ...r, error } : { key: k, error })) } })
       .finally(() => { if (n === seq.current) setLoading(false) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [method, ...deps])
+  }, [method, key, ...deps])
   useEffect(run, [run])
   useInterval(run, refreshMs)
-  return { data, error, loading, reload: run }
+  // nothing asked (method null): the last answer stays
+  const mine = res.key === key || !method
+  return { data: mine ? res.data : undefined, error: mine ? res.error : null, loading: loading || !mine, reload: run }
 }
 
 /** Listens to a Rust event while mounted. */

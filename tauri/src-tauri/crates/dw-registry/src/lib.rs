@@ -15,10 +15,22 @@ fn add_rest(r: &mut Registry) {
     dw_data::register(r);
     dw_ml::register(r);
     dw_ai::register(r);
+    // also on the way out that skips the window's Exit event (an update installed: procs::quit, then exit)
+    r.on_quit(remove_mcp_connection);
     dw_sources::register(r);
     dw_app::register(r);
     dw_daemon::register(r);
     dw_equities::register(r);
+}
+
+/// The MCP connection file (AI › LLM › Integration) goes with this process: removed at quit when it names this pid
+/// (the Qt app's main.cpp aboutToQuit), so Claude's bridge finds no file rather than a dead port and token.
+pub fn remove_mcp_connection() {
+    let f = dw_ai::mcp_server::connection_file();
+    let pid = std::fs::read(&f).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v.get("pid").and_then(|p| p.as_f64()));
+    if pid == Some(std::process::id() as f64) {
+        let _ = std::fs::remove_file(&f);
+    }
 }
 
 pub fn build() -> Registry {
@@ -41,14 +53,12 @@ pub fn install() {
 }
 
 /// The app's registry in a process where the daemon's part may already be installed: completed, or installed whole.
+/// The check and the install are one step (rpc::install_or_extend): the background job may be installing its part
+/// from another thread right now.
 pub fn install_rest_or_all(extra: impl FnOnce(&mut Registry)) {
-    if dw_core::rpc::installed() {
-        let mut r = build_rest();
+    dw_core::rpc::install_or_extend(|installed| {
+        let mut r = if installed { build_rest() } else { build() };
         extra(&mut r);
-        dw_core::rpc::extend(r);
-    } else {
-        let mut r = build();
-        extra(&mut r);
-        dw_core::rpc::install(r);
-    }
+        r
+    });
 }

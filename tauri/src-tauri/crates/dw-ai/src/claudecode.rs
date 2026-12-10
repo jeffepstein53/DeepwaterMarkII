@@ -30,7 +30,8 @@ fn dirs_home() -> Option<PathBuf> {
 }
 const SEP: char = if cfg!(windows) { ';' } else { ':' };
 
-/// PATH completed for a GUI app (Finder starts apps with a bare PATH); the rest of the environment as it is.
+/// PATH completed for a GUI app (Finder starts apps with a bare PATH); the rest of the environment as it is. The child
+/// gets it too: `claude` installed with npm is a `#!/usr/bin/env node` script, which needs node's folder on its PATH.
 pub fn environment() -> HashMap<String, String> {
     let mut env: HashMap<String, String> = std::env::vars().collect();
     let h = home();
@@ -38,7 +39,12 @@ pub fn environment() -> HashMap<String, String> {
     let extra: Vec<String> = if cfg!(windows) {
         vec![h.join(".local/bin").to_string_lossy().into(), format!("{}/npm", std::env::var("APPDATA").unwrap_or_default())]
     } else {
-        vec![h.join(".local/bin").to_string_lossy().into(), h.join(".claude/local").to_string_lossy().into(), "/opt/homebrew/bin".into(), "/usr/local/bin".into(), "/usr/bin".into(), "/bin".into()]
+        // the user's own PATH (their shell's profile), then the usual places, then the Node version managers' (whose
+        // setup is often in the interactive rc file a login shell does not read)
+        let mut v = login_path().clone();
+        v.extend([h.join(".local/bin").to_string_lossy().into(), h.join(".claude/local").to_string_lossy().into(), "/opt/homebrew/bin".into(), "/usr/local/bin".into(), "/usr/bin".into(), "/bin".into()]);
+        v.extend(node_manager_bins(&h));
+        v
     };
     for d in extra {
         if !path.contains(&d) {
@@ -47,6 +53,75 @@ pub fn environment() -> HashMap<String, String> {
     }
     env.insert("PATH".into(), path.join(&SEP.to_string()));
     env
+}
+
+/// The PATH of the user's login shell ($SHELL -lc), asked once (3 s at most, empty if it fails); macOS and Linux only.
+/// Warmed at start (lib.rs) so that no caller waits for it.
+pub fn login_path() -> &'static Vec<String> {
+    static P: OnceLock<Vec<String>> = OnceLock::new();
+    P.get_or_init(|| {
+        if !cfg!(any(target_os = "macos", target_os = "linux")) {
+            return vec![];
+        }
+        let shell = std::env::var("SHELL").ok().filter(|s| s.starts_with('/')).unwrap_or_else(|| if cfg!(target_os = "macos") { "/bin/zsh".into() } else { "/bin/sh".into() });
+        let out = run_with_timeout(std::process::Command::new(&shell).args(["-lc", &format!("printf '\\n%s' {MARK}\"$PATH\"")]), std::time::Duration::from_secs(3));
+        let path = out.as_deref().map(path_after_mark).unwrap_or_default();
+        log::info!("[ai] login shell PATH: {} folders", path.len());
+        path
+    })
+}
+/// Marks where the PATH starts in the shell's output (a profile may print things of its own before it).
+const MARK: &str = "__DW_PATH__";
+fn path_after_mark(out: &str) -> Vec<String> {
+    let Some(i) = out.rfind(MARK) else { return vec![] };
+    out[i + MARK.len()..].trim_end_matches(['\n', '\r']).split(':').filter(|d| d.starts_with('/')).map(String::from).collect()
+}
+fn run_with_timeout(c: &mut std::process::Command, limit: std::time::Duration) -> Option<String> {
+    use std::io::Read;
+    let mut child = c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+    let t = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if t.elapsed() < limit => std::thread::sleep(std::time::Duration::from_millis(20)),
+            _ => {
+                // a profile that waits for input or hangs on the network
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    Some(out)
+}
+
+/// The Node version managers' folders that exist: nvm's versions (newest first), Volta, fnm's default, npm's own
+/// global prefix, Bun.
+fn node_manager_bins(h: &Path) -> Vec<String> {
+    let nvm = std::env::var_os("NVM_DIR").map(PathBuf::from).unwrap_or_else(|| h.join(".nvm"));
+    let mut v = nvm_bins(&nvm.join("versions/node"));
+    for d in [h.join(".volta/bin"), h.join(".local/share/fnm/aliases/default/bin"), h.join("Library/Application Support/fnm/aliases/default/bin"),
+              h.join(".fnm/aliases/default/bin"), h.join(".npm-global/bin"), h.join(".bun/bin")] {
+        if d.is_dir() {
+            v.push(d.to_string_lossy().into());
+        }
+    }
+    v
+}
+/// <nvm>/versions/node/v*/bin, the newest version first.
+fn nvm_bins(root: &Path) -> Vec<String> {
+    let version = |n: &str| -> Vec<u64> { n.trim_start_matches('v').split('.').map(|x| x.parse().unwrap_or(0)).collect() };
+    let mut found: Vec<(Vec<u64>, PathBuf)> = std::fs::read_dir(root).into_iter().flatten().flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            let bin = e.path().join("bin");
+            (name.starts_with('v') && bin.is_dir()).then(|| (version(&name), bin))
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().map(|(_, p)| p.to_string_lossy().into()).collect()
 }
 
 fn executable(p: &Path) -> bool {
@@ -425,6 +500,22 @@ pub mod desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_path_read_after_the_mark() {
+        assert_eq!(path_after_mark("Welcome!\n__DW_PATH__/a/bin:/usr/bin:relative\n"), vec!["/a/bin", "/usr/bin"]);
+        assert!(path_after_mark("no mark").is_empty());
+    }
+    #[test]
+    fn nvm_versions_newest_first() {
+        let root = std::env::temp_dir().join(format!("dw-nvm-{}", std::process::id()));
+        for v in ["v9.11.2", "v22.11.0", "v18.20.4", "system"] {
+            std::fs::create_dir_all(root.join(v).join("bin")).unwrap();
+        }
+        let got: Vec<String> = nvm_bins(&root).into_iter().map(|p| Path::new(&p).parent().unwrap().file_name().unwrap().to_string_lossy().into()).collect();
+        assert_eq!(got, vec!["v22.11.0", "v18.20.4", "v9.11.2"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("dw-ai-test-{}-{name}", std::process::id()));

@@ -4,15 +4,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 /// One OHLCV bar. time = Unix seconds, UTC, start of the bar (as quant-terminal's bars).
+/// A NaN price or volume goes out as JSON `null` (renko/kagi bricks, indicator warm-up), so `null` reads back as NaN.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Bar {
     pub time: i64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub open: f64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub high: f64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub low: f64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub close: f64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nan_if_null")]
     pub volume: f64,
+}
+fn nan_if_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
 }
 pub type Bars = Vec<Bar>;
 
@@ -148,5 +156,22 @@ pub fn json_eq(a: &Value, b: &Value) -> bool {
         (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| json_eq(p, q)),
         (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).map(|w| json_eq(v, w)).unwrap_or(false)),
         _ => a == b,
+    }
+}
+
+#[cfg(test)]
+mod bar_tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_reads_null_as_nan_and_a_missing_volume_as_zero() {
+        // what the UI sends back for renko bricks (volume NaN → null) and for an indicator on an indicator (warm-up)
+        let b: Bar = serde_json::from_str(r#"{"time":1,"open":null,"high":2,"low":1,"close":1.5,"volume":null}"#).unwrap();
+        assert!(b.open.is_nan() && b.volume.is_nan());
+        assert_eq!((b.high, b.low, b.close), (2.0, 1.0, 1.5));
+        let b: Bar = serde_json::from_str(r#"{"time":1,"open":1,"high":2,"low":1,"close":1.5}"#).unwrap();
+        assert_eq!(b.volume, 0.0);
+        let round: Bar = serde_json::from_str(&serde_json::to_string(&Bar { volume: NAN, ..b }).unwrap()).unwrap();
+        assert!(round.volume.is_nan());
     }
 }

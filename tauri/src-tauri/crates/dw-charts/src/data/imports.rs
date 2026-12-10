@@ -83,31 +83,117 @@ pub fn rows_of(text: &str) -> IResult<Vec<Row>> {
     if lines.is_empty() {
         return Err(bad("The file is empty", 400));
     }
-    let first = lines[0];
-    // The delimiter that splits the first line into the most cells (ties: , then ; then tab).
-    let mut delim = ",";
-    let mut best = first.matches(',').count();
-    for d in [";", "\t"] {
-        if first.matches(d).count() > best {
-            best = first.matches(d).count();
+    // The delimiter that splits the first line into the most cells (ties: ; then , then tab), commas inside quotes not
+    // counted. ; wins a tie with ,: a headerless row of decimal commas (2024-01-02;1,0850;1,0860) has as many of each.
+    let count = |d: char| split_cells(lines[0], d).len() - 1;
+    let mut delim = ',';
+    let mut best = count(',');
+    for d in [';', '\t'] {
+        let n = count(d);
+        if n > best || (d == ';' && n > 0 && n == best) {
+            best = n;
             delim = d;
         }
     }
     Ok(lines
         .iter()
         .map(|l| {
-            l.split(delim)
-                .map(|c| {
-                    let c = js_trim(c);
-                    if c.len() >= 2 && c.starts_with('"') && c.ends_with('"') {
-                        c[1..c.len() - 1].to_string()
-                    } else {
-                        c.to_string()
-                    }
-                })
+            split_cells(l, delim)
+                .into_iter()
+                .map(|(c, quoted)| plain_number(&c, quoted, delim != ',').unwrap_or(c))
                 .collect()
         })
         .collect())
+}
+
+/// A line's cells, trimmed, split on `delim` outside double quotes: a quoted cell may hold the delimiter ("1,234.50" in
+/// a comma file), "" inside it is a quote. With each cell: whether it was quoted.
+fn split_cells(line: &str, delim: char) -> Vec<(String, bool)> {
+    let mut out = vec![];
+    let mut rest = line;
+    loop {
+        let c = rest.trim_start_matches(|c: char| c != delim && (c.is_whitespace() || c == '\u{feff}'));
+        if let Some(q) = c.strip_prefix('"') {
+            // a quoted cell: up to the lone closing quote
+            let mut cell = String::new();
+            let mut it = q.char_indices().peekable();
+            let mut end = None;
+            while let Some((i, ch)) = it.next() {
+                if ch == '"' {
+                    if it.peek().map(|&(_, n)| n == '"').unwrap_or(false) {
+                        it.next();
+                        cell.push('"');
+                        continue;
+                    }
+                    end = Some(i + 1);
+                    break;
+                }
+                cell.push(ch);
+            }
+            let Some(end) = end else {
+                // no closing quote: the rest of the line as written, split as before
+                out.extend(c.split(delim).map(|x| (js_trim(x).to_string(), false)));
+                return out;
+            };
+            let after = &q[end..];
+            let (tail, next) = match after.find(delim) {
+                Some(k) => (&after[..k], Some(&after[k + delim.len_utf8()..])),
+                None => (after, None),
+            };
+            if js_trim(tail).is_empty() {
+                out.push((cell, true));
+            } else {
+                // text after the closing quote ("b",c in a ; file): not a quoted cell, kept whole as written
+                out.push((js_trim(&c[..1 + end + tail.len()]).to_string(), false));
+            }
+            match next {
+                Some(n) => rest = n,
+                None => return out,
+            }
+        } else {
+            match c.find(delim) {
+                Some(k) => {
+                    out.push((js_trim(&c[..k]).to_string(), false));
+                    rest = &c[k + delim.len_utf8()..];
+                }
+                None => {
+                    out.push((js_trim(c).to_string(), false));
+                    return out;
+                }
+            }
+        }
+    }
+}
+
+/// A number written with separators, as digits Number() reads (None: not one, left as it is). In a ; or tab file a
+/// comma with no dot is the decimal separator (1,0850 → 1.0850; 1.234,50 → 1234.50); in a comma file only a quoted
+/// cell can hold one, read as thousands when the groups are of three ("1,234.50" → 1234.50) and else as the decimal
+/// separator ("1,0850"). Thousands commas before a dot go in any file. Dates (2024.01.02) and times are left alone.
+fn plain_number(c: &str, quoted: bool, not_comma_file: bool) -> Option<String> {
+    static DECIMAL: OnceLock<Regex> = OnceLock::new();
+    static EUROPEAN: OnceLock<Regex> = OnceLock::new();
+    static THOUSANDS: OnceLock<Regex> = OnceLock::new();
+    if !c.contains(',') || !(quoted || not_comma_file) {
+        return None;
+    }
+    let decimal = DECIMAL.get_or_init(|| Regex::new(r"^[+-]?\d+,\d+$").unwrap());
+    let european = EUROPEAN.get_or_init(|| Regex::new(r"^[+-]?\d{1,3}(\.\d{3})+,\d+$").unwrap());
+    let thousands = THOUSANDS.get_or_init(|| Regex::new(r"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$").unwrap());
+    let has_dot = c.contains('.');
+    if not_comma_file {
+        if decimal.is_match(c) {
+            return Some(c.replace(',', "."));
+        }
+        if european.is_match(c) {
+            return Some(c.replace('.', "").replace(',', "."));
+        }
+        // a comma AND a dot after it: thousands (1,234.50)
+        return (has_dot && thousands.is_match(c)).then(|| c.replace(',', ""));
+    }
+    if thousands.is_match(c) {
+        return Some(c.replace(',', ""));
+    }
+    decimal.is_match(c).then(|| c.replace(',', "."))
 }
 
 /// Column indexes found from a header row (-1 = not found). time_of_day: MetaTrader's separate time column.
@@ -649,4 +735,47 @@ pub fn signal_import_result(name: &str, f: &SignalFile, s: &Signals) -> Value {
 pub fn signal_strategy(id: &str) -> Value {
     let rule = |op: &str| json!([{ "left": "signal", "op": op, "right": 0 }]);
     json!({ "indicators": { "signal": { "id": id } }, "entryLong": rule(">"), "exitLong": rule("<="), "entryShort": rule("<"), "exitShort": rule(">=") })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cells(text: &str) -> Vec<Row> {
+        rows_of(text).unwrap()
+    }
+
+    #[test]
+    fn quoted_cells_keep_their_delimiter_and_quotes() {
+        let r = cells("time,close,note\n2024-01-02,\"1,234.50\",\"say \"\"hi\"\", then go\"\n2024-01-03, \"\" ,x\n");
+        assert_eq!(r[1], vec!["2024-01-02", "1234.50", "say \"hi\", then go"]);
+        assert_eq!(r[2], vec!["2024-01-03", "", "x"]);
+        // thousands only inside quotes; a quoted lone decimal comma read as one
+        assert_eq!(cells("a,b,c\n\"12,345,678\",\"1,0850\",\"-2,500.25\"")[1], vec!["12345678", "1.0850", "-2500.25"]);
+        // no closing quote: split as written
+        assert_eq!(cells("a,b\n\"1,2")[1], vec!["\"1", "2"]);
+    }
+
+    #[test]
+    fn semicolon_and_tab_files_read_decimal_commas() {
+        assert_eq!(cells("time;close\n2024.01.02;1,0850\n")[1], vec!["2024.01.02", "1.0850"]);
+        assert_eq!(cells("time\tclose\tvol\n2024-01-02\t1.234,50\t\"1,234.5\"")[1], vec!["2024-01-02", "1234.50", "1234.5"]);
+        // headerless with as many commas as semicolons: ; is the delimiter
+        assert_eq!(cells("2024-01-02;1,0850;1,0860")[0], vec!["2024-01-02", "1.0850", "1.0860"]);
+        // a European file of bars: every row usable (was "Only 0 usable bars")
+        let mut text = String::from("time;open;high;low;close;volume\n");
+        for d in 1..=12 {
+            text += &format!("2024-01-{d:02};1,08{d:02};1,09{d:02};1,07{d:02};1,085{d};\"1.234,5\"\n");
+        }
+        let p = parse_bars(&text).unwrap();
+        assert_eq!((p.bars.len(), p.skipped), (12, 0));
+        assert_eq!((p.bars[0].open, p.bars[0].close, p.bars[0].volume), (1.0801, 1.0851, 1234.5));
+        // a comma file of quoted prices of 1000 and more
+        let mut text = String::from("time,open,high,low,close\n");
+        for d in 1..=12 {
+            text += &format!("2024-01-{d:02},\"1,{d:03}.5\",\"1,100.0\",\"1,000.0\",\"1,050.25\"\n");
+        }
+        let p = parse_bars(&text).unwrap();
+        assert_eq!((p.bars.len(), p.bars[3].open, p.bars[3].close), (12, 1004.5, 1050.25));
+    }
 }

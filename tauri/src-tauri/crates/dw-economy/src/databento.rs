@@ -314,19 +314,28 @@ pub async fn update(roll: &str, from: NaiveDate) -> Ledger {
         if recent && have {
             continue;
         }
-        let start = if have { roots.iter().filter_map(|r| l.rows.get(*r).and_then(|v| v.last()).map(|s| s.d)).min().unwrap_or(from) - Duration::days(10) } else { from };
-        match fetch(ds, &roots, roll, start, today, &key).await {
-            Ok(by_root) => {
-                for (r, v) in by_root {
-                    merge(l.rows.entry(r).or_default(), v);
+        let mut failed = None;
+        for (rs, start) in requests(&l, &roots, from, have) {
+            match fetch(ds, &rs, roll, start, today, &key).await {
+                Ok(by_root) => {
+                    for (r, v) in by_root {
+                        merge(l.rows.entry(r).or_default(), v);
+                    }
                 }
+                Err(e) => {
+                    log::warn!("[carry] Databento {ds}: {e}");
+                    failed = Some(e);
+                }
+            }
+        }
+        match failed {
+            None => {
                 l.errors.remove(ds);
                 if !have {
                     l.since.insert(ds.into(), from);
                 }
             }
-            Err(e) => {
-                log::warn!("[carry] Databento {ds}: {e}");
+            Some(e) => {
                 l.errors.insert(ds.into(), e);
             }
         }
@@ -334,6 +343,26 @@ pub async fn update(roll: &str, from: NaiveDate) -> Ledger {
         save(&l);
     }
     l
+}
+
+/// The requests that bring a dataset's roots up to date, (roots, first day): all of them from `from` the first time;
+/// then the roots that have rows from 10 days before the earliest of their last days, and apart, from `from`, those
+/// that have none yet (a root whose first reading came back empty would otherwise never be read again, and asking
+/// the others' whole history again for it would cost far more).
+fn requests<'a>(l: &Ledger, roots: &[&'a str], from: NaiveDate, have: bool) -> Vec<(Vec<&'a str>, NaiveDate)> {
+    if !have {
+        return vec![(roots.to_vec(), from)];
+    }
+    let last = |r: &str| l.rows.get(r).and_then(|v| v.last()).map(|s| s.d);
+    let (filled, empty): (Vec<&str>, Vec<&str>) = roots.iter().copied().partition(|r| last(r).is_some());
+    let mut out = vec![];
+    if let Some(min) = filled.iter().filter_map(|r| last(r)).min() {
+        out.push((filled, min - Duration::days(10)));
+    }
+    if !empty.is_empty() {
+        out.push((empty, from));
+    }
+    out
 }
 
 async fn fetch(ds: &str, roots: &[&str], roll: &str, start: NaiveDate, today: NaiveDate, key: &str) -> Result<Vec<(String, Vec<Spread>)>, String> {
@@ -447,5 +476,23 @@ mod tests {
         let mut old = vec![sp(1, 1.0), sp(2, 1.0), sp(3, 1.0)];
         merge(&mut old, vec![sp(2, 2.0), sp(4, 2.0)]);
         assert_eq!(old.iter().map(|s| (s.d.day(), s.f1)).collect::<Vec<_>>(), vec![(1, 1.0), (2, 2.0), (4, 2.0)]);
+    }
+
+    #[test]
+    fn a_root_without_rows_is_read_again_from_the_start() {
+        let sp = |dd| Spread { d: d(2024, 12, dd), f1: 1.0, m1: "2025-01".into(), f2: 1.0, m2: "2025-02".into() };
+        let from = d(2015, 1, 1);
+        let mut l = Ledger::default();
+        l.rows.insert("CL".into(), vec![sp(20)]);
+        l.rows.insert("NG".into(), vec![sp(10), sp(18)]);
+        l.rows.insert("HO".into(), vec![]);
+        // the first time: everything from `from`
+        assert_eq!(requests(&l, &["CL", "NG", "HO", "RB"], from, false), vec![(vec!["CL", "NG", "HO", "RB"], from)]);
+        // then the last days of the roots that have some, and the whole history of those that have none
+        assert_eq!(
+            requests(&l, &["CL", "NG", "HO", "RB"], from, true),
+            vec![(vec!["CL", "NG"], d(2024, 12, 8)), (vec!["HO", "RB"], from)]
+        );
+        assert_eq!(requests(&l, &["CL"], from, true), vec![(vec!["CL"], d(2024, 12, 10))]);
     }
 }

@@ -161,8 +161,9 @@ fn parse_rfc822(s: &str) -> Option<DateTime<Utc>> {
     let t = NaiveDateTime::parse_from_str(&base, "%d %b %Y %H:%M:%S").ok()?;
     let z = p.get(4).copied().unwrap_or("GMT");
     let off: i64 = if z.len() == 5 && (z.starts_with('+') || z.starts_with('-')) {
-        let h: i64 = z[1..3].parse().unwrap_or(0);
-        let m: i64 = z[3..5].parse().unwrap_or(0);
+        // checked slices: five bytes are not five ASCII characters in a feed's text ("+1é1")
+        let h: i64 = z.get(1..3).and_then(|x| x.parse().ok()).unwrap_or(0);
+        let m: i64 = z.get(3..5).and_then(|x| x.parse().ok()).unwrap_or(0);
         (h * 60 + m) * 60 * if z.starts_with('-') { -1 } else { 1 }
     } else {
         3600 * match z.to_uppercase().as_str() {
@@ -511,39 +512,48 @@ async fn fetch(i: usize) {
     }
 }
 
+/// Takes into `live` the items not seen yet, newest first, and drops the items (and their ids) that left the live days:
+/// `ids` stays the ids of `live`, not every id of the session. An item older than the live days is not news, seen
+/// before or not (one pruned and sent again by its feed is not announced again).
+fn admit(s: &mut State, input: Vec<Item>, now: DateTime<Utc>) -> Vec<Item> {
+    let floor = now - Duration::days(LIVE_DAYS);
+    let mut fresh = vec![];
+    for mut i in input {
+        if i.time < floor {
+            continue;
+        }
+        if i.time > now + Duration::seconds(120) {
+            i.time = now;
+        }
+        if !s.ids.insert(i.id.clone()) {
+            continue;
+        }
+        fresh.push(i);
+    }
+    fresh.sort_by(newer_first);
+    s.live.extend(fresh.iter().cloned());
+    s.live.sort_by(newer_first);
+    let keep = s.live.partition_point(|l| l.time >= floor);
+    for old in s.live.split_off(keep) {
+        s.ids.remove(&old.id);
+    }
+    fresh
+}
+
 /// True when something new was added.
 fn ingest(input: Vec<Item>) -> bool {
     let now = Utc::now();
-    let floor = now - Duration::days(LIVE_DAYS);
     let fresh = {
         let mut s = st().lock();
-        let mut fresh = vec![];
-        for mut i in input {
-            if i.time < floor {
-                continue;
-            }
-            if i.time > now + Duration::seconds(120) {
-                i.time = now;
-            }
-            if !s.ids.insert(i.id.clone()) {
-                continue;
-            }
-            fresh.push(i);
-        }
+        let fresh = admit(&mut s, input, now);
         if fresh.is_empty() {
             return false;
         }
-        fresh.sort_by(newer_first);
         append(&fresh);
         for i in &fresh {
             if s.last_received.map(|l| i.time > l).unwrap_or(true) {
                 s.last_received = Some(i.time);
             }
-        }
-        s.live.extend(fresh.iter().cloned());
-        s.live.sort_by(newer_first);
-        while s.live.last().map(|l| l.time < floor).unwrap_or(false) {
-            s.live.pop();
         }
         fresh
     };
@@ -871,6 +881,28 @@ mod tests {
         assert_eq!(parse_rfc822("Sat, 14 Nov 2026 10:09 EST").unwrap().to_rfc3339(), "2026-11-14T15:09:00+00:00");
         assert_eq!(parse_rfc822("Sat, 14 Nov 2026 16:09:00 +0100").unwrap().to_rfc3339(), "2026-11-14T15:09:00+00:00");
         assert_eq!(parse_rfc822("2026-11-14T15:09:00Z").unwrap().to_rfc3339(), "2026-11-14T15:09:00+00:00");
+        // five bytes, not five ASCII characters: no panic, the offset is not read
+        assert_eq!(parse_rfc822("Sat, 14 Nov 2026 15:09:00 +1é1").unwrap().to_rfc3339(), "2026-11-14T15:09:00+00:00");
+    }
+    #[test]
+    fn pruned_items_leave_the_dedup_set() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 10, 12, 0, 0).unwrap();
+        let it = |id: &str, hours: i64| Item { id: id.into(), time: now - Duration::hours(hours), ..Default::default() };
+        let mut s = State::default();
+        let old = 24 * LIVE_DAYS - 22;
+        assert_eq!(admit(&mut s, vec![it("a", 1), it("b", old)], now).len(), 2);
+        // seen: not added twice
+        assert!(admit(&mut s, vec![it("a", 1)], now).is_empty());
+        // a day later "b" leaves the live days, its id with it; "a" is still deduplicated
+        let later = now + Duration::days(1);
+        assert_eq!(admit(&mut s, vec![it("c", -23)], later).len(), 1);
+        assert_eq!(s.live.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), vec!["c", "a"]);
+        assert_eq!(s.ids.len(), 2);
+        assert!(!s.ids.contains("b"));
+        assert!(admit(&mut s, vec![it("a", 1)], later).is_empty());
+        // "b" sent again by its feed: too old to be news, not announced again
+        assert!(admit(&mut s, vec![it("b", old)], later).is_empty());
+        assert!(!s.ids.contains("b"));
     }
     #[test]
     fn feed() {

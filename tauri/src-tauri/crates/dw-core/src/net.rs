@@ -51,7 +51,9 @@ pub const REDIRECT_WAIT_MAX_MS: u64 = 20_000;
 pub const MAX_REDIRECTS: usize = 10;
 /// The disk cache's limits (the Qt app's DiskCache::schedulePrune).
 pub const CACHE_MAX_AGE_SEC: u64 = 30 * 24 * 3600;
-pub const CACHE_MAX_BYTES: u64 = 1 << 30;
+/// 1 GB on a computer, 256 MB on a phone (its storage is shared with everything else, and Android counts it as the
+/// app's own data).
+pub const CACHE_MAX_BYTES: u64 = if cfg!(any(target_os = "ios", target_os = "android")) { 256 << 20 } else { 1 << 30 };
 /// The most a response body may weigh once decoded (gzip, brotli and deflate are undone as it arrives): past it the
 /// transfer is aborted, so an endless answer or a compression bomb cannot fill the memory. A request that needs more
 /// says so ([`Request::max_body`]); big files (models, updates) stream through [`client`] to the disk instead.
@@ -544,7 +546,8 @@ fn cache_paths(key: &str) -> (PathBuf, PathBuf) {
 }
 
 /// Nothing else ever deletes cache files (a user's Qt cache reached 390 MB in a week): pruned 60 s after the first use,
-/// so start-up I/O is not slowed, then once a day for sessions left open.
+/// so start-up I/O is not slowed, then once a day for sessions left open (every 2 h on a phone, whose app can stay
+/// alive in the background for days with a smaller cap).
 fn schedule_prune(root: PathBuf) {
     let _ = std::thread::Builder::new().name("dw-cache-prune".into()).spawn(move || {
         std::thread::sleep(Duration::from_secs(60));
@@ -553,7 +556,7 @@ fn schedule_prune(root: PathBuf) {
             if removed > 0 {
                 log::info!("[net] cache: {removed} files removed, {} MB kept", kept >> 20);
             }
-            std::thread::sleep(Duration::from_secs(24 * 3600));
+            std::thread::sleep(Duration::from_secs(if cfg!(any(target_os = "ios", target_os = "android")) { 2 * 3600 } else { 24 * 3600 }));
         }
     });
 }

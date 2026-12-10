@@ -159,9 +159,10 @@ fn pdhl_calc(bars: &[Bar], p: &Params) -> anyhow::Result<IndResult> {
     let mut cur: Option<(f64, f64)> = None;
     let mut prev: Option<(f64, f64)> = None;
     let period = s(p, "period");
+    let session = current_session();
     for idx in 0..n {
         let b = &bars[idx];
-        let k = period_key(b.time, &period);
+        let k = period_key_in(b.time, &period, session.as_ref());
         if key.as_deref() != Some(k.as_str()) {
             prev = cur;
             cur = Some((b.high, b.low));
@@ -195,8 +196,9 @@ fn session_breaks(bars: &[Bar], anchor: &str) -> (Vec<bool>, Vec<bool>) {
     let mut breaks = vec![false; bars.len()];
     let mut key: Option<String> = None;
     let mut start = 0usize;
+    let session = current_session();
     for idx in 0..bars.len() {
-        let k = period_key(bars[idx].time, anchor);
+        let k = period_key_in(bars[idx].time, anchor, session.as_ref());
         if key.as_deref() != Some(k.as_str()) {
             breaks[idx] = key.is_some() && idx - start > 1; // new session: don't join it to yesterday's line
             key = Some(k);

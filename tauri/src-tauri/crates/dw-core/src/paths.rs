@@ -169,7 +169,15 @@ fn write_atomic_mode(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::R
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, _m);
     }
-    let written = o.open(&tmp).and_then(|mut f| f.write_all(bytes));
+    // a private file (settings, keys) is flushed to the disk before it replaces the old one: a crash or power loss
+    // right after the rename must not leave an empty or cut file in place of the user's keys
+    let written = o.open(&tmp).and_then(|mut f| {
+        f.write_all(bytes)?;
+        if mode.is_some() {
+            f.sync_all()?;
+        }
+        Ok(())
+    });
     if let Err(e) = written {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);

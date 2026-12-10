@@ -1,10 +1,12 @@
 // Presets (Options › Presets): named copies of the tabs shown and hidden, the pages' filters and the watchlist, saved
 // in the setting `ui.presets` ([{name, saved, values}]) and put back in one go. Loading a preset writes every key below
-// (a key the preset had at its default is removed, so it is at its default again) and then rebuilds the header and the
-// pages (onPresetLoaded: App), since some pages read their filters once, as they are built.
+// it has (a key it had at its default is removed, so it is at its default again; a key it never had is left alone, and
+// the custom tabs it drops go to the trash) and then rebuilds the header and the pages (onPresetLoaded: App), since
+// some pages read their filters once, as they are built.
 //
 // A new filter kept in the settings belongs in FILTERS, so that presets carry it.
 import { get, set, setMany } from '../core/settings'
+import { CUSTOM_KEY, TRASH_KEY, TRASH_MAX, customTabs, deletedTabs, readTabs } from './customtabs'
 
 /** The header's tabs and sub-tabs hidden (shell/hidden), and the custom tabs with their widgets (shell/customtabs). */
 const TABS = ['ui.hidden', 'ui.customTabs']
@@ -63,7 +65,18 @@ export function loadPreset(name: string): boolean {
   const p = presets().find((x) => x.name === name)
   if (!p) return false
   const values: Record<string, unknown> = {}
-  for (const k of PRESET_KEYS) values[k] = k in p.values && p.values[k] !== undefined ? p.values[k] : null
+  // a key the preset does not have (saved by a version before it existed: custom tabs before v3) is left as it is
+  for (const k of PRESET_KEYS) if (k in p.values) values[k] = p.values[k] ?? null
+  // the custom tabs the preset does not have go to the trash (the + list's backup), not away for good
+  if (CUSTOM_KEY in values) {
+    const kept = new Set(readTabs(values[CUSTOM_KEY]).map((t) => t.id))
+    const gone = customTabs().filter((t) => !kept.has(t.id))
+    if (gone.length) {
+      const now = Date.now()
+      const ids = new Set(gone.map((t) => t.id))
+      values[TRASH_KEY] = [...gone.map((tab) => ({ tab, deleted: now })), ...deletedTabs().filter((d) => !ids.has(d.tab.id))].slice(0, TRASH_MAX)
+    }
+  }
   setMany(values)
   loaded?.()
   return true

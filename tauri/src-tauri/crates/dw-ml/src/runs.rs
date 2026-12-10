@@ -93,7 +93,7 @@ pub struct Run {
     pub points_read: bool,
 }
 impl Run {
-    fn empty() -> Run {
+    pub(crate) fn empty() -> Run {
         Run {
             id: String::new(),
             dir: String::new(),
@@ -536,12 +536,13 @@ pub fn start(job_in: &Value, dataset_path: &str, dataset_title: &str, name: &str
             return Ok(id);
         }
     };
+    // every training is killed on quit (procs). The guard lives with the task that waits for the child and is dropped
+    // the moment it has ended: held longer, a pid the system gave to another process since could be killed at quit.
+    let proc_guard = dw_core::procs::track(child.id());
     // an AI's training: a wall-clock limit (a looping model would otherwise keep the one trainer for itself)
     if !by.is_empty() {
         let (id2, kill2) = (id.clone(), kill.clone());
-        let proc_guard = dw_core::procs::track(child.id());
-    tokio::spawn(async move {
-        let _proc_guard = proc_guard;
+        tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(AI_RUN_LIMIT_MS)).await;
             let still = with(|g| {
                 if g.kill.is_none() || g.current != id2 {
@@ -609,6 +610,7 @@ pub fn start(job_in: &Value, dataset_path: &str, dataset_title: &str, name: &str
             st = child.wait() => st,
             _ = kill.notified() => { let _ = child.start_kill(); child.wait().await }
         };
+        drop(proc_guard);
         finish(&id2, status.ok());
     });
     Ok(id)
@@ -786,6 +788,8 @@ pub async fn complete_references() {
         let stderr = std::fs::File::create(Path::new(&r.dir).join("refs-stderr.txt")).map(Stdio::from).unwrap_or(Stdio::null());
         cmd.stdout(Stdio::null()).stderr(stderr);
         if let Ok(mut child) = cmd.spawn() {
+            // killed on quit like a training (procs), forgotten as soon as it has ended
+            let _g = dw_core::procs::track(child.id());
             let _ = child.wait().await;
         }
         let said_path = run_file(&r, "refs.json");

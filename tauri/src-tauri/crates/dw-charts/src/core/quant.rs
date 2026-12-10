@@ -142,7 +142,7 @@ pub fn expected_max_sharpe(n: f64, variance: f64) -> f64 {
     if n < 2.0 || !(variance > 0.0) {
         return 0.0;
     }
-    let g = 0.5772156649015329;
+    let g = std::f64::consts::EULER_GAMMA;
     variance.sqrt() * ((1.0 - g) * norm_inv(1.0 - 1.0 / n) + g * norm_inv(1.0 - 1.0 / (n * std::f64::consts::E)))
 }
 
@@ -708,24 +708,29 @@ pub fn quant_checks(bars: &[Bar], strategy: &Params, opt: &Options, cancel: Opti
     let results: Vec<parking_lot::Mutex<Option<anyhow::Result<BtResult>>>> = jobs.iter().map(|_| parking_lot::Mutex::new(None)).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).max(1).min(jobs.len().max(1));
+    // the caller's symbol (thread-local) goes with the work to each thread: the same trading days as the base run
+    let symbol = crate::core::pine_ind::current_symbol();
     std::thread::scope(|sc| {
         for _ in 0..threads {
-            let work = || loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                if i >= jobs.len() {
-                    break;
+            let work = || {
+                let _sym = crate::core::pine_ind::SymbolScope::new(&symbol);
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= jobs.len() {
+                        break;
+                    }
+                    if stopped() {
+                        continue;
+                    }
+                    let (vals, is_base) = &jobs[i];
+                    let r = if *is_base {
+                        Ok(BtResult::default())
+                    } else {
+                        let settings: Vec<(Tun, f64)> = tun.iter().cloned().zip(vals.iter().copied()).collect();
+                        bt::backtest(bars, &with_params(strategy, &settings), &opt.sub_bars)
+                    };
+                    *results[i].lock() = Some(r);
                 }
-                if stopped() {
-                    continue;
-                }
-                let (vals, is_base) = &jobs[i];
-                let r = if *is_base {
-                    Ok(BtResult::default())
-                } else {
-                    let settings: Vec<(Tun, f64)> = tun.iter().cloned().zip(vals.iter().copied()).collect();
-                    bt::backtest(bars, &with_params(strategy, &settings), &opt.sub_bars)
-                };
-                *results[i].lock() = Some(r);
             };
             // the callers run the checks on large stacks (the AI's backtest thread: 16 MB); the workers get 8 MB
             if std::thread::Builder::new().name("quant-grid".into()).stack_size(8 << 20).spawn_scoped(sc, work).is_err() {

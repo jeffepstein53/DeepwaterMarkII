@@ -108,6 +108,29 @@ fn shift_all(text: &str, years: i32) -> String {
         last = whole.end();
     }
     out.push_str(&text[last..]);
+    shift_years(&out, years)
+}
+
+// the periods Data › Macro data writes without a month (tools/data.rs period_text): "2026-Q3" and "2026 (year)". Only
+// these marked forms: a bare 4-digit number in a text is as often a count or a price as a year.
+fn year_re() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"(?<![\d.])(\d{4})(?=-Q[1-4](?!\d)| \(year\))").unwrap())
+}
+fn shift_years(text: &str, years: i32) -> String {
+    let mut out = String::new();
+    let mut last = 0;
+    for c in year_re().captures_iter(text).flatten() {
+        let g = c.get(1).unwrap();
+        let y: i32 = g.as_str().parse().unwrap_or(0);
+        if !(1990..=2100).contains(&y) {
+            continue;
+        }
+        out.push_str(&text[last..g.start()]);
+        out.push_str(&format!("{:04}", y + years));
+        last = g.end();
+    }
+    out.push_str(&text[last..]);
     out
 }
 
@@ -154,23 +177,22 @@ pub fn input(m: &Mask, args: &Value) -> Value {
     if !m.on {
         return args.clone();
     }
-    let Some(obj) = args.as_object() else { return args.clone() };
-    let mut out = Map::new();
-    for (k, v) in obj {
-        let nv = match v {
-            Value::String(s) => {
-                let mut s = shift_all(s, -m.years);
-                if s.contains("ASSET1") || s.eq_ignore_ascii_case("the asset") {
-                    s = if s.contains("MARKET:") { m.market.clone() } else { m.market.rsplit(':').next().unwrap_or("").to_string() };
-                }
-                Value::String(s)
+    input_value(m, args)
+}
+// every string, at any depth: a list argument (markets, dates) is as masked as a single one
+fn input_value(m: &Mask, v: &Value) -> Value {
+    match v {
+        Value::String(s) => {
+            let mut s = shift_all(s, -m.years);
+            if s.contains("ASSET1") || s.eq_ignore_ascii_case("the asset") {
+                s = if s.contains("MARKET:") { m.market.clone() } else { m.market.rsplit(':').next().unwrap_or("").to_string() };
             }
-            Value::Object(_) => input(m, v),
-            other => other.clone(),
-        };
-        out.insert(k.clone(), nv);
+            Value::String(s)
+        }
+        Value::Object(obj) => Value::Object(obj.iter().map(|(k, x)| (k.clone(), input_value(m, x))).collect::<Map<String, Value>>()),
+        Value::Array(xs) => Value::Array(xs.iter().map(|x| input_value(m, x)).collect()),
+        other => other.clone(),
     }
-    Value::Object(out)
 }
 
 #[cfg(test)]
@@ -205,5 +227,27 @@ mod tests {
         assert!(t.contains("4500-12"));
         assert!(t.contains("12345-01"));
         assert!(!t.contains("2024-02-29"));
+    }
+
+    #[test]
+    fn quarters_and_years_of_macro_periods_shifted() {
+        let m = Mask { on: true, years: 11, market: "BINANCE:BTCUSDT".into(), ..Default::default() };
+        let t = out(&m, "2024-Q1 | 3.1\n2023 (year) → 2024-Q4 | bars 2024 | Q 2024-Q5");
+        assert!(t.contains("2035-Q1 | 3.1"), "{t}");
+        assert!(t.contains("2034 (year) → 2035-Q4"), "{t}");
+        assert!(t.contains("bars 2024 | Q 2024-Q5"), "a bare number and a non-quarter left alone: {t}");
+        let a = input(&m, &json!({ "from": "2035-Q1", "to": "2035 (year)" }));
+        assert_eq!(a["from"], "2024-Q1");
+        assert_eq!(a["to"], "2024 (year)");
+    }
+
+    #[test]
+    fn arrays_unmasked_too() {
+        let m = Mask { on: true, years: 11, market: "BINANCE:BTCUSDT".into(), ..Default::default() };
+        let a = input(&m, &json!({ "markets": ["MARKET:ASSET1", "ETHUSDT"], "legs": [{ "market": "ASSET1", "end": "2037-01-02" }], "n": [1, 2] }));
+        assert_eq!(a["markets"], json!(["BINANCE:BTCUSDT", "ETHUSDT"]));
+        assert_eq!(a["legs"][0]["market"], "BTCUSDT");
+        assert_eq!(a["legs"][0]["end"], "2026-01-02");
+        assert_eq!(a["n"], json!([1, 2]));
     }
 }

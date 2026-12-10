@@ -182,6 +182,13 @@ impl Writer {
             }
             w.put_meta("fx_seeded", "1");
         }
+        // on a phone, the collection starts paused, once (a new install or the first launch of 4.1.2): the seeded pairs'
+        // whole history is gigabytes (measured on Android: 270 MB written and a core busy for 3.5 min in the first 5 min).
+        // Data › Technical data resumes it; what was stored stays.
+        if cfg!(any(target_os = "ios", target_os = "android")) && w.meta_get("mobile_paused").is_none() {
+            w.put_meta("collection_paused", "1");
+            w.put_meta("mobile_paused", "1");
+        }
         w.load_pairs();
         w.all_paused = w.meta_get("collection_paused").as_deref() == Some("1");
         w

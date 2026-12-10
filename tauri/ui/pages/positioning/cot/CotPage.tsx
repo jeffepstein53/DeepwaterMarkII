@@ -60,15 +60,22 @@ export default function CotPage() {
   const markets = all.filter((m) => m.assetClass === cls)
   const fx = market?.assetClass === 'fx'
   const mode = fx ? fxMode : 1
+  // the market shown: an answer for another one (asked before a switch, slower than the new one's) is dropped
+  const shown = useRef<string | undefined>(undefined)
   // the market's history (and again when the page comes back and it failed, was partial or is due)
   const load = (id: string) => {
     cot.history(id).then((h) => {
-      if (h.market.id !== id) return
+      if (h.market.id !== id || shown.current !== id) return
       setHist(h)
       setMessage(!h.error && h.weeks.length ? (h.warning ? tp('CFTC: one report could not be loaded (%1) — some panels are empty', h.warning) : h.stale ? tp('CFTC unreachable — showing the cached report') : '') : tp('CFTC: %1', h.error))
-    }).catch((e) => setMessage(tp('CFTC: %1', String(e))))
+    }).catch((e) => { if (shown.current === id) setMessage(tp('CFTC: %1', String(e))) })
   }
-  useEffect(() => { if (market) load(market.id) }, [market?.id])
+  useEffect(() => {
+    shown.current = market?.id
+    // the previous market's panels do not stay up under the new one's name while it loads
+    setHist(undefined); setMessage('')
+    if (market) load(market.id)
+  }, [market?.id])
   useEffect(() => {
     if (!active || !market || !hist) return
     if (!hist.weeks.length || hist.warning) { load(market.id); return }
@@ -81,7 +88,7 @@ export default function CotPage() {
       if (!d || Date.now() - checkedAt.current < 300_000) return
       checkedAt.current = Date.now()
       cot.history(market.id).then((h) => {
-        if (h.market.id !== market.id || h.error || h.stale || h.warning || !h.weeks.length) return
+        if (h.market.id !== market.id || shown.current !== market.id || h.error || h.stale || h.warning || !h.weeks.length) return
         if (hist.weeks[hist.weeks.length - 1].date === h.weeks[h.weeks.length - 1].date && !hist.warning && !hist.stale) return
         setHist(h); setMessage('')
       }).catch(() => {})

@@ -55,6 +55,9 @@ export class App {
   private drawOpen = false
   private grid!: HTMLElement
   private ready = false
+  /** destroy() ran: an init() still awaiting stops there (the page left before the charts' state came) */
+  private destroyed = false
+  private ro: ResizeObserver | null = null
   /** custom files whose load failure was reported (once each) */
   private customToasted = new Set<string>()
 
@@ -67,6 +70,7 @@ export class App {
   async init() {
     let state: Record<string, any> = {}
     try { state = await api.stateGet() } catch { /* first run */ }
+    if (this.destroyed) return
     this.state = {
       layout: '1',
       panes: [{ symbol: 'BINANCE:BTCUSDT', tf: '1D', type: 'candles', indicators: [{ uid: newUid(), id: 'ema', params: { length: 21 } }, { uid: newUid(), id: 'rsi', params: {} }] }],
@@ -79,10 +83,12 @@ export class App {
     this.state.settings = this.settings
     setLight(this.settings.theme === 'light')
     applyVars(this.root)
-    try { await loadDefs() } catch (e: any) { this.toast(tr('Custom indicator %1 failed to load: %2', '', esc(String(e?.message ?? e))), 'err') }
+    try { await loadDefs() } catch (e: any) { if (!this.destroyed) this.toast(tr('Custom indicator %1 failed to load: %2', '', esc(String(e?.message ?? e))), 'err') }
+    if (this.destroyed) return
     // the custom .js files that failed to load (Qt ChartsApp's constructor); the .pine ones are reported as the start-up
     // load announces them (charts.customChanged)
     api.customList().then((list) => {
+      if (this.destroyed) return
       for (const f of list) if (f.error && f.file.endsWith('.js') && !BY_ID[customIdOf(f.file)]) this.customFailed(f.file, f.error)
     }).catch(() => {})
     this.buildShell()
@@ -95,14 +101,17 @@ export class App {
     this.checkHealth()
     this.healthTimer = window.setInterval(() => this.checkHealth(), 60000)
     this.tickTimer = window.setInterval(() => { for (const p of this.panes) p.tick() }, 1000)
-    new ResizeObserver(() => this.responsive()).observe(this.root)
+    this.ro = new ResizeObserver(() => this.responsive())
+    this.ro.observe(this.root)
     this.responsive()
     this.ready = true
   }
 
   destroy() {
+    this.destroyed = true
     if (this.savePending) this.flushPersist()   // a change made in the last 400 ms is written, not lost
     clearTimeout(this.saveTimer); clearInterval(this.healthTimer); clearInterval(this.tickTimer)
+    this.ro?.disconnect(); this.ro = null
     this.offs.forEach((f) => f())
     for (const p of this.panes) p.destroy()
     this.panels?.destroy?.()
@@ -151,7 +160,8 @@ export class App {
       if (rr !== undefined) o.rr = rr
       return o
     })
-    for (const p of this.panes) if (p.cfg.symbol === symbol && p.drawings.items !== items) p.setDrawingItems(this.getDrawings(symbol))
+    // panes showing this market's drawings: not one still loading it over another market's chart (its load brings them)
+    for (const p of this.panes) if (p.savableDrawings() === symbol && p.drawings.items !== items) p.setDrawingItems(this.getDrawings(symbol))
     this.persist()
   }
 
@@ -850,7 +860,7 @@ export class App {
       this.active = null
       this.setLayout(String(this.state.layout ?? '1'), false)
     } else {
-      if ('drawings' in patch) for (const p of this.panes) p.setDrawingItems(this.getDrawings(p.cfg.symbol))
+      if ('drawings' in patch) for (const p of this.panes) { const sym = p.savableDrawings(); if (sym) p.setDrawingItems(this.getDrawings(sym)) }
       if (patch.settings) {
         this.restyle()
         if (oldSettings.bars !== this.settings.bars || oldSettings.utc !== this.settings.utc || oldSettings.volume !== this.settings.volume)

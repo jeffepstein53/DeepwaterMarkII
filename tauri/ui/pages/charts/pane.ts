@@ -166,6 +166,10 @@ export class ChartPane {
   /** the market and timeframe the bars were loaded for (cfg names the new one while a switch loads; Qt barsKey) */
   barsSymbol = ''
   barsTf = ''
+  /** the market the drawing layer's items belong to, '' while a switch loads or after it failed: drawings are saved
+   *  under it and only while it is cfg's, else Delete or Clear during a switch would write the old market's drawings
+   *  (or none) over the new one's */
+  drawingsSymbol = ''
   chart!: IChartApi
   main!: ISeriesApi<SeriesType>
   volume: ISeriesApi<SeriesType> | null = null
@@ -434,6 +438,8 @@ export class ChartPane {
   async load({ keepView = false } = {}) {
     const token = ++this.loadToken
     this.stopLive()
+    // another market: the old one's drawings leave at once (not after a success that may never come)
+    if (this.drawingsSymbol !== this.cfg.symbol) { this.drawingsSymbol = ''; this.drawings.temp = null; this.drawings.setItems([]) }
     this.showMsg(tr('Loading %1…', ticker(this.cfg.symbol)))
     try {
       const limit = this.app.settings.bars || 3000
@@ -457,6 +463,7 @@ export class ChartPane {
       this.el.querySelector('.replay-bar')?.remove()
       if (ledReplay) this.app.onReplayStop(this)
       this.drawings.setItems(this.app.getDrawings(r.symbol))
+      this.drawingsSymbol = r.symbol
       this.showMsg(this.bars.length ? '' : tr('No data for this symbol and timeframe.'))
       await this.loadCompare()
       if (token !== this.loadToken || this.destroyed) return
@@ -716,7 +723,7 @@ export class ChartPane {
       if (res.volumeProfile) { const vp = new VolumeProfile(this, res.volumeProfile); this.main.attachPrimitive(vp); this.vpPrims.push(vp) }
       if (res.sessionProfile) {
         const sp = new SessionVolumeProfile(this, res.sessionProfile)
-        sp.keyOf = periodKey
+        sp.keyOf = (t: number, period: string) => periodKey(t, period, this.cfg.symbol)
         sp.tfSeconds = tfSeconds(this.cfg.tf)
         this.main.attachPrimitive(sp); this.vpPrims.push(sp)
       }
@@ -1001,34 +1008,39 @@ export class ChartPane {
       const item = d.temp
       delete item.done
       d.temp = null
+      const symbol = this.savableDrawings()
+      if (!symbol) { d.update(); return }   // the market is switching: its drawings are not loaded yet
       if (item.type === 'text') {
-        const symbol = this.cfg.symbol
         const text = await this.app.prompt(tr('Note text:'))
-        if (this.destroyed || this.cfg.symbol !== symbol || !text) { d.update(); this.app.setTool('cursor'); return }
+        if (this.destroyed || this.savableDrawings() !== symbol || !text) { d.update(); this.app.setTool('cursor'); return }
         item.text = text
       }
       d.items.push(item)
       d.selected = item
-      this.app.saveDrawings(this.cfg.symbol, d.items)
+      this.app.saveDrawings(symbol, d.items)
       if (!this.app.settings.stayInDrawMode) this.app.setTool('cursor')
     }
     d.update()
   }
+  /** The market whose drawings the layer holds, if it is the one shown; '' while a switch loads or after it failed. */
+  savableDrawings() { return this.drawingsSymbol === this.cfg.symbol ? this.drawingsSymbol : '' }
   deleteSelectedDrawing() {
-    const d = this.drawings
-    if (!d.selected) return false
+    const d = this.drawings, symbol = this.savableDrawings()
+    if (!d.selected || !symbol) return false
     d.items = d.items.filter((x) => x !== d.selected)
     d.selected = null
     d.update()
-    this.app.saveDrawings(this.cfg.symbol, d.items)
+    this.app.saveDrawings(symbol, d.items)
     return true
   }
   clearDrawings() {
+    const symbol = this.savableDrawings()
+    if (!symbol) return
     this.drawings.items = []
     this.drawings.selected = null
     this.drawings.temp = null
     this.drawings.update()
-    this.app.saveDrawings(this.cfg.symbol, [])
+    this.app.saveDrawings(symbol, [])
   }
   setInteractive(onOff: boolean) {
     this.chart.applyOptions({ handleScroll: onOff, handleScale: onOff })

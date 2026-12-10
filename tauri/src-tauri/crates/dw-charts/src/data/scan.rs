@@ -24,6 +24,8 @@ pub async fn scan(symbols: &[Value], tf: &str, indicators: &Params, rules: &[Val
             let sym = symbol.clone();
             let res = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
                 let symbol = sym;
+                // computed for this symbol as on its chart (its exchange's trading day for VWAP / pivots, Pine's syminfo)
+                let _scope = crate::core::pine_ind::SymbolScope::new(&js_string(Some(&symbol)));
                 let mut resolver = bt::Resolver::new(&candles, inds);
                 let i = candles.len() as i64 - 1;
                 if i < 0 {

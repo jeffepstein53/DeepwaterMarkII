@@ -14,9 +14,17 @@ import { ClaudeWindow } from './ClaudeWindow'
 import { notify } from './notify'
 import { apply as applyZoom, step as zoomStep } from './zoom'
 import { schedulePreloads } from './PageHost'
+import { mobileOs } from '../core/touch'
 import { runSelfTest } from './selftest'
 import { runAudits } from './audit'
 import { installKeymap, handle, isIOS } from './keymap'
+
+/** A phone on mobile data or with data saver on (Android's webview says so; iOS's does not): the hidden pages are not
+ *  preloaded at launch, each a few dozen requests for pages that may not be opened; they load on their first visit. */
+function meteredPhone(): boolean {
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean; type?: string } }).connection
+  return mobileOs() && !!c && (!!c.saveData || c.type === 'cellular')
+}
 
 // iOS / iPadOS and Android: the Qt app's Q_OS_IOS branches
 const isTouch = isIOS || /Android/.test(navigator.userAgent)
@@ -42,7 +50,7 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
   // launch: zoom, preloads, the window asked for by a flag
   useEffect(() => {
     applyZoom()
-    if (!hook('DW_NO_PRELOAD')) schedulePreloads(4000)
+    if (!hook('DW_NO_PRELOAD') && !meteredPhone()) schedulePreloads(4000)
     if (launchHandled) return
     launchHandled = true
     if (hook('DW_SELFTEST')) setTimeout(() => { runSelfTest().catch((e) => console.error('[selftest]', e)) }, 3000)

@@ -83,12 +83,20 @@ pub fn caller(env: i32, model: &str) -> ToolCaller {
 }
 
 /// Runs a tool that passed the gates: its arguments unmasked, its time limit (the Qt message), third parties' text
-/// marked, the result masked for the model.
+/// marked, the result masked for the model. A tool that panics answers an error: the panic would otherwise end the task
+/// running the round (engine.rs run_tools, assistant.rs run_api, the MCP server) and leave the answer stuck busy.
 pub async fn run(t: &'static ToolDef, args: Value, caller: ToolCaller, mask: &Mask) -> ToolResult {
+    use futures::FutureExt;
     let args = blind::input(mask, &args);
     let ms = t.timeout_ms;
-    let r = match tokio::time::timeout(std::time::Duration::from_millis(ms), (t.run)(args, caller)).await {
-        Ok(r) => r,
+    let call = std::panic::AssertUnwindSafe((t.run)(args, caller)).catch_unwind();
+    let r = match tokio::time::timeout(std::time::Duration::from_millis(ms), call).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(p)) => {
+            let why = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+            log::error!("tool {} panicked: {why}", t.name);
+            ToolResult::err(format!("error: the tool {} failed inside Deepwater ({why}); try other arguments", t.name))
+        }
         Err(_) => ToolResult::err(format!("error: the data did not arrive within {} s", ms / 1000)),
     };
     let text = if r.ok { wrap_external(t, &r.text) } else { r.text };

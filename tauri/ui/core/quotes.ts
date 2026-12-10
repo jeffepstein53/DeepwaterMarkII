@@ -29,7 +29,10 @@ function listen() {
 export function quote(symbol: string): Quote | undefined { return all.get(symbol) }
 
 let instrumentsP: Promise<Instrument[]> | null = null
-export function instruments(): Promise<Instrument[]> { return (instrumentsP ??= call<Instrument[]>('market.instruments')) }
+export function instruments(): Promise<Instrument[]> {
+  // a failed load is asked again next time, not kept
+  return (instrumentsP ??= call<Instrument[]>('market.instruments').catch((e) => { instrumentsP = null; throw e }))
+}
 
 export function useQuotes(symbols: string[], opts: { urgent?: boolean } = {}): Map<string, Quote> {
   const { id: page, active: onPage } = usePage()
@@ -57,7 +60,8 @@ export function useQuotes(symbols: string[], opts: { urgent?: boolean } = {}): M
   }, [wanted])
   useEffect(() => { if (active && missed.current) { missed.current = false; bump((n) => n + 1) } }, [active])
   useEffect(() => {
-    if (!symbols.length) return
+    // no symbols now: the owner's earlier ones are dropped (the hub would keep polling them)
+    if (!symbols.length) { if (mounted.current) call('quotes.unsubscribe', { owner }).catch(() => {}); return }
     call<Quote[]>('quotes.subscribe', { owner, symbols, active, urgent: !!opts.urgent })
       .then((qs) => { qs.forEach((q) => all.set(q.symbol, q)); bump((n) => n + 1) }).catch(console.error)
     mounted.current = true

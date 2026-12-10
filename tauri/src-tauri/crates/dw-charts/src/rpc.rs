@@ -340,7 +340,10 @@ pub fn register(r: &mut Registry) {
     // ------------------------------------------------------------------ tester
     r.method("charts.backtest", |a: BacktestArgs| async move {
         let (bars, c) = a.src.load().await?;
+        let symbol = a.src.symbol.clone().or_else(|| c.as_ref().map(|c| c.symbol.clone())).unwrap_or_default();
         blocking(move || {
+            // the market's trading days (VWAP resets, pivots) and Pine's syminfo, as on its chart
+            let _sym = pine_ind::SymbolScope::new(&symbol);
             let r = bt::backtest(&bars, &a.strategy, &a.sub_bars)?;
             let mut out = r.to_json();
             out["csv"] = json!(bt::trades_csv(&r.trades)?);
@@ -370,9 +373,11 @@ pub fn register(r: &mut Registry) {
     });
     // a newer run stops the one still running (Qt QuantChecks cancelPrevious); its answer is { cancelled: true }
     r.method("charts.quantChecks", |a: BacktestArgs| async move {
-        let (bars, _) = a.src.load().await?;
+        let (bars, c) = a.src.load().await?;
+        let symbol = a.src.symbol.clone().or_else(|| c.as_ref().map(|c| c.symbol.clone())).unwrap_or_default();
         let cancel = crate::trials::tester::supersede();
         blocking(move || {
+            let _sym = pine_ind::SymbolScope::new(&symbol);
             let o = quant::Options {
                 mc_runs: a.mc_runs.unwrap_or(2000),
                 sub_bars: a.sub_bars.clone(),
@@ -567,6 +572,8 @@ pub fn register(r: &mut Registry) {
         // one rule on the last bar of given bars: { bars, indicators, rule }
         // off the async workers: a Pine or custom JS indicator waits on its own thread
         tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+            // { symbol } when given: the market's trading days, as on its chart
+            let _sym = pine_ind::SymbolScope::new(a["symbol"].as_str().unwrap_or(""));
             let bars: Vec<Bar> = serde_json::from_value(a["bars"].clone()).unwrap_or_default();
             let inds = a["indicators"].as_object().cloned().unwrap_or_default();
             let mut res = bt::Resolver::new(&bars, inds);

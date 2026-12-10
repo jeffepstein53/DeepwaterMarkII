@@ -106,7 +106,13 @@ function PortfolioView({ id, back, w, h }: { id: string; back: () => void; w: nu
   const [p, setP] = useState<Portfolio | null>(null)
   const [err, setErr] = useState('')
   const [q, setQ] = useState('')
-  useEffect(() => { setP(null); fundsPortfolio(id).then(setP).catch((e) => setErr(errText(e))) }, [id])
+  useEffect(() => {
+    // another portfolio picked before this one arrived: its answer (or error) dropped
+    let live = true
+    setP(null); setErr('')
+    fundsPortfolio(id).then((v) => { if (live) setP(v) }).catch((e) => { if (live) setErr(errText(e)) })
+    return () => { live = false }
+  }, [id])
   const held = useMemo(() => (p?.holdings ?? []).filter((x) => x.activity !== 'sold'), [p])
   const top = held.slice(0, 10)
   const rest = held.slice(10).reduce((s, x) => s + x.value, 0)

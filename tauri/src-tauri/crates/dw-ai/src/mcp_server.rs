@@ -145,7 +145,15 @@ pub fn listen() -> bool {
     s.port.store(addr.port(), Ordering::Relaxed);
     h.spawn(async move {
         loop {
-            let Ok((sock, _)) = tl.accept().await else { continue };
+            let sock = match tl.accept().await {
+                Ok((sock, _)) => sock,
+                Err(_) => {
+                    // an error that lasts (EMFILE: out of file descriptors) would otherwise spin a core; a pause lets
+                    // connections close
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    continue;
+                }
+            };
             tokio::spawn(connection(sock));
         }
     });

@@ -106,6 +106,16 @@ pub fn local_date(t: &Option<DateTime<Utc>>) -> Option<NaiveDate> {
     t.map(|t| t.with_timezone(&Local).date_naive())
 }
 
+/// The account's balance when `year` began: the starting balance plus the net P&L of the trades closed before it
+/// (`year` 0: the starting balance).
+pub fn balance_at_year_start(trades: &[Trade], balance: f64, year: i32) -> f64 {
+    if year == 0 {
+        return balance;
+    }
+    balance + trades.iter().filter(|t| local_date(&t.close).is_some_and(|d| d.year() < year)).map(|t| t.net()).sum::<f64>()
+}
+
+/// `balance`: the equity before the first trade (the drawdown % is measured against it plus the peak P&L).
 pub fn compute(trades: &[Trade], balance: f64) -> Stats {
     let mut s = Stats { n: trades.len(), ..Default::default() };
     let (mut cum, mut peak) = (0.0f64, 0.0f64);
@@ -295,5 +305,23 @@ mod tests {
         assert!(z.max_dd_pct.is_none());
         assert!(z.profit_factor_inf);
         assert!(z.score.is_none());
+    }
+    #[test]
+    fn a_year_measures_its_drawdown_from_the_balance_it_began_with() {
+        crate::test_profile();
+        let mut before = t(4, 1000.0);
+        before.close = Utc.with_ymd_and_hms(2025, 6, 2, 12, 0, 0).single();
+        let all = [before, t(4, 100.0), t(5, -110.0)];
+        assert_eq!(balance_at_year_start(&all, 1000.0, 0), 1000.0);
+        assert_eq!(balance_at_year_start(&all, 1000.0, 2025), 1000.0);
+        assert_eq!(balance_at_year_start(&all, 1000.0, 2026), 2000.0);
+        // 2026 alone: a peak of 2000 + 100, then 110 lost
+        let s = compute(&all[1..], balance_at_year_start(&all, 1000.0, 2026));
+        assert!((s.max_dd_pct.unwrap() - (-110.0 / 2100.0)).abs() < 1e-12);
+        let axis = s.axes.iter().find(|a| a.name == tr("account", "Max drawdown")).unwrap();
+        assert!((axis.score.unwrap() - 100.0 * (1.0 - 2.0 * 110.0 / 2100.0)).abs() < 1e-9);
+        // no base (a part of the trades): no %, no drawdown axis, no score
+        let s = compute(&all[1..], f64::NAN);
+        assert!(s.max_dd_pct.is_none() && s.score.is_none());
     }
 }

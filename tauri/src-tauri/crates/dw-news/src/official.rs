@@ -311,7 +311,8 @@ pub fn parse_estat_dashboard(body: &[u8], codes: &[String]) -> Points {
         if t.len() < 6 {
             continue;
         }
-        if let Some(d) = t[..4].parse().ok().and_then(|y| t[4..6].parse().ok().and_then(|m| ymd(y, m, 1))) {
+        // checked slices: six bytes need not be six ASCII characters
+        if let Some(d) = t.get(..4).and_then(|y| y.parse().ok()).and_then(|y| t.get(4..6).and_then(|m| m.parse().ok()).and_then(|m| ymd(y, m, 1))) {
             by.entry(v["@indicator"].as_str().unwrap_or("").to_string()).or_default().push((d, x));
         }
     }
@@ -529,6 +530,14 @@ mod tests {
     use super::*;
     fn d(y: i32, m: u32) -> NaiveDate {
         ymd(y, m, 1).unwrap()
+    }
+    #[test]
+    fn estat_times_that_are_not_ascii_are_skipped() {
+        let v = |t: &str| serde_json::json!({"@time": t, "$": "1.5", "@indicator": "X"});
+        let body = serde_json::json!({"GET_STATS":{"STATISTICAL_DATA":{"DATA_INF":{"DATA_OBJ":[
+            {"VALUE": v("20é101")}, {"VALUE": v("2é2601")}, {"VALUE": v("202603xx")}]}}}});
+        let p = parse_estat_dashboard(&serde_json::to_vec(&body).unwrap(), &["X".to_string()]);
+        assert_eq!(p, vec![(d(2026, 3), 1.5)]);
     }
     #[test]
     fn pct_change_skips_holes() {

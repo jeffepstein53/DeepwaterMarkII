@@ -609,39 +609,100 @@ fn start(c: &mut CacheState, key: String, w: (Arc<Info>, Bars, Params, String, u
     }
     c.active += 1;
     c.running.insert(key.clone(), w.4);
-    std::thread::Builder::new()
+    let k = key.clone();
+    let spawned = std::thread::Builder::new()
         .name("pine-run".into())
         .spawn(move || {
             let (info, bars, params, symbol, bk) = w;
-            let ran = pine::run(&info.source, &bars, &options_for(&info, &params, &symbol));
-            let result = to_indicator(&info, &ran, &bars);
+            // first: whatever happens below, the slot is given back
+            let mut slot = Slot { key, bars_key: bk, freed: false };
+            // a script that panics PineTS ends with an error, not "pending" for good (and isn't run again at every frame)
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let ran = pine::run(&info.source, &bars, &options_for(&info, &params, &symbol));
+                to_indicator(&info, &ran, &bars)
+            }))
+            .unwrap_or_else(|_| IndResult { error: "The script stopped the Pine runner (an internal error)".into(), ..Default::default() });
             {
                 let mut c = cache().lock();
-                c.active -= 1;
-                c.running.remove(&key);
                 c.clock += 1;
                 let used = c.clock;
-                keep(&mut c, key.clone(), Done { bars_key: bk, first_time: bars.first().map(|b| b.time).unwrap_or(0), n: bars.len(), result, used });
-                // a newer request for the same key waited for this run
-                if !c.queue.contains(&key) {
-                    if let Some(next) = c.waiting.remove(&key) {
-                        if next.4 != bk {
-                            start(&mut c, key.clone(), next);
-                        }
-                    }
-                }
-                // queued keys while a slot is free
-                while c.active < MAX_RUNS && !c.queue.is_empty() {
-                    let k = c.queue.remove(0);
-                    let Some(w) = c.waiting.remove(&k) else { continue };
-                    if c.running.contains_key(&k) {
-                        c.waiting.insert(k, w);
-                        continue;
-                    }
-                    start(&mut c, k, w);
-                }
+                keep(&mut c, slot.key.clone(), Done { bars_key: bk, first_time: bars.first().map(|b| b.time).unwrap_or(0), n: bars.len(), result, used });
+                slot.free(&mut c);
             }
             dw_core::events::emit("charts.pineReady", serde_json::json!({ "id": info.id }));
-        })
-        .ok();
+        });
+    if spawned.is_err() {
+        // no thread: the slot back at once (the next ask of the chart starts the run again)
+        c.active = c.active.saturating_sub(1);
+        c.running.remove(&k);
+    }
+}
+
+/// A run's slot (`active` and its key in `running`), given back by the run's thread when it ends, panic or not: kept
+/// taken, MAX_RUNS such runs left every chart Pine indicator pending until a restart.
+struct Slot {
+    key: String,
+    bars_key: u64,
+    freed: bool,
+}
+impl Slot {
+    fn free(&mut self, c: &mut CacheState) {
+        if std::mem::replace(&mut self.freed, true) {
+            return;
+        }
+        let key = &self.key;
+        c.active = c.active.saturating_sub(1);
+        c.running.remove(key);
+        // a newer request for the same key waited for this run
+        if !c.queue.contains(key) {
+            if let Some(next) = c.waiting.remove(key) {
+                if next.4 != self.bars_key {
+                    start(c, key.clone(), next);
+                }
+            }
+        }
+        // queued keys while a slot is free
+        while c.active < MAX_RUNS && !c.queue.is_empty() {
+            let k = c.queue.remove(0);
+            let Some(w) = c.waiting.remove(&k) else { continue };
+            if c.running.contains_key(&k) {
+                c.waiting.insert(k, w);
+                continue;
+            }
+            start(c, k, w);
+        }
+    }
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        // unwinding: the cache lock of the thread is already released (declared after the slot)
+        if !self.freed {
+            self.free(&mut cache().lock());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_that_panics_gives_its_slot_back() {
+        let key = "test:slot|panics".to_string();
+        {
+            let mut c = cache().lock();
+            c.active += 1;
+            c.running.insert(key.clone(), 7);
+        }
+        let before = cache().lock().active;
+        let k = key.clone();
+        let h = std::thread::spawn(move || {
+            let _slot = Slot { key: k, bars_key: 7, freed: false };
+            panic!("pine::run crashed");
+        });
+        assert!(h.join().is_err());
+        let c = cache().lock();
+        assert_eq!(c.active, before - 1);
+        assert!(!c.running.contains_key(&key));
+    }
 }

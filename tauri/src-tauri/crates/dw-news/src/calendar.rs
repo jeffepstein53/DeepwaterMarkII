@@ -1505,15 +1505,17 @@ pub fn week_note(w: NaiveDate) -> String {
         None => String::new(),
     }
 }
+/// The Monday of a "week-YYYY-MM-DD.json" file name (None for any other name: a stray "week-1.json" or a non-ASCII
+/// name must not panic the slicing).
+fn week_of_file(n: &str) -> Option<NaiveDate> {
+    if n.starts_with("week-") && n.ends_with(".json") { n.get(5..15).and_then(parse_date) } else { None }
+}
 pub fn recorded_weeks() -> Vec<NaiveDate> {
     let mut out: Vec<NaiveDate> = std::fs::read_dir(paths::data("news/calendar"))
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|e| {
-            let n = e.file_name().to_string_lossy().to_string();
-            if n.starts_with("week-") && n.ends_with(".json") { parse_date(&n[5..15]) } else { None }
-        })
+        .filter_map(|e| week_of_file(&e.file_name().to_string_lossy()))
         .collect();
     out.sort();
     out
@@ -1723,7 +1725,10 @@ pub fn actual_detail_text(e: &Event) -> String {
         let m = crate::util::month_index(parts[0]).unwrap();
         per = month_year(m, parts[1]);
     } else if period.starts_with('Q') && period.len() >= 7 {
-        per = trf("news", "Q%1 %2", &[&period[1..2], &period[3..]]);
+        // checked slices: the period comes from a publisher's file (a non-ASCII one must not panic)
+        if let (Some(q), Some(y)) = (period.get(1..2), period.get(3..)) {
+            per = trf("news", "Q%1 %2", &[q, y]);
+        }
     }
     trf("news", "%1, %2 = %3 (previous checked against the calendar)", &[&tr("news", series), &per, value])
 }
@@ -1794,6 +1799,19 @@ mod tests {
         let mut e = Event { currency: ccy.into(), title: title.into(), forecast: parse_value(f), previous: parse_value(p), time: Utc::now(), ..Default::default() };
         finish(&mut e);
         e
+    }
+    #[test]
+    fn week_files_of_any_name() {
+        assert_eq!(week_of_file("week-2026-12-07.json"), NaiveDate::from_ymd_opt(2026, 12, 7));
+        assert_eq!(week_of_file("week-1.json"), None);
+        assert_eq!(week_of_file("week-2026-1é-07.json"), None);
+        assert_eq!(week_of_file("week-.json"), None);
+        assert_eq!(week_of_file("notes.json"), None);
+    }
+    #[test]
+    fn a_detail_with_a_non_ascii_quarter_does_not_panic() {
+        let e = Event { actual_detail: "GDP, Qé 2026 = 1.2 (previous checked against the calendar)".into(), ..Default::default() };
+        assert!(actual_detail_text(&e).contains("Qé 2026"));
     }
     // tests/calendar of the Qt app: adaptToEvent
     #[test]

@@ -25,3 +25,9 @@
 -keep class com.deepwater_terminal.Deepwater.DeepwaterPlugin { *; }
 # the background daemon's job: created by WorkManager by name, its native method bound by name (src-tauri/src/lib.rs)
 -keep class com.deepwater_terminal.Deepwater.RefreshWorker { *; }
+# WorkManager (RefreshWorker) and its Room database are made by reflection through their no-argument constructors. The
+# rules Room 2.6 ships (WorkManager 2.10's) keep the classes only, and R8's full mode (AGP 9's default) then drops the
+# constructors: the release app died at launch in androidx.startup with NoSuchMethodException WorkDatabase_Impl.<init>.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.InputMerger { <init>(); }
+-keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }

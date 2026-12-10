@@ -100,7 +100,11 @@ pub fn int_arg(a: &Value, k: &str, def: i64, lo: i64, hi: i64) -> i64 {
     let v = a.get(k);
     let n = match v {
         Some(Value::Number(n)) => n.as_f64().map(|x| x as i64).unwrap_or(def),
-        Some(Value::String(s)) if !s.trim().is_empty() => s.trim().parse::<i64>().unwrap_or(0),
+        // "20.0" counts as 20; what is not a number ("twenty") is the default, not 0
+        Some(Value::String(s)) if !s.trim().is_empty() => {
+            let t = s.trim();
+            t.parse::<i64>().ok().or_else(|| t.parse::<f64>().ok().filter(|x| x.is_finite()).map(|x| x as i64)).unwrap_or(def)
+        }
         _ => def,
     };
     n.clamp(lo, hi)

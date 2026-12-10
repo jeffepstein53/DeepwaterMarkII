@@ -57,11 +57,13 @@ export interface Country { iso: string; name: string; rings: Ring[] }
 const json = <T,>(url: string): Promise<T> => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json() as Promise<T> })
 
 let sitesP: Promise<Site[]> | null = null
-export const sites = () => (sitesP ??= json<Site[]>('/geo/sites.json').then((l) => l.filter((s) => commodityByKey.has(s.commodity))))
+// a failed load (each of these) is asked again next time, not kept
+export const sites = () => (sitesP ??= json<Site[]>('/geo/sites.json').then((l) => l.filter((s) => commodityByKey.has(s.commodity)))
+  .catch((e) => { sitesP = null; throw e }))
 let chokeP: Promise<Chokepoint[]> | null = null
-export const chokepoints = () => (chokeP ??= json<Chokepoint[]>('/geo/chokepoints.json'))
+export const chokepoints = () => (chokeP ??= json<Chokepoint[]>('/geo/chokepoints.json').catch((e) => { chokeP = null; throw e }))
 let lanesP: Promise<Lane[]> | null = null
-export const lanes = () => (lanesP ??= json<Lane[]>('/geo/routes.json'))
+export const lanes = () => (lanesP ??= json<Lane[]>('/geo/routes.json').catch((e) => { lanesP = null; throw e }))
 
 let countriesP: Promise<Country[]> | null = null
 /** Natural Earth countries as rings wound the way d3-geo wants them (clockwise on the sphere: area under a hemisphere). */
@@ -74,5 +76,5 @@ export function countries(): Promise<Country[]> {
         for (let i = 0; i + 1 < flat.length; i += 2) r.push([flat[i], flat[i + 1]])
         return geoArea({ type: 'Polygon', coordinates: [r] }) > 2 * Math.PI ? r.reverse() : r
       }),
-    }))))
+    }))).catch((e) => { countriesP = null; throw e }))
 }

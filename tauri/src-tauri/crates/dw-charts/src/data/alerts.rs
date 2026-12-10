@@ -549,19 +549,19 @@ fn notify_fired(a: &Map<String, Value>, symbol: &str, price: f64) {
     dw_core::events::emit("app.notify", json!({ "title": title, "body": body, "page": "charts/charts", "warning": false, "sound": true }));
 }
 
-fn note_load_error(ids: &[String], error: &str) {
-    let differs = |b: &Value| if error.is_empty() { b.get("loadError").is_some() } else { b["loadError"].as_str() != Some(error) };
+fn note_load_errors(errors: &[(String, String)]) {
+    let differs = |b: &Value, error: &str| if error.is_empty() { b.get("loadError").is_some() } else { b["loadError"].as_str() != Some(error) };
     {
         let s = state().lock();
-        if !ids.iter().any(|id| index_of(&s.alerts, id).map(|j| differs(&s.alerts[j])).unwrap_or(false)) {
+        if !errors.iter().any(|(id, e)| index_of(&s.alerts, id).map(|j| differs(&s.alerts[j], e)).unwrap_or(false)) {
             return; // written only when it changes, not at every check
         }
     }
     with_locked(|s| {
         let mut any = false;
-        for id in ids {
+        for (id, error) in errors {
             let Some(j) = index_of(&s.alerts, id) else { continue };
-            if !differs(&s.alerts[j]) {
+            if !differs(&s.alerts[j], error) {
                 continue;
             }
             let o = s.alerts[j].as_object_mut().unwrap();
@@ -576,6 +576,26 @@ fn note_load_error(ids: &[String], error: &str) {
             write_file("alerts", &s.alerts, &mut s.alerts_disk);
         }
     });
+}
+
+/// Each alert's load error over all its groups (a watchlist alert is in one group per symbol): the first symbol that
+/// failed, named, or "" when all loaded. One result per alert, so loadError isn't set by one group and cleared by the
+/// next within a check (and alerts.json written twice).
+fn load_errors_by_alert(groups: &[(String, String, Vec<String>)], errors: &[String], watchlist: &HashSet<String>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    for ((symbol, _, ids), e) in groups.iter().zip(errors) {
+        for id in ids {
+            let k = *at.entry(id.as_str()).or_insert_with(|| {
+                out.push((id.clone(), String::new()));
+                out.len() - 1
+            });
+            if out[k].1.is_empty() && !e.is_empty() {
+                out[k].1 = if watchlist.contains(id) { format!("{symbol}: {e}") } else { e.clone() };
+            }
+        }
+    }
+    out
 }
 
 fn eval_lock() -> &'static tokio::sync::Mutex<()> {
@@ -603,6 +623,7 @@ async fn evaluate_once() {
     let mut lists: Option<Map<String, Value>> = None; // the watchlists in state.json, read when an alert follows one
     let mut groups: Vec<(String, String, Vec<String>)> = vec![];
     let mut at: HashMap<String, usize> = HashMap::new();
+    let mut watchlist: HashSet<String> = HashSet::new();
     for a in &alerts {
         let Some(a) = a.as_object() else { continue };
         if !truthy(a.get("active")) {
@@ -621,6 +642,9 @@ async fn evaluate_once() {
         } else {
             symbols.push(js_string(a.get("symbol")));
         }
+        if truthy(a.get("watchlist")) {
+            watchlist.insert(js_string(a.get("id")));
+        }
         let tf = js_string(a.get("tf"));
         for symbol in symbols {
             let key = format!("{symbol}|{tf}");
@@ -638,12 +662,19 @@ async fn evaluate_once() {
         let asks: Vec<(String, String)> = groups.iter().map(|(s, tf, _)| (s.clone(), tf.clone())).collect();
         futures::stream::iter(asks).map(|(s, tf)| async move { providers::get_candles(&s, &tf, 400).await }).buffered(4).collect().await
     };
+    // Recorded on the alerts (audit D19): an alert whose candles never load failed silently forever.
+    let errors: Vec<String> = fetched
+        .iter()
+        .map(|r| match r {
+            Ok(c) if c.candles.len() >= 3 => String::new(),
+            Ok(_) => "Not enough candles to check this alert".into(),
+            Err(e) => e.message.clone(),
+        })
+        .collect();
+    note_load_errors(&load_errors_by_alert(&groups, &errors, &watchlist));
     for ((symbol, _tf, ids), r) in groups.iter().zip(fetched) {
-        // Recorded on the alerts (audit D19): an alert whose candles never load failed silently forever.
-        let loaded = matches!(&r, Ok(c) if c.candles.len() >= 3);
-        note_load_error(ids, &if loaded { String::new() } else if r.is_ok() { "Not enough candles to check this alert".into() } else { r.as_ref().err().unwrap().message.clone() });
         let Ok(c) = r else { continue };
-        if !loaded {
+        if c.candles.len() < 3 {
             continue;
         }
         let bars = c.candles;
@@ -652,7 +683,12 @@ async fn evaluate_once() {
             let Some(a) = state().lock().alerts.iter().find(|x| x["id"].as_str() == Some(id)).and_then(|x| x.as_object().cloned()) else { continue };
             let res: anyhow::Result<()> = async {
                 let mut resolver = bt::Resolver::new(&bars, indicators_of(&a));
-                let tests: Vec<bt::Condition> = conditions_of(&a).iter().map(|c| resolver.condition(c)).collect::<anyhow::Result<_>>()?;
+                // the indicators computed for this symbol as on its chart (its exchange's trading day for VWAP / pivots,
+                // Pine's syminfo); a thread-local scope, so it ends here, before any await
+                let tests: Vec<bt::Condition> = {
+                    let _scope = crate::core::pine_ind::SymbolScope::new(symbol);
+                    conditions_of(&a).iter().map(|c| resolver.condition(c)).collect::<anyhow::Result<_>>()?
+                };
                 let any = a.get("match") == Some(&json!("any"));
                 let test = |i: i64| -> anyhow::Result<bool> {
                     for t in &tests {
@@ -669,6 +705,10 @@ async fn evaluate_once() {
                 let trigger = js_string(a.get("trigger"));
                 let i = if trigger == "oncePerBarClose" { bars.len() as i64 - 2 } else { bars.len() as i64 - 1 };
                 let bar = bars[i as usize];
+                // the alert as it is now (re-read above): paused while the candles loaded, it doesn't fire, watchlist or not
+                if !truthy(a.get("active")) {
+                    return Ok(());
+                }
                 if truthy(a.get("watchlist")) {
                     let last_bars = a.get("lastBars").and_then(|v| v.as_object().cloned()).unwrap_or_default();
                     if !truthy(a.get("lastBars")) {
@@ -695,9 +735,6 @@ async fn evaluate_once() {
                         b.insert("lastBars".into(), Value::Object(lb));
                     })
                     .await;
-                    return Ok(());
-                }
-                if !truthy(a.get("active")) {
                     return Ok(());
                 }
                 let last_bar = a.get("lastBar").and_then(|v| v.as_f64());
@@ -755,4 +792,24 @@ pub fn start(interval_ms: u64) {
             sync_from_disk();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_watchlist_alert_gets_one_load_error_over_all_its_symbols() {
+        let g = |s: &str, ids: &[&str]| (s.to_string(), "1h".to_string(), ids.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+        let groups = vec![g("AAA", &["w", "a"]), g("BBB", &["w"]), g("CCC", &["w", "c"])];
+        let errors = vec![String::new(), "HTTP 404".to_string(), String::new()];
+        let watch: HashSet<String> = ["w".to_string()].into();
+        let out = load_errors_by_alert(&groups, &errors, &watch);
+        // the failing symbol is not cleared by the ones after it; each alert once
+        assert_eq!(out, vec![("w".into(), "BBB: HTTP 404".into()), ("a".into(), String::new()), ("c".into(), String::new())]);
+        let ok = load_errors_by_alert(&groups, &[String::new(), String::new(), String::new()], &watch);
+        assert!(ok.iter().all(|(_, e)| e.is_empty()) && ok.len() == 3);
+        // a single-symbol alert keeps the bare message
+        assert_eq!(load_errors_by_alert(&[g("AAA", &["a"])], &["Not enough".into()], &watch), vec![("a".into(), "Not enough".into())]);
+    }
 }

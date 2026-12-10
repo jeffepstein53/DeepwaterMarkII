@@ -5,7 +5,7 @@ import { openWebLink } from '../../../core/ipc'
 import { mix } from '../../../core/theme'
 import { typeLabel, type Bank, type Note, type Assets } from '../../../api/banks'
 import { Painted, Smooth } from '../kit/painted'
-import { M, rgba, mono, cond, disp, sans, W, textIn, textAt, tw, fill, dot, rrect, elide, measureCtx, qdate, dayKey, todayKey, addDays, wrapLines, hit, type Rect } from '../kit/qt'
+import { M, rgba, mono, cond, disp, sans, W, textIn, textAt, tw, fill, dot, rrect, elide, measureCtx, qdate, qday, dayKey, todayKey, addDays, wrapLines, hit, type Rect } from '../kit/qt'
 import { look, blink, blockCursor, drawLogo, iconBank, iconDoc, iconNews, iconDb, iconSignal } from './look'
 
 export const tb = (s: string, ...a: unknown[]) => t('banks', s, ...a)
@@ -350,8 +350,9 @@ export class Registry extends Painted {
     if (h < 0) { this.hideTip(); return }
     const b = this.banks[h], a = this.assets[b.id]
     let tip = `${b.legalName} · ${b.cityText}\n`
+    // asOf and filed are days, not instants: qday, as qdate read them a day early west of UTC
     if (a && a.value != null) tip += tb('Total assets %1 %2 bn · balance sheet %3<br>%4 filed %5 · SEC EDGAR XBRL', a.currency, (a.value / 1e9).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-      a.asOf ? qdate(a.asOf, 'd MMM yyyy') : '', a.form, a.filed ? qdate(a.filed, 'd MMM yyyy') : '').replace('<br>', '\n')
+      a.asOf ? qday(a.asOf, 'd MMM yyyy') : '', a.form, a.filed ? qday(a.filed, 'd MMM yyyy') : '').replace('<br>', '\n')
     else tip += tb('Total assets: loading from SEC EDGAR…')
     tip += '\n' + b.fsbText + (b.ticker ? ` · NYSE: ${b.ticker}` : '')
     this.showTip(tip)

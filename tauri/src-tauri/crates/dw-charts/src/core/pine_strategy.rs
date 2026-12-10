@@ -296,20 +296,25 @@ pub fn quant_checks(source: &str, bars: &[Bar], options_in: &Options, mc_runs: u
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).max(2);
         let results: Vec<parking_lot::Mutex<Option<StrategyResult>>> = jobs.iter().map(|_| parking_lot::Mutex::new(None)).collect();
         let next = std::sync::atomic::AtomicUsize::new(0);
+        // the caller's symbol (syminfo, trading days) goes with the work to each thread
+        let symbol = crate::core::pine_ind::current_symbol();
         std::thread::scope(|s| {
             for _ in 0..threads.min(jobs.len()) {
-                s.spawn(|| loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    if i >= jobs.len() {
-                        break;
+                s.spawn(|| {
+                    let _sym = crate::core::pine_ind::SymbolScope::new(&symbol);
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        if i >= jobs.len() {
+                            break;
+                        }
+                        if stopped() {
+                            continue; // superseded: the runs not started yet are skipped
+                        }
+                        let mut o = options.clone();
+                        o.inputs = jobs[i].inputs.clone();
+                        o.props = jobs[i].props.clone();
+                        *results[i].lock() = Some(run_strategy(source, bars, &o));
                     }
-                    if stopped() {
-                        continue; // superseded: the runs not started yet are skipped
-                    }
-                    let mut o = options.clone();
-                    o.inputs = jobs[i].inputs.clone();
-                    o.props = jobs[i].props.clone();
-                    *results[i].lock() = Some(run_strategy(source, bars, &o));
                 });
             }
         });

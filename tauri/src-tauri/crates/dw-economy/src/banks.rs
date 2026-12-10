@@ -1019,9 +1019,12 @@ async fn load_ecb_pricing() {
     }
     let eff: Vec<NaiveDate> = meets.iter().map(|m| m.decision + Duration::days(6)).collect();
     let today = Local::now().date_naive();
-    let (mut y, mut m) = (today.year(), ((today.month() - 1) / 3) * 3 + 3);
+    // from the contract whose 3-month reference period holds today (it starts at the IMM date of the quarter month
+    // before today's quarter: on Oct 1, Sep 16 → Dec 16, which prices the late-October meeting); one ended is dropped
+    let q = ((today.month() - 1) / 3) * 3;
+    let (mut y, mut m) = if q == 0 { (today.year() - 1, 12) } else { (today.year(), q) };
     let mut contracts = vec![];
-    for _ in 0..7 {
+    for _ in 0..8 {
         let s = imm(y, m);
         let e = if m + 3 > 12 { imm(y + 1, m - 9) } else { imm(y, m + 3) };
         if e > today {

@@ -637,14 +637,26 @@ pub struct Input {
 
 /// ml_compare's arguments → the runs: run_ids, or the filters (market, family, algorithm, target, last,
 /// only_this_environment: the runs environment `env` started; -1 = none). Err for unknown run ids (with those found).
-pub fn choose(a: &Value, env: i32) -> (Vec<Run>, String) {
-    let all = runs::list();
+/// `as_of` > 0 (evaluation mode): only the trainings on data sets cut at or before the moment, filtered before `last`
+/// is counted (filtered after, the newest 40 trainings on present data would hide every one the moment may see).
+pub fn choose(a: &Value, env: i32, as_of: i64) -> (Vec<Run>, String) {
+    choose_from(runs::list(), a, env, as_of)
+}
+fn choose_from(all: Vec<Run>, a: &Value, env: i32, as_of: i64) -> (Vec<Run>, String) {
+    let seen = |r: &Run| {
+        if as_of <= 0 {
+            return true;
+        }
+        let at = crate::datasets::dataset_as_of(&r.data_path);
+        !r.data_path.is_empty() && at > 0 && at <= as_of
+    };
     let ids: Vec<String> = a["run_ids"].as_array().map(|v| v.iter().map(|x| s(x).trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
     if !ids.is_empty() {
         let mut chosen = vec![];
         let mut unknown = vec![];
         for id in &ids {
-            match all.iter().find(|r| &r.id == id) {
+            // one the moment may not see is unknown, as in ml_runs
+            match all.iter().find(|r| &r.id == id && seen(r)) {
                 Some(r) => chosen.push(r.clone()),
                 None => unknown.push(id.clone()),
             }
@@ -679,6 +691,9 @@ pub fn choose(a: &Value, env: i32) -> (Vec<Run>, String) {
             continue;
         }
         if mine && (my_tag.is_empty() || !r.by.starts_with(&my_tag)) {
+            continue;
+        }
+        if !seen(&r) {
             continue;
         }
         chosen.push(r);
@@ -1441,4 +1456,32 @@ BIC: lower is better, between Gaussian-mixture runs only. No test of significanc
         out = left(&out, MAX_CHARS) + "\n[cut: ask for fewer runs]";
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evaluation_moment_filters_before_the_last_cap() {
+        // newest first, as runs::list: 3 trainings on present data, then 2 on data sets cut before the moment
+        let run = |id: &str, data: &str| Run { id: id.into(), data_path: data.into(), ..Run::empty() };
+        let all = vec![
+            run("p1", "/d/prices-btc-1h.csv"),
+            run("p2", "/d/prices-btc-1h.csv"),
+            run("p3", ""),
+            run("e1", "/d/prices-btc-1h-asof-202511010000.csv"),
+            run("e2", "/d/prices-btc-1h-asof-202510010000.csv"),
+            run("late", "/d/prices-btc-1h-asof-202601010000.csv"),
+        ];
+        let at = chrono::NaiveDate::from_ymd_opt(2025, 12, 1).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
+        let (c, e) = choose_from(all.clone(), &json!({ "last": 2 }), -1, at);
+        assert!(e.is_empty());
+        assert_eq!(c.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["e1", "e2"]);
+        let (c, _) = choose_from(all.clone(), &json!({ "last": 2 }), -1, 0);
+        assert_eq!(c.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["p1", "p2"]);
+        let (c, e) = choose_from(all, &json!({ "run_ids": ["e1", "late", "p1"] }), -1, at);
+        assert_eq!(c.len(), 1);
+        assert_eq!(e, "unknown run id(s): late, p1");
+    }
 }

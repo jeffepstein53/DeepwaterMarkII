@@ -41,6 +41,8 @@ pub fn register(r: &mut Registry) {
     r.method("equities.fundamentals", |a: crate::nasdaq::SymArgs| async move { fundamentals(&a.symbol).await });
 }
 
+/// Flow metrics that are an average over the period, not a sum: a year is not the sum of its quarters.
+const AVERAGES: &[&str] = &["shares"];
 /// (key, kind, tags in order of preference). kind: 'f' a flow over the period, 'i' an instant at its end.
 pub const METRICS: &[(&str, char, &[&str])] = &[
     ("revenue", 'f', &["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet"]),
@@ -121,7 +123,9 @@ pub type Frames = BTreeMap<String, (NaiveDate, f64)>;
 /// A flow metric's values by frame: (years, quarters).
 type FlowValues = (BTreeMap<String, f64>, BTreeMap<String, f64>);
 
-pub fn flow_frames(facts: &[Fact]) -> (Frames, Frames) {
+/// `additive`: the year is the sum of its quarters (revenue, income, EPS within rounding), so a quarter not filed is
+/// derived from the year; an average over the period (diluted shares) is not, and a missing quarter stays missing.
+pub fn flow_frames(facts: &[Fact], additive: bool) -> (Frames, Frames) {
     let mut years = BTreeMap::new();
     let mut quarters = BTreeMap::new();
     for f in facts {
@@ -133,7 +137,7 @@ pub fn flow_frames(facts: &[Fact]) -> (Frames, Frames) {
         }
     }
     // the missing quarter of a year: the year's value less its three filed quarters
-    for f in facts.iter().filter(|f| f.frame.len() == 6 && (330..=400).contains(&days(f))) {
+    for f in facts.iter().filter(|f| additive && f.frame.len() == 6 && (330..=400).contains(&days(f))) {
         let Some(start) = f.start else { continue };
         let inside: Vec<(String, NaiveDate)> = facts
             .iter()
@@ -184,7 +188,7 @@ pub fn build(gaap: &Value) -> (Table, Table) {
         if *kind == 'f' {
             let (mut ys, mut qs) = (BTreeMap::new(), BTreeMap::new());
             for tag in *tags {
-                let (y, q) = flow_frames(&facts_of(gaap, tag));
+                let (y, q) = flow_frames(&facts_of(gaap, tag), !AVERAGES.contains(key));
                 for (fr, (end, v)) in y {
                     year_ends.entry(fr.clone()).or_insert(end);
                     ys.entry(fr).or_insert(v);
@@ -245,7 +249,7 @@ pub fn build(gaap: &Value) -> (Table, Table) {
 /// The CIK of a ticker, from EDGAR's company search (the hit whose tickers hold it exactly).
 pub async fn cik_of(t: &str) -> anyhow::Result<(String, String)> {
     let url = format!("https://{SEARCH_HOST}/LATEST/search-index?keysTyped={}", url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>());
-    let rep = net::fetch(net::Request::get(url).ttl(30 * 86400)).await;
+    let rep = net::fetch(crate::funds::sec_request(url).ttl(30 * 86400)).await;
     if !rep.ok() {
         bail!("SEC EDGAR search: {}", rep.describe());
     }
@@ -268,7 +272,7 @@ pub async fn fundamentals(symbol: &str) -> anyhow::Result<Fundamentals> {
     }
     let t = ticker(symbol)?;
     let (cik, name) = cik_of(&t).await?;
-    let rep = net::fetch(net::Request::get(format!("https://{DATA_HOST}/api/xbrl/companyfacts/CIK{cik}.json")).ttl(86400).timeout_ms(60_000)).await;
+    let rep = net::fetch(crate::funds::sec_request(format!("https://{DATA_HOST}/api/xbrl/companyfacts/CIK{cik}.json")).ttl(86400).timeout_ms(60_000)).await;
     if !rep.ok() {
         bail!("SEC EDGAR company facts: {}", rep.describe());
     }
@@ -323,6 +327,29 @@ mod tests {
         // the fourth fiscal quarter: 200 − (60 + 45 + 40)
         assert_eq!(q.metrics["revenue"][3], Some(55.0));
         assert_eq!(q.periods[3].end, "2019-09-28");
+    }
+
+    #[test]
+    fn an_average_is_not_derived_for_the_missing_quarter() {
+        // diluted shares: ~15.4 every quarter, the year's average 15.4; "year less three quarters" would give −30.8
+        let shares = json!([
+            row("2018-09-30", "2019-09-28", 15.4, "CY2019"),
+            row("2018-09-30", "2018-12-29", 15.5, "CY2018Q4"),
+            row("2018-12-30", "2019-03-30", 15.4, "CY2019Q1"),
+            row("2019-03-31", "2019-06-29", 15.3, "CY2019Q2")
+        ]);
+        let gaap = json!({
+            "Revenues": {"units": {"USD": [
+                row("2018-09-30", "2019-09-28", 200.0, "CY2019"),
+                row("2018-09-30", "2018-12-29", 60.0, "CY2018Q4"),
+                row("2018-12-30", "2019-03-30", 45.0, "CY2019Q1"),
+                row("2019-03-31", "2019-06-29", 40.0, "CY2019Q2")
+            ]}},
+            "WeightedAverageNumberOfDilutedSharesOutstanding": {"units": {"shares": shares}}
+        });
+        let (_, q) = build(&gaap);
+        assert_eq!(q.metrics["revenue"][3], Some(55.0));
+        assert_eq!(q.metrics["shares"], vec![Some(15.5), Some(15.4), Some(15.3), None]);
     }
 
     #[test]

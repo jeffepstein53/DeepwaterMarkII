@@ -377,6 +377,8 @@ pub async fn run_backtest(body: &Map<String, Value>, raw: &[u8]) -> DResult<Valu
     let want_checks = js_truthy(body.get("quantChecks"));
     let want_equity = js_truthy(body.get("equity"));
     tokio::task::spawn_blocking(move || -> DResult<Value> {
+        // the market's trading days (VWAP resets, pivots) and Pine's syminfo, as on its chart
+        let _sym = crate::core::pine_ind::SymbolScope::new(&c.symbol);
         let r = bt::backtest(&c.candles, &strategy, &sub).map_err(|e| http_error(400, &e.to_string()))?;
         let rj = r.to_json();
         let mut out = json!({ "symbol": c.symbol, "tf": tf, "provider": c.provider, "bars": c.candles.len(), "from": c.candles[0].time,

@@ -184,9 +184,10 @@ pub fn gaps(levels: &[(NaiveDate, f64)], mean: usize) -> Vec<Gap> {
     let need = (mean * 3).div_ceil(4).max(1);
     let mut out = vec![];
     for (i, &(m, v)) in levels.iter().enumerate() {
-        let lo = add_months(m, -(mean as i32 - 1));
-        let from = levels[..=i].partition_point(|x| x.0 < lo);
-        let w = &levels[from..=i];
+        // the months before M only: M inside its own mean would pull every gap toward zero
+        let lo = add_months(m, -(mean as i32));
+        let from = levels[..i].partition_point(|x| x.0 < lo);
+        let w = &levels[from..i];
         if w.len() < need || !v.is_finite() {
             continue;
         }
@@ -823,15 +824,14 @@ mod tests {
 
     #[test]
     fn gap_by_hand() {
-        // 120 months at 100, then 110: the mean of the 120 ending there = (119 × 100 + 110) / 120
+        // 120 months at 100, then 110: the mean of the 120 months before it = 100, so a gap of 10 %
         let mut s = months(120, |_| 100.0);
         s.push((d(2010, 1, 1), 110.0));
         let g = gaps(&s, 120);
-        assert_eq!(g.first().map(|x| x.0), Some(d(2007, 6, 1)), "from 90 months (¾ of 120) on");
+        assert_eq!(g.first().map(|x| x.0), Some(d(2007, 7, 1)), "from 90 months (¾ of 120) before on");
         let last = g.last().unwrap();
-        let mean = (119.0 * 100.0 + 110.0) / 120.0;
         assert_eq!(last.0, d(2010, 1, 1));
-        assert!((last.1 - (110.0 / mean - 1.0) * 100.0).abs() < 1e-12);
+        assert!((last.1 - 10.0).abs() < 1e-12);
         assert_eq!(last.2, 110.0);
         assert!(g[..g.len() - 1].iter().all(|x| x.1.abs() < 1e-12));
         // a missing month: the window is counted in calendar months
@@ -839,6 +839,12 @@ mod tests {
         let g2 = gaps(&holes, 12);
         assert!(g2.iter().all(|x| x.0.month() != 3));
         assert!(gaps(&s[..5], 12).is_empty(), "too few months for the average");
+        // the window is the `mean` months M − mean … M − 1: the month 13 back is out of it
+        let w: Monthly = months(14, |i| if i == 0 { 1000.0 } else { 100.0 });
+        let g3 = gaps(&w, 12);
+        assert_eq!(g3.last().map(|x| (x.0, x.1)), Some((d(2001, 2, 1), 0.0)));
+        let jan = g3.iter().find(|x| x.0 == d(2001, 1, 1)).unwrap();
+        assert!((jan.1 - (100.0 / 175.0 - 1.0) * 100.0).abs() < 1e-12, "January 2000 is in January 2001's window");
     }
 
     #[test]

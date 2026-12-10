@@ -55,7 +55,7 @@ export default function SeasonalityPage() {
       if (p.error || p.closes < 30) { setFailed(true); setStatus(ts('No daily history for %1 (Yahoo Finance: %2)', disp, p.error || ts('too short'))); return }
       if (!p.dataset.years.length || !p.average.some((v) => v != null)) { setFailed(true); setStatus(ts('Not enough daily history for a seasonal average')); return }
       setStatus(''); setPaths(p)
-    }).catch((e) => { setFailed(true); setStatus(String(e)) })
+    }).catch((e) => { if (n === seq.current) { setFailed(true); setStatus(String(e)) } })
   }, [symbol, nYears, reload])
   const cseq = useRef(0)
   useEffect(() => {
@@ -64,9 +64,13 @@ export default function SeasonalityPage() {
     if (!compareSym) return
     seasonality.paths(compareSym, nYears).then((p) => { if (n === cseq.current) setCmpPaths(p) }).catch(() => {})
   }, [compareSym, nYears, reload])
+  // bumped before the paths check too: paths cleared by a new symbol drop the old symbol's stats still in flight
+  const sseq = useRef(0)
   useEffect(() => {
+    const n = ++sseq.current
     if (!paths) return
-    seasonality.stats(symbol, nYears, period, outliers).then(setStats).catch(console.error)
+    seasonality.stats(symbol, nYears, period, outliers).then((s) => { if (n === sseq.current) setStats(s) })
+      .catch((e) => { if (n === sseq.current) console.error(e) })
   }, [paths, period, outliers])
   const setPeriod = (p: Period, clicked: boolean) => {
     setPeriodState(p)

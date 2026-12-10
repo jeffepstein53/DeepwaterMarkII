@@ -57,14 +57,19 @@ export function FootprintPanel({ market, spec, rev, phone, liveStarted, style, t
   const venues = mode === 'fp' ? fpVenues : mode === 'live' ? ['spot', 'perp'] : []
   const [venueIdx, setVenueIdx] = useState(0)
   const venue = venues[Math.min(venueIdx, venues.length - 1)] ?? ''
-  const [day, setDay] = useState(0) // 0 = the newest, followed
+  // the day picked belongs to a market, mode and venue: another one's reads 0 (the newest, followed) at once, so a switch
+  // asks once, for the right day, instead of first with the old market's day and again when a reset lands
+  const dayKey = `${market}|${mode}|${venue}`
+  const [daySel, setDaySel] = useState({ key: dayKey, day: 0 })
+  const day = daySel.key === dayKey ? daySel.day : 0
+  const setDay = (d: number) => setDaySel({ key: dayKey, day: d })
   const [fp, setFp] = useState<FpDayView | null>(null)
   const [depth, setDepth] = useState<DepthDayView | null>(null)
   const [oi, setOi] = useState<OiDayView | null>(null)
   const [pick, setPick] = useState(0)
   const [levels, setLevels] = useState<FpLevels | null>(null)
   const [live, setLive] = useState<LiveBook | null>(null)
-  useEffect(() => { setDay(0); setPick(0) }, [market, mode, venue])
+  useEffect(() => { setDaySel({ key: dayKey, day: 0 }); setPick(0) }, [market, mode, venue])
   useEffect(() => {
     if (!tab) return
     const [m, v] = tab.id.split('/')
@@ -74,12 +79,18 @@ export function FootprintPanel({ market, spec, rev, phone, liveStarted, style, t
     const vs = m === 'fp' ? fpVenues : m === 'live' ? ['spot', 'perp'] : []
     if (v && vs.includes(v)) setVenueIdx(vs.indexOf(v))
   }, [tab?.n])
+  // what the last load asked for: an answer for anything else (an earlier market, mode, venue or day) is dropped;
+  // repeated live reads of the same book all apply
+  const want = useRef('')
   const load = () => {
     if (!market || !modes.length) return
-    if (mode === 'fp' && venue) tdFootprintDay(market, venue, day).then(setFp).catch(() => {})
-    else if (mode === 'depth') tdDepthDay(market, day).then(setDepth).catch(() => {})
-    else if (mode === 'oi') tdOiDay(market, day).then(setOi).catch(() => {})
-    else if (mode === 'live') tdLiveBook(market, venue).then(setLive).catch(() => {})
+    const k = `${dayKey}|${day}`
+    want.current = k
+    const ok = () => want.current === k
+    if (mode === 'fp' && venue) tdFootprintDay(market, venue, day).then((v) => { if (ok()) setFp(v) }).catch(() => {})
+    else if (mode === 'depth') tdDepthDay(market, day).then((v) => { if (ok()) setDepth(v) }).catch(() => {})
+    else if (mode === 'oi') tdOiDay(market, day).then((v) => { if (ok()) setOi(v) }).catch(() => {})
+    else if (mode === 'live') tdLiveBook(market, venue).then((v) => { if (ok()) setLive(v) }).catch(() => {})
   }
   useEffect(load, [market, mode, venue, day, rev])
   useEvent('technicaldata', (e: { kind: string }) => { if (e.kind === 'live' && mode === 'live') load() })
@@ -88,7 +99,9 @@ export function FootprintPanel({ market, spec, rev, phone, liveStarted, style, t
   useEffect(() => {
     const m = minutes[pick]
     if (!m || !fp) { setLevels(null); return }
-    tdFootprintLevels(market, venue, fp.day, m.t).then(setLevels).catch(() => setLevels(null))
+    let alive = true // not 'live': the live book's state
+    tdFootprintLevels(market, venue, fp.day, m.t).then((l) => { if (alive) setLevels(l) }).catch(() => { if (alive) setLevels(null) })
+    return () => { alive = false }
   }, [minutes, pick])
   if (!modes.length) return null
 

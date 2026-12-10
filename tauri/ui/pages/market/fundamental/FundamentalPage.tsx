@@ -105,13 +105,18 @@ export default function FundamentalPage() {
   useEffect(() => { if (sel && !auto) setSavedSel(sel) }, [sel, auto])
   useEffect(() => { if (!hook('DW_FUND_FRESH')) { const t = setTimeout(() => setFresh(false), 1500); return () => clearTimeout(t) } }, [sel, fresh])
   useEffect(() => { if (sel) setOther((o) => (o === sel ? (sel === 'USD' ? 'EUR' : 'USD') : o)) }, [sel])
+  // an answer for a currency (or pair) no longer selected is dropped
   useEffect(() => {
     if (!sel) return
-    fundamentalRead(sel).then(setReading).catch(() => setReading(null))
+    let live = true
+    fundamentalRead(sel).then((r) => { if (live) setReading(r) }).catch(() => { if (live) setReading(null) })
+    return () => { live = false }
   }, [sel, data])
   useEffect(() => {
     if (!sel || !ready) { setCmp(null); return }
-    fundamentalCompare(sel, other).then(setCmp).catch(() => setCmp(null))
+    let live = true
+    fundamentalCompare(sel, other).then((c) => { if (live) setCmp(c) }).catch(() => { if (live) setCmp(null) })
+    return () => { live = false }
   }, [sel, other, data, ready])
 
   // hooks

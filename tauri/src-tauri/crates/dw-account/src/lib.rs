@@ -204,9 +204,17 @@ fn view(a: ViewArgs) -> View {
         })
         .cloned()
         .collect();
-    out.stats = stats::compute(&filtered, acc.balance);
+    out.stats = stats::compute(&filtered, drawdown_base(&a, &acc.trades, acc.balance, year).unwrap_or(f64::NAN));
     out.trades = filtered.iter().map(trade_out).collect();
     out
+}
+
+/// The equity the max drawdown % is measured against: the balance when the year shown began (the starting balance
+/// plus the trades closed before it), all years: the starting balance. A part of the trades (one instrument, side or
+/// strategy) has no equity of its own: no % (shown "—"), rather than a figure against the whole account's.
+fn drawdown_base(a: &ViewArgs, trades: &[Trade], balance: f64, year: i32) -> Option<f64> {
+    let part = !a.instrument.is_empty() || !a.strategy.is_empty() || matches!(a.side, 1 | 2);
+    (!part).then(|| stats::balance_at_year_start(trades, balance, year))
 }
 
 #[derive(Deserialize)]
@@ -617,4 +625,24 @@ pub(crate) fn test_profile() {
         let _ = std::fs::create_dir_all(&d);
         std::env::set_var("DW_PROFILE", &d);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_of_the_trades_has_no_drawdown_percent() {
+        test_profile();
+        let mut t = Trade::blank();
+        t.pnl = 500.0;
+        t.close = Utc.with_ymd_and_hms(2025, 6, 2, 12, 0, 0).single();
+        let trades = [t];
+        let args = |instrument: &str, side: i32, strategy: &str| ViewArgs { year: 0, instrument: instrument.into(), side, strategy: strategy.into() };
+        assert_eq!(drawdown_base(&args("", 0, ""), &trades, 1000.0, 0), Some(1000.0));
+        assert_eq!(drawdown_base(&args("", 0, ""), &trades, 1000.0, 2026), Some(1500.0), "the balance the year began with");
+        assert_eq!(drawdown_base(&args("EUR/USD", 0, ""), &trades, 1000.0, 2026), None);
+        assert_eq!(drawdown_base(&args("", 2, ""), &trades, 1000.0, 0), None);
+        assert_eq!(drawdown_base(&args("", 0, "Breakout"), &trades, 1000.0, 0), None);
+    }
 }

@@ -125,17 +125,21 @@ export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: n
   const slot = slots?.slots[env]
   const untick = hook('DW_AI_UNTICK_ON_CALL') != null
 
-  const load = () => ai.chat(env, 0).then((v) => setView(v)).catch(() => {})
+  // the environment shown: an answer (or a 50 ms timer) asked for another one is dropped, else switching while a
+  // conversation streams could show environment 1's messages under environment 2
+  const shown = useRef(env)
+  const load = () => ai.chat(env, 0).then((v) => { if (env === shown.current) setView(v) }).catch(() => {})
   // streaming: only the last message is read again, at most 20 times a second
   const loadLast = () => {
     if (pendingText.current) return
     pendingText.current = true
     setTimeout(() => {
       pendingText.current = false
+      if (env !== shown.current) return
       setView((cur) => {
         const from = Math.max(0, (cur?.count ?? 1) - 1)
         ai.chat(env, from).then((v) => {
-          if (!v) return
+          if (!v || env !== shown.current) return
           setView((c) => {
             if (!c || v.count < c.count || v.from > c.messages.length) { load(); return c }
             if (untick && v.messages.some((m) => m.text.includes('<tool_call>'))) for (const sk of skills) ai.setSkill(env, sk.id, false)
@@ -146,7 +150,7 @@ export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: n
       })
     }, 50)
   }
-  useEffect(() => { setView(null); setOpen(new Set()); setInput(''); follow.current = true; load() }, [env])
+  useEffect(() => { shown.current = env; setView(null); setOpen(new Set()); setInput(''); follow.current = true; load() }, [env])
   useEvent<{ kind: string; env?: number }>('ai', (e) => {
     if (e.env !== env) { if (e.kind === 'slots') load(); return }
     if (e.kind === 'text') loadLast(); else if (['messages', 'engine', 'tool', 'asof', 'skills', 'slots'].includes(e.kind)) load()

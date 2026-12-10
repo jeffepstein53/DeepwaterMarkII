@@ -7,6 +7,7 @@ import { useRef, type ReactNode } from 'react'
 import '../global.css'
 import { useSize } from '../Painted'
 import { PageScroll } from '../PageScroll'
+import { InView } from '../../../core/page'
 import { rect, compact, pageBackgroundCss, type R } from '../look'
 import { TapeWidget, SquawkWidget, RiskWidget, StrengthWidget, BanksWidget, GlobeWidget, RegistryWidget } from './widgets'
 
@@ -72,7 +73,7 @@ function layout(W: number, VH: number): Layout {
 // ------------------------------------------------------------------------------------------------ page
 /** A widget at its place on the page. */
 function Place({ r, children }: { r: R; children: ReactNode }) {
-  return <div style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h }}>{children}</div>
+  return <div style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h }}><InView>{children}</InView></div>
 }
 
 export default function OverviewPage() {

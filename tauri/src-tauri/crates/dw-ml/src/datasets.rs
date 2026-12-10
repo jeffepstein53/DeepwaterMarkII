@@ -5,8 +5,10 @@
 //! the one in training).
 //!
 //!  Prices  one market (app symbol), daily / weekly / hourly bars from Yahoo, with features computed from past bars only.
-//!  Macro   one economy's monthly table (dw-economy's store); quarterly values carried forward over their months.
-//!  COT     one CFTC market's weekly nets per trader category, open interest, and the continuous future's close.
+//!  Macro   one economy's monthly table (dw-economy's store): each value from its (estimated) publication on, carried
+//!          forward over its period.
+//!  COT     one CFTC market's weekly nets per trader category, open interest, and the continuous future's close, each
+//!          row dated at the report's publication (the Friday after its Tuesday).
 //!  Csv     any CSV with a header row; a date column is found by name (date, time, datetime, timestamp).
 //!  Market  Data › Technical data (dw-data): one pair and timeframe as stored, the newest `rows` closed bars, gaps, the
 //!          pair's indicators and their distance to the close; with orderFlow the order flow's columns and only the bars
@@ -277,9 +279,26 @@ fn meta_path(csv: &str) -> PathBuf {
 fn mtime_ms(m: &std::fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
+/// The tables' format, in <id>.meta.json ("format"), written by the build. 2: macro values from their publication, COT
+/// rows at theirs (macro_rows, cot_release). A macro or COT data set without it was built with look-ahead, and is refused
+/// until built again rather than read as if it had none.
+const META_FORMAT: i64 = 2;
+fn stale_format(path: &str) -> bool {
+    let id = complete_base_name(path);
+    (id.starts_with("macro-") || id.starts_with("cot-")) && meta_format(path) < META_FORMAT
+}
+fn meta_format(path: &str) -> i64 {
+    let o: Value = std::fs::read(meta_path(path)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    o["format"].as_i64().unwrap_or(0)
+}
+
 /// <id>.meta.json next to each data set: what the list shows, and its description with the CSV's size and date.
-fn write_meta(d: &Dataset) {
+/// `format`: META_FORMAT when just built, else the one the meta had (0: none).
+fn write_meta(d: &Dataset, format: i64) {
     let mut o = json!({ "title": d.title, "source": d.source });
+    if format > 0 {
+        o["format"] = json!(format);
+    }
     if d.ok() {
         if let Ok(m) = std::fs::metadata(&d.path) {
             o["columns"] = json!(d.columns);
@@ -296,6 +315,13 @@ fn write_meta(d: &Dataset) {
     let _ = paths::write_atomic(&meta_path(&d.path), text.as_bytes());
 }
 fn with_meta(path: &str) -> Dataset {
+    let mut d = with_meta_as_is(path);
+    if d.error.is_empty() && stale_format(path) {
+        d.error = t("Built by an older Deepwater that dated the values before they were published (look-ahead): build this data set again.");
+    }
+    d
+}
+fn with_meta_as_is(path: &str) -> Dataset {
     let o: Value = std::fs::read(meta_path(path)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     let title = o["title"].as_str().map(|s| s.to_string()).unwrap_or_else(|| complete_base_name(path));
     let source = o["source"].as_str().unwrap_or("").to_string();
@@ -323,7 +349,7 @@ fn with_meta(path: &str) -> Dataset {
     // written before the description was kept, or changed since: read once, then kept
     let d = describe(path, &title, &source);
     if d.ok() {
-        write_meta(&d);
+        write_meta(&d, o["format"].as_i64().unwrap_or(0));
     }
     d
 }
@@ -560,74 +586,96 @@ fn price_table(b: &[dw_market::candles::Bar], intraday: bool) -> Table {
     t
 }
 
+/// The publication lag of each column, in days after the end of the period a value is for (the 1st of the next month):
+/// conservative, so that no row holds a value before it was out in the slower economies.
+///   0   rates and yields: a month's figure is known when the month is over
+///   20  inflation and confidence surveys (as dw-economy's cycle: inflLagDays, bciLagDays)
+///   45  unemployment and retail sales (euro area, Japan: about five weeks after the month)
+///   60  GDP (first estimates 30 days after the quarter in the US and the euro area, up to 60 elsewhere)
+const MACRO_COLUMNS: [(dw_economy::store::Ind, &str, i64); 11] = {
+    use dw_economy::store::Ind;
+    [
+        (Ind::PolicyRate, "policy_rate", 0),
+        (Ind::Inflation, "inflation", 20),
+        (Ind::CoreInflation, "core_inflation", 20),
+        (Ind::Unemployment, "unemployment", 45),
+        (Ind::GdpQoq, "gdp_qoq", 60),
+        (Ind::GdpYoy, "gdp_yoy", 60),
+        (Ind::BusinessConf, "business_confidence", 20),
+        (Ind::ConsumerConf, "consumer_confidence", 20),
+        (Ind::Yield10y, "yield_10y", 0),
+        (Ind::Rate3m, "rate_3m", 0),
+        (Ind::RetailSalesYoy, "retail_sales_yoy", 45),
+    ]
+};
+
+/// A series' values with the day each was out. The store dates a point by the period it is FOR (dw-economy store.rs),
+/// so a row must not hold it before its publication: a monthly or quarterly value counts from the 1st of the month after
+/// its period + `lag` days (dw_economy::cycle::known: a quarterly point is for its quarter's last month), a daily one
+/// from the next day.
+fn macro_known(pts: &[dw_economy::store::Point], freq: char, lag: i64) -> Vec<dw_economy::carry::Known> {
+    use dw_economy::carry::Known;
+    if freq != 'D' {
+        return dw_economy::cycle::known(pts, freq, lag);
+    }
+    let mut k: Vec<Known> = pts.iter().filter(|p| p.value.is_finite()).map(|p| Known { from: p.date + chrono::Duration::days(1), value: p.value, of: p.date }).collect();
+    k.sort_by_key(|x| x.from);
+    k
+}
+
+/// The row (a month's 1st) from which a value out on `d` is in the table.
+fn macro_row_of(d: NaiveDate) -> NaiveDate {
+    let m = d.with_day(1).unwrap();
+    if m == d { m } else { m.checked_add_months(chrono::Months::new(1)).unwrap() }
+}
+
+/// One row per month (its 1st), from 2000, up to `today`'s month: each column the latest value out by the row's day
+/// (macro_known), carried over `span` more months (1 for monthly and daily data, 3 for quarterly) and then empty: a
+/// series that stopped is not carried on for ever.
+/// Data sets built before 2026-12-10 had look-ahead: a row held its own month's value (January's row: the first
+/// quarter's GDP, out at the end of April). They are refused until built again (META_FORMAT).
+fn macro_rows(series: &[(Vec<dw_economy::carry::Known>, char)], today: NaiveDate) -> (Vec<String>, Vec<Vec<f64>>) {
+    let (mut dates, mut rows) = (vec![], vec![]);
+    let first = series.iter().filter_map(|(k, _)| k.first()).map(|k| macro_row_of(k.from)).min();
+    let last = series.iter().filter_map(|(k, _)| k.last()).map(|k| macro_row_of(k.from)).max();
+    let (Some(mut m), Some(last)) = (first, last) else { return (dates, rows) };
+    let last = last.min(today.with_day(1).unwrap());
+    m = m.max(NaiveDate::from_ymd_opt(2000, 1, 1).unwrap());
+    let months = |a: NaiveDate, b: NaiveDate| (b.year() - a.year()) * 12 + b.month() as i32 - a.month() as i32;
+    while m <= last {
+        let r = series
+            .iter()
+            .map(|(k, freq)| {
+                let span = if *freq == 'Q' { 3 } else { 1 };
+                match dw_economy::carry::latest_at(k, m) {
+                    Some(x) if months(macro_row_of(x.from), m) <= span => x.value,
+                    _ => f64::NAN,
+                }
+            })
+            .collect();
+        rows.push(r);
+        dates.push(m.format("%Y-%m-%d").to_string());
+        m = m.checked_add_months(chrono::Months::new(1)).unwrap();
+    }
+    (dates, rows)
+}
+
 fn macro_table(iso2: &str) -> Table {
-    use dw_economy::store::{self as ms, Ind};
-    let cols: [(Ind, &str); 11] = [
-        (Ind::PolicyRate, "policy_rate"),
-        (Ind::Inflation, "inflation"),
-        (Ind::CoreInflation, "core_inflation"),
-        (Ind::Unemployment, "unemployment"),
-        (Ind::GdpQoq, "gdp_qoq"),
-        (Ind::GdpYoy, "gdp_yoy"),
-        (Ind::BusinessConf, "business_confidence"),
-        (Ind::ConsumerConf, "consumer_confidence"),
-        (Ind::Yield10y, "yield_10y"),
-        (Ind::Rate3m, "rate_3m"),
-        (Ind::RetailSalesYoy, "retail_sales_yoy"),
-    ];
+    use dw_economy::store as ms;
     let mut ss = vec![];
     let mut names = vec![];
-    let (mut first, mut last): (Option<NaiveDate>, Option<NaiveDate>) = (None, None);
     ms::with(false, |st| {
-        for (ind, name) in cols {
+        for (ind, name, lag) in MACRO_COLUMNS {
             let s = st.series(iso2, ind);
             if !s.ok() || s.freq == 'A' {
                 continue;
             }
-            let a = s.pts[0].date.with_day(1).unwrap();
-            let b = s.last().date.with_day(1).unwrap();
-            if first.map(|f| a < f).unwrap_or(true) {
-                first = Some(a);
-            }
-            if last.map(|l| b > l).unwrap_or(true) {
-                last = Some(b);
-            }
-            ss.push(s);
+            ss.push((macro_known(&s.pts, s.freq, lag), s.freq));
             names.push(name.to_string());
         }
     });
-    let mut t = Table { cols: names, dates: vec![], rows: vec![] };
-    let (Some(mut first), Some(last)) = (first, last) else { return t };
-    let y2000 = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
-    if first < y2000 {
-        first = y2000;
-    }
-    let mut pos = vec![0usize; ss.len()];
-    let mut m = first;
-    while m <= last {
-        let mut r = vec![];
-        for k in 0..ss.len() {
-            let p = &ss[k].pts;
-            while pos[k] + 1 < p.len() && p[pos[k] + 1].date <= m {
-                pos[k] += 1;
-            }
-            let mut v = f64::NAN;
-            if p[pos[k]].date <= m {
-                // carried forward only over the period it covers: one month for monthly data, three for quarterly
-                let span = if ss[k].freq == 'Q' { 3 } else { 1 };
-                let d = p[pos[k]].date;
-                let age = (m.year() - d.year()) * 12 + m.month() as i32 - d.month() as i32;
-                if age < span {
-                    v = p[pos[k]].value;
-                }
-            }
-            r.push(v);
-        }
-        t.rows.push(r);
-        t.dates.push(m.format("%Y-%m-%d").to_string());
-        m = m.checked_add_months(chrono::Months::new(1)).unwrap();
-    }
-    t
+    let (dates, rows) = macro_rows(&ss, Utc::now().date_naive());
+    Table { cols: names, dates, rows }
 }
 
 fn cot_table(h: &dw_positioning::cot::CotHistory, fut: &dw_market::candles::Series) -> Table {
@@ -660,8 +708,8 @@ fn cot_table(h: &dw_positioning::cot::CotHistory, fut: &dw_market::candles::Seri
         _ => f64::NAN,
     };
     let mut t = Table { cols, dates: vec![], rows: vec![] };
-    let mut fi = 0usize;
     for w in &h.weeks {
+        let out = cot_release(w.date, w.released);
         let mut r = vec![w.oi.unwrap_or(f64::NAN)];
         for k in 0..4 {
             if k == 2 {
@@ -676,17 +724,32 @@ fn cot_table(h: &dw_positioning::cot::CotHistory, fut: &dw_market::candles::Seri
             r.push(w.second.get(k).map(net).unwrap_or(f64::NAN));
         }
         if fut_ok {
-            // close of the report day (Tuesday) or the last trading day before it: never a later price
-            let cut = w.date.and_hms_opt(23, 59, 0).unwrap().and_utc().timestamp();
-            while fi + 1 < fut.bars.len() && fut.bars[fi + 1].t <= cut {
-                fi += 1;
-            }
-            r.push(if fut.bars[fi].t <= cut { fut.bars[fi].c } else { f64::NAN });
+            // the close of the first daily bar opened after the publication: the Friday's own bar opened before it, and
+            // its close can be a settlement before 15:30 ET (gold 13:30, crude 14:30). Not one a week later (a gap).
+            let cut = out.timestamp();
+            r.push(match fut.bars.get(fut.bars.partition_point(|b| b.t < cut)) {
+                Some(b) if b.t < cut + 7 * 86400 => b.c,
+                _ => f64::NAN,
+            });
         }
         t.rows.push(r);
-        t.dates.push(w.date.format("%Y-%m-%d").to_string());
+        t.dates.push(out.date_naive().format("%Y-%m-%d").to_string());
     }
     t
+}
+
+/// When a week's positions (as of `tuesday`) were out: the CFTC publishes them on the Friday at 15:30 ET, taken as
+/// 20:30 UTC (15:30 EST; in summer it is 19:30 UTC: later is the safe side), or later after a holiday or a government
+/// shutdown (weeks published two months late in 2019), when `released` (Socrata's :created_at) says so. A `released`
+/// past 90 days is not the publication (the older rows were loaded in bulk years later) and is not read.
+/// Data sets built before 2026-12-10 had look-ahead: each row was dated at the Tuesday, with the Tuesday's close, three
+/// days before the positions were known. They are refused until built again (META_FORMAT).
+fn cot_release(tuesday: NaiveDate, released: Option<DateTime<Utc>>) -> DateTime<Utc> {
+    let friday = (tuesday + chrono::Duration::days(3)).and_hms_opt(20, 30, 0).unwrap().and_utc();
+    match released {
+        Some(r) if r > friday && r < friday + chrono::Duration::days(90) => r,
+        _ => friday,
+    }
 }
 
 /// Data › Technical data → CSV, written as it is read (a million rows would not fit in one string). Blocking.
@@ -924,7 +987,7 @@ async fn build_once(spec: DatasetSpec) -> Dataset {
         let keep = d.path.clone();
         tokio::task::spawn_blocking(move || {
             let mut d = d;
-            write_meta(&d);
+            write_meta(&d, META_FORMAT);
             d.pruned = prune_datasets(&keep);
             d
         })
@@ -1108,4 +1171,94 @@ async fn build_inner(spec: &DatasetSpec, path: &Path) -> Dataset {
 pub(crate) fn price_table_for_test(b: &[dw_market::candles::Bar]) -> (Vec<String>, Vec<Vec<f64>>) {
     let t = price_table(b, false);
     (t.cols, t.rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dw_economy::store::Point;
+    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    }
+
+    #[test]
+    fn macro_values_only_from_their_publication() {
+        // monthly inflation Jan…Apr 2024 (lag 20: January's from 21 February, so in March's row), quarterly GDP Q1 2024
+        // (dated January, for March; lag 60: from 31 May, so in June's row), a policy rate Jan…Sep (lag 0: January's
+        // in February's row)
+        let infl: Vec<Point> = (1..=4).map(|m| Point { date: d(2024, m, 1), value: m as f64 }).collect();
+        let gdp = vec![Point { date: d(2024, 1, 1), value: 0.5 }];
+        let rate: Vec<Point> = (1..=9).map(|m| Point { date: d(2024, m, 1), value: 5.0 }).collect();
+        let series = vec![(macro_known(&infl, 'M', 20), 'M'), (macro_known(&gdp, 'Q', 60), 'Q'), (macro_known(&rate, 'M', 0), 'M')];
+        let (dates, rows) = macro_rows(&series, d(2026, 1, 1));
+        assert_eq!(dates.first().map(String::as_str), Some("2024-02-01"), "nothing before the first value was out");
+        assert_eq!(dates.last().map(String::as_str), Some("2024-10-01"));
+        let at = |s: &str| rows[dates.iter().position(|x| x == s).unwrap()].clone();
+        assert!(at("2024-02-01")[0].is_nan(), "January's inflation is not out on 1 February");
+        assert_eq!(at("2024-03-01")[0], 1.0, "March's row: January's inflation");
+        assert_eq!(at("2024-06-01")[0], 4.0, "June's row: April's");
+        assert_eq!(at("2024-07-01")[0], 4.0, "carried one month");
+        assert!(at("2024-08-01")[0].is_nan(), "a series that stopped is not carried on");
+        assert!(at("2024-05-01")[1].is_nan(), "the first quarter's GDP is not out in May");
+        assert_eq!(at("2024-06-01")[1], 0.5);
+        assert_eq!(at("2024-09-01")[1], 0.5, "carried over its quarter");
+        assert!(at("2024-10-01")[1].is_nan());
+        // never a row after today's month
+        let (dates, _) = macro_rows(&series, d(2024, 4, 15));
+        assert_eq!(dates.last().map(String::as_str), Some("2024-04-01"));
+        // a daily series: from the next day
+        let k = macro_known(&[Point { date: d(2024, 1, 31), value: 5.25 }], 'D', 0);
+        assert_eq!(k[0].from, d(2024, 2, 1));
+    }
+
+    #[test]
+    fn cot_rows_dated_at_their_publication() {
+        let tue = d(2024, 3, 5);
+        let fri = d(2024, 3, 8).and_hms_opt(20, 30, 0).unwrap().and_utc();
+        assert_eq!(cot_release(tue, None), fri);
+        // bulk-loaded years later, or before the Friday: not the publication
+        assert_eq!(cot_release(tue, Some(d(2021, 1, 1).and_hms_opt(0, 0, 0).unwrap().and_utc())), fri);
+        assert_eq!(cot_release(tue, Some(d(2026, 1, 1).and_hms_opt(0, 0, 0).unwrap().and_utc())), fri);
+        let monday = d(2024, 3, 11).and_hms_opt(19, 30, 0).unwrap().and_utc();
+        assert_eq!(cot_release(tue, Some(monday)), monday, "a holiday week published on the Monday");
+
+        let mut h = dw_positioning::cot::CotHistory {
+            market: dw_positioning::cot::market("GOLD").unwrap().clone(),
+            weeks: vec![],
+            error: String::new(),
+            warning: String::new(),
+            stale: false,
+            fetched: None,
+            second_name: "",
+            second_names: vec![],
+        };
+        h.weeks.push(dw_positioning::cot::CotWeek { date: tue, oi: Some(100.0), ..Default::default() });
+        // daily bars opened at 05:00 UTC: Tuesday 10, Friday 13 (opened before the 15:30 ET publication), Monday 14
+        let bar = |day: NaiveDate, c: f64| dw_market::candles::Bar { t: day.and_hms_opt(5, 0, 0).unwrap().and_utc().timestamp(), o: c, h: c, l: c, c, v: 0.0 };
+        let fut = dw_market::candles::Series { bars: vec![bar(tue, 10.0), bar(d(2024, 3, 8), 13.0), bar(d(2024, 3, 11), 14.0)], ..Default::default() };
+        let t = cot_table(&h, &fut);
+        assert_eq!(t.dates, ["2024-03-08"]);
+        assert_eq!(*t.rows[0].last().unwrap(), 14.0, "the first close after the publication");
+    }
+
+    #[test]
+    fn macro_and_cot_sets_built_before_the_fix_are_refused() {
+        let dir = std::env::temp_dir().join(format!("dw-ml-format-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let csv = "date,x\n2024-01-01,1\n2024-02-01,2\n";
+        for id in ["macro-us", "cot-gold", "prices-eurusd-1d"] {
+            let p = dir.join(format!("{id}.csv"));
+            std::fs::write(&p, csv).unwrap();
+            let path = p.to_string_lossy().to_string();
+            let _ = std::fs::remove_file(meta_path(&path));
+            let old = with_meta(&path);
+            assert_eq!(old.ok(), id.starts_with("prices"), "{id}: {}", old.error);
+            // built again: its meta says so
+            let mut d = describe(&path, id, "");
+            d.path = path.clone();
+            write_meta(&d, META_FORMAT);
+            assert!(with_meta(&path).ok(), "{id}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

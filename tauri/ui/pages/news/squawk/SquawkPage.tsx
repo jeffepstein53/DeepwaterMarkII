@@ -175,6 +175,7 @@ export function WirePane({ w, h }: { w: number; h: number }) {
   const refresh = useCallback(() => {
     const f = FILTERS[tabs.cur]
     Promise.all([wireItems(f), wireStatus()]).then(([items, st]: [any, WireStatus]) => {
+      if (FILTERS[tabs.cur] !== f) return // another tab picked since: its own refresh fills the list
       const n = st.counts
       tabs.counts = [n[0], n[1], n[2], st.releasesConnected ? n[3] : -1]; tabs.update()
       header.count = n[0]; header.update()

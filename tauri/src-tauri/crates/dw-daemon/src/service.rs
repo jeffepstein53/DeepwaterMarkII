@@ -161,9 +161,27 @@ pub fn plist(exe: &str) -> String {
     )
 }
 
+/// Why a LaunchAgent must not point at `exe` (None: it may): a copy macOS runs from a randomised read-only mount (App
+/// Translocation, an app opened from Downloads before it was moved) is gone after the next reboot, and one on a mounted
+/// volume (/Volumes: the disk image it came in, an external drive) is not there at login unless still mounted; the
+/// daemon started at login would fail each time. The login item already installed, if any, is then kept.
+pub fn transient_location(exe: &str) -> Option<&'static str> {
+    if exe.contains("/AppTranslocation/") {
+        Some("a translocated copy (move Deepwater to Applications)")
+    } else if exe.starts_with("/Volumes/") {
+        Some("a mounted volume (the disk image, or a drive that may not be there at login)")
+    } else {
+        None
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn install() -> Result<(), String> {
     let exe = program().ok_or("no executable path")?;
+    if let Some(why) = transient_location(&exe.to_string_lossy()) {
+        log::info!("[daemon] running from {why}: the LaunchAgent is left as it is ({})", exe.display());
+        return Ok(());
+    }
     let path = plist_path().ok_or("no home folder")?;
     let text = plist(&exe.to_string_lossy());
     if std::fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
@@ -310,5 +328,13 @@ mod tests {
         assert!(p.contains("<string>--daemon</string>") && p.contains(LABEL));
         let d = desktop_entry("/home/u/My Apps/Deepwater$1.AppImage");
         assert!(d.contains("Exec=\"/home/u/My Apps/Deepwater\\$1.AppImage\" --daemon"));
+    }
+
+    #[test]
+    fn no_login_item_for_a_passing_copy() {
+        assert!(transient_location("/private/var/folders/x1/abc/T/AppTranslocation/0F3A-11/d/Deepwater.app/Contents/MacOS/deepwater").is_some());
+        assert!(transient_location("/Volumes/Deepwater/Deepwater.app/Contents/MacOS/deepwater").is_some());
+        assert!(transient_location("/Applications/Deepwater.app/Contents/MacOS/deepwater").is_none());
+        assert!(transient_location("/Users/u/Applications/Deepwater.app/Contents/MacOS/deepwater").is_none());
     }
 }

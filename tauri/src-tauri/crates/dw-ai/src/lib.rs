@@ -249,6 +249,9 @@ pub fn register(r: &mut Registry) {
         evaluation::resume_forward();
         evaluation::apply_hooks();
         tokio::task::spawn_blocking(tools::backtest::import_ledgers);
+        // the login shell's PATH (claudecode::environment) asked now, off the requests that will need it
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        tokio::task::spawn_blocking(claudecode::login_path);
         if let Ok(f) = std::env::var("DW_AI_MLTEST") {
             let calls: Vec<(String, Value)> = std::env::var("DW_AI_MLTEST_CALLS").ok().and_then(|p| std::fs::read(p).ok())
                 .and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();

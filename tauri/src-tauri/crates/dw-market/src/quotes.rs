@@ -87,7 +87,7 @@ async fn poll() {
     }
 }
 
-/// Subscribes `owner` to symbols (app symbols or Yahoo tickers); returns the quotes already known.
+/// Subscribes `owner` to symbols (app symbols or Yahoo tickers), in place of the ones it had; returns the quotes already known.
 pub async fn subscribe(owner: &str, symbols: &[String], active: bool, urgent: bool) -> Vec<Quote> {
     let (fresh, known) = {
         let mut h = hub().lock();
@@ -104,7 +104,9 @@ pub async fn subscribe(owner: &str, symbols: &[String], active: bool, urgent: bo
             }
         }
         let s = h.subs.entry(owner.to_string()).or_default();
-        s.symbols.extend(add);
+        // the owner's symbols are these now: one it showed before and no longer does (a watchlist edited, a widget moved
+        // to another instrument) stops being polled
+        s.symbols = add.into_iter().collect();
         s.active = active;
         s.urgent = urgent;
         (fresh, known)
@@ -329,4 +331,20 @@ pub async fn daily_closes(symbols: &[String], range: &str) -> Vec<DailyCloses> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod subscribe_tests {
+    use super::*;
+
+    // An owner subscribing again with fewer symbols stops polling the ones it dropped.
+    #[tokio::test]
+    async fn a_new_subscription_replaces_the_owners_symbols() {
+        let owner = "test#replace";
+        subscribe(owner, &["EURUSD".to_string(), "GBPUSD".to_string()], false, false).await;
+        subscribe(owner, &["EURUSD".to_string()], false, false).await;
+        let h = hub().lock();
+        let got: Vec<&String> = h.subs[owner].symbols.iter().collect();
+        assert_eq!(got, vec![&app_symbol("EURUSD")]);
+    }
 }

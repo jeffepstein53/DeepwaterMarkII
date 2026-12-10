@@ -120,14 +120,17 @@ export function ForecastOverlay({ W, H, initialPair, banks, onClose }: { W: numb
   }
   useEffect(() => {
     if (!pair) return
-    forecasts.banksFor(pair).then((r) => { setRows(r); setBank((b) => (r.includes(b) ? b : '')) }).catch(console.error)
-    forecasts.get(pair).then(setAll).catch(console.error)
+    // answers for a pair no longer selected are dropped
+    let live = true
+    forecasts.banksFor(pair).then((r) => { if (live) { setRows(r); setBank((b) => (r.includes(b) ? b : '')) } }).catch((e) => { if (live) console.error(e) })
+    forecasts.get(pair).then((f) => { if (live) setAll(f) }).catch((e) => { if (live) console.error(e) })
     setSeries(null); setMsg('')
-    if (!market) return
-    call<Series>('candles.get', { symbol: market.spot, interval: '1d', range: '1y' }).then((s) => {
+    if (market) call<Series>('candles.get', { symbol: market.spot, interval: '1d', range: '1y' }).then((s) => {
+      if (!live) return
       if (s.error && !s.bars.length) { setMsg(tb('PRICE HISTORY UNAVAILABLE · %1', s.error.toUpperCase())); return }
       setSeries(s); animate()
-    }).catch((e) => setMsg(String(e)))
+    }).catch((e) => { if (live) setMsg(String(e)) })
+    return () => { live = false }
   }, [pair, market?.spot])
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && focused) onClose() }

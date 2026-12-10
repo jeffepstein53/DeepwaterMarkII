@@ -40,7 +40,11 @@ export default function MacroPage() {
     return GROUPS[Math.max(0, Math.min(6, Number(h ?? get('economy.macro.registryGroup', 0)) || 0))]
   })
   const [list, setList] = useState<Economy[]>([])
-  useEffect(() => { economies(group).then(setList).catch(() => setList([])) }, [group, watch.join(',')])
+  useEffect(() => {
+    let live = true // a group picked before this one answers late: dropped
+    economies(group).then((l) => { if (live) setList(l) }).catch(() => { if (live) setList([]) })
+    return () => { live = false }
+  }, [group, watch.join(',')])
   const [filters, setFilters] = useState({ live: true, monthly: true, annual: true })
   const [file, setFile] = useState<string | null>(() => hook('DW_MACRO_COUNTRY')?.toLowerCase() || null)
   const [highlight, setHighlight] = useState<string[]>([])

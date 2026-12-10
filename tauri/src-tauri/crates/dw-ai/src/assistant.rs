@@ -52,9 +52,80 @@ const MAX_CALLS: u32 = 24;
 /// A silent stream longer than this has failed.
 const IDLE: Duration = Duration::from_secs(120);
 const KEEP_MESSAGES: usize = 400;
-/// The request history is rebuilt (text only, the latest messages) past this size.
-const MAX_HISTORY_CHARS: usize = 2_500_000;
+/// A rebuilt request history (text only, the latest messages) holds at most this much (and half the model's budget).
 const REBUILD_CHARS: usize = 400_000;
+/// Characters per token, for the estimate the history is held to: lower than prose's ~4, as the tool results are JSON
+/// full of numbers (fewer characters a token), and an estimate over the window is a 400 "prompt too long".
+const CHARS_PER_TOKEN: usize = 3;
+
+/// The model's context window in tokens: 1M for every model offered (MODELS); another (a setting from elsewhere)
+/// counts as the smaller 200k.
+fn context_tokens(model: &str) -> usize {
+    if MODELS.contains(&model) { 1_000_000 } else { 200_000 }
+}
+
+/// What one request may send, in characters, all of it counted (system prompt, tools, history): 70% of the window,
+/// less the answer's room (MAX_TOKENS), as characters. The rest absorbs the estimate's error.
+fn request_budget_chars(model: &str) -> usize {
+    (context_tokens(model) * 7 / 10).saturating_sub(MAX_TOKENS as usize) * CHARS_PER_TOKEN
+}
+
+fn hist_chars(hist: &[Value]) -> usize {
+    hist.iter().map(|m| m.to_string().len()).sum()
+}
+
+/// A message's tool results (a user turn answering the tool calls of the assistant turn before it).
+fn has_tool_results(m: &Value) -> bool {
+    m["content"].as_array().is_some_and(|c| c.iter().any(|b| b["type"] == "tool_result"))
+}
+
+/// Brings the request history within `budget` characters, oldest turns out first; whether it changed anything.
+/// Whole questions go first (a cut only before a user message that is not tool results, so a tool call never loses its
+/// result); then, within the question being answered, its oldest tool rounds (an assistant turn and its results
+/// together), the question and the latest round kept. Once anything is cut, every thinking block goes too: a block is
+/// bound to the conversation before it, and a history with earlier turns removed would have the API refuse the later
+/// blocks (only a leading run, or all of them, may be dropped).
+fn fit_history(hist: &mut Vec<Value>, budget: usize) -> bool {
+    let mut total = hist_chars(hist);
+    if total <= budget {
+        return false;
+    }
+    let sizes: Vec<usize> = hist.iter().map(|m| m.to_string().len()).collect();
+    // whole questions: the latest cut point at or before which enough is dropped, the last question kept
+    let starts: Vec<usize> = (0..hist.len()).filter(|&i| hist[i]["role"] == "user" && !has_tool_results(&hist[i])).collect();
+    let last_q = starts.last().copied().unwrap_or(0);
+    let mut cut = 0;
+    for &i in &starts {
+        if i > last_q {
+            break;
+        }
+        cut = i;
+        if total - sizes[..i].iter().sum::<usize>() <= budget {
+            break;
+        }
+    }
+    if cut > 0 {
+        total -= sizes[..cut].iter().sum::<usize>();
+        hist.drain(..cut);
+    }
+    // then the question's own oldest tool rounds, after the question (hist[0] once its earlier ones are gone)
+    if total > budget {
+        let q = hist.iter().rposition(|m| m["role"] == "user" && !has_tool_results(m)).unwrap_or(0);
+        while total > budget && hist.len() >= q + 5 && hist[q + 1]["role"] == "assistant" && has_tool_results(&hist[q + 2]) {
+            total -= hist[q + 1].to_string().len() + hist[q + 2].to_string().len();
+            hist.drain(q + 1..q + 3);
+        }
+    }
+    for m in hist.iter_mut() {
+        let Some(c) = m["content"].as_array_mut() else { continue };
+        c.retain(|b| b["type"] != "thinking" && b["type"] != "redacted_thinking");
+        if c.is_empty() {
+            // a turn that only thought: kept (the turns must alternate), with a word
+            c.push(json!({ "type": "text", "text": "…" }));
+        }
+    }
+    true
+}
 
 // ------------------------------------------------------------------------------------------------ settings
 pub fn via() -> String {
@@ -838,11 +909,10 @@ fn checked_input(name: &str, raw: &str) -> Result<Value, String> {
 
 /// The request history to send: whole, or rebuilt from the visible conversation (text only) when it does not cover it
 /// or has grown too large.
-fn prepare_history(s: &mut St) {
+fn prepare_history(s: &mut St, budget: usize) {
     let n = s.messages.len(); // the user's question is the last message
-    let size: usize = s.hist.iter().map(|m| m.to_string().len()).sum();
-    if s.hist_upto.checked_add(1) != Some(n) || size > MAX_HISTORY_CHARS {
-        s.hist = plain_turns(&s.messages[..n - 1], REBUILD_CHARS).into_iter()
+    if s.hist_upto.checked_add(1) != Some(n) || hist_chars(&s.hist) > budget {
+        s.hist = plain_turns(&s.messages[..n - 1], REBUILD_CHARS.min(budget / 2)).into_iter()
             .map(|(r, t)| json!({ "role": r, "content": [{ "type": "text", "text": t }] }))
             .collect();
     }
@@ -862,9 +932,13 @@ async fn run_api(run: u64) -> Result<Value, String> {
         return Err(why);
     }
     let model = api_model();
+    let system = system_prompt(false);
+    let specs = tool_specs();
+    // the history's share of the model's window: what the system prompt and the tools leave
+    let budget = request_budget_chars(&model).saturating_sub(system.len() + Value::from(specs.clone()).to_string().len());
     {
         let mut s = st().lock();
-        prepare_history(&mut s);
+        prepare_history(&mut s, budget);
         s.device = format!("Claude API · {model}");
     }
     emit();
@@ -872,14 +946,22 @@ async fn run_api(run: u64) -> Result<Value, String> {
     let mut tokens = 0i64;
     let mut fallback = String::new();
     for _round in 0..MAX_ROUNDS {
-        let hist = st().lock().hist.clone();
+        // checked again before each round: one question's tool results can outgrow the window
+        let hist = {
+            let mut s = st().lock();
+            if fit_history(&mut s.hist, budget) {
+                log::info!("[ai] chat history over the {model} budget: its oldest turns left out");
+                save_hist(&s);
+            }
+            s.hist.clone()
+        };
         let mut body = json!({
             "model": model,
             "max_tokens": MAX_TOKENS,
             "stream": true,
-            "system": system_prompt(false),
+            "system": system,
             "messages": hist,
-            "tools": tool_specs(),
+            "tools": specs,
             "thinking": { "type": "adaptive", "display": "summarized" },
             "cache_control": { "type": "ephemeral" },
         });
@@ -1224,6 +1306,36 @@ mod tests {
         assert!(checked_input("nope", "").unwrap().is_object());
         assert!(checked_input("nope", "{\"a\":").unwrap_err().starts_with("INVALID_JSON"));
         assert!(checked_input("nope", "[1]").is_err());
+    }
+    #[test]
+    fn history_held_to_the_budget_whole_turns_out() {
+        let text = |r: &str, t: &str| json!({ "role": r, "content": [{ "type": "text", "text": t }] });
+        let call = |id: &str| json!({ "role": "assistant", "content": [
+            { "type": "thinking", "thinking": "x", "signature": "s" },
+            { "type": "tool_use", "id": id, "name": "t", "input": {} }] });
+        let result = |id: &str, n: usize| json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id, "content": "9".repeat(n) }] });
+        let mut h = vec![text("user", "q1"), text("assistant", "a1"), text("user", "q2"), call("a"), result("a", 5000), call("b"), result("b", 5000)];
+        // within the budget: untouched, thinking kept
+        assert!(!fit_history(&mut h.clone(), 1_000_000));
+        // the first question out, then the current question's oldest round; the latest round stays
+        let mut cut = h.clone();
+        assert!(fit_history(&mut cut, 6000));
+        assert_eq!(cut[0], text("user", "q2"));
+        assert_eq!(cut.len(), 3);
+        assert_eq!(cut[1]["content"][0]["id"], "b");
+        assert!(has_tool_results(&cut[2]));
+        assert!(cut.iter().all(|m| m["content"].as_array().unwrap().iter().all(|b| b["type"] != "thinking")), "thinking stripped once cut");
+        // never below the question and its latest round, never a result without its call
+        assert!(fit_history(&mut h, 10));
+        assert_eq!(h.len(), 3);
+        assert_eq!(h[1]["content"][0]["type"], "tool_use");
+        assert_eq!(h[2]["content"][0]["tool_use_id"], "b");
+    }
+    #[test]
+    fn budget_follows_the_window() {
+        assert!(request_budget_chars("claude-opus-5-5") > 1_500_000);
+        assert!(request_budget_chars("claude-haiku-4-5") < request_budget_chars("claude-haiku-5-5"));
+        assert!(request_budget_chars("claude-haiku-4-5") / CHARS_PER_TOKEN + MAX_TOKENS as usize <= 200_000);
     }
     #[test]
     fn answer_without_reasoning() {

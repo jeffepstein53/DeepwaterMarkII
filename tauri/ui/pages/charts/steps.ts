@@ -188,14 +188,18 @@ async function step(app: App, k: string, arg: string) {
       else if (arg === 'alert') app.panels.openAlertDialog()
       else if (arg === 'footprint') app.openFootprintSettings()
       break
-    case 'draw':
-      if (p && p.shown.length > 40) {
+    case 'draw': {
+      // saved under the market the layer holds, and only while it is the one shown (pane.savableDrawings): during a
+      // switch the layer still holds the old market's items, which would be written over the new one's
+      const sym = p?.savableDrawings()
+      if (p && sym && p.shown.length > 40) {
         const n = p.shown.length, a = p.shown[n - 40], b = p.shown[n - 5]
         const pts = [{ time: a.time, price: a.low }, { time: b.time, price: b.high }, { time: b.time, price: b.low }].slice(0, arg === 'channel' ? 3 : 2)
         const items = [...p.drawings.items, { id: `d${Date.now()}`, type: arg || 'trend', points: pts }]
-        app.saveDrawings(p.cfg.symbol, items)
-        p.setDrawingItems(app.getDrawings(p.cfg.symbol))
+        app.saveDrawings(sym, items)
+        p.setDrawingItems(app.getDrawings(sym))
       }
       break
+    }
   }
 }

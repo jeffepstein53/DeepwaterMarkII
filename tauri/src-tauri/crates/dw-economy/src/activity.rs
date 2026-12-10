@@ -270,13 +270,22 @@ fn to_read(r: &RegionStore, today: NaiveDate) -> Option<(NaiveDate, NaiveDate)> 
     (from < today).then_some((from, today))
 }
 
-async fn fetch_region(key: &str, reg: &Region, mut r: RegionStore, today: NaiveDate) -> anyhow::Result<RegionStore> {
-    let Some((from, to)) = to_read(&r, today) else { return Ok(r) };
+/// Reads a region's missing days a chunk at a time. A failed chunk stops the reading but keeps the chunks already read
+/// (`through` is the last good chunk's last day, `fetched_ms` is left as it was so the region stays stale): the next
+/// call resumes from there instead of reading again from 2019 and spending the Copernicus quota twice.
+async fn fetch_region(key: &str, reg: &Region, mut r: RegionStore, today: NaiveDate) -> (RegionStore, Option<anyhow::Error>) {
+    let Some((from, to)) = to_read(&r, today) else { return (r, None) };
     let mut a = from;
     while a < to {
         let b = (a + Duration::days(CHUNK_DAYS)).min(to);
-        let t = token(key).await?;
-        let days = fetch_chunk(&t, reg.bbox, a, b).await?;
+        let days = match token(key).await {
+            Ok(t) => fetch_chunk(&t, reg.bbox, a, b).await,
+            Err(e) => Err(e),
+        };
+        let days = match days {
+            Ok(days) => days,
+            Err(e) => return (r, Some(e)),
+        };
         // the days read again are replaced (a near-real-time reading becomes the offline one, or none)
         let (sa, sb) = (day(a), day(b));
         r.days.retain(|d, _| d.as_str() < sa.as_str() || d.as_str() >= sb.as_str());
@@ -285,7 +294,7 @@ async fn fetch_region(key: &str, reg: &Region, mut r: RegionStore, today: NaiveD
         a = b;
     }
     r.fetched_ms = now_ms();
-    Ok(r)
+    (r, None)
 }
 
 async fn refreshed(key: &str) -> anyhow::Result<(Arc<Store>, String)> {
@@ -319,17 +328,18 @@ async fn refreshed(key: &str) -> anyhow::Result<(Arc<Store>, String)> {
     let mut st = (*cur).clone();
     let mut failed = vec![];
     let mut changed = false;
-    for (id, res) in futures::future::join_all(jobs).await {
-        match res {
-            Ok(r) => {
-                st.regions.insert(id.to_string(), r);
-                changed = true;
-            }
-            Err(e) => {
-                log::warn!("[economy] NO2 {id}: {e:#}");
-                failed.push(format!("{e:#}"));
+    for (id, (r, err)) in futures::future::join_all(jobs).await {
+        let before = cur.regions.get(id).map_or("", |r| r.through.as_str());
+        if let Some(e) = err {
+            log::warn!("[economy] NO2 {id}: {e:#}");
+            failed.push(format!("{e:#}"));
+            // the chunks read before the failure are kept (and saved) all the same
+            if r.through == before {
+                continue;
             }
         }
+        st.regions.insert(id.to_string(), r);
+        changed = true;
     }
     let st = Arc::new(st);
     if changed {
@@ -581,7 +591,8 @@ mod tests {
             }
         });
         let r = RegionStore { through: "2026-12-05".into(), ..Default::default() };
-        let r = fetch_region("sh-id:secret", &REGIONS[0], r, d("2026-12-08")).await.unwrap();
+        let (r, err) = fetch_region("sh-id:secret", &REGIONS[0], r, d("2026-12-08")).await;
+        assert!(err.is_none());
         assert_eq!(r.through, "2026-12-07");
         assert_eq!(r.days["2026-12-01"][0], 50.0);
         let calls = testing::calls();
@@ -594,5 +605,33 @@ mod tests {
         testing::clear_calls();
         assert_eq!(token("sh-id:secret").await.unwrap(), "tok-1");
         assert!(testing::calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failed_chunk_keeps_the_chunks_already_read() {
+        use dw_core::net::testing::{self, FakeReply};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let stats = Arc::new(AtomicUsize::new(0));
+        let n = stats.clone();
+        let _g = testing::install(move |r| {
+            if r.url.contains("openid-connect/token") {
+                FakeReply::json(json!({"access_token":"tok-2","expires_in":600,"token_type":"Bearer"}))
+            } else if n.fetch_add(1, Ordering::SeqCst) < 2 {
+                FakeReply::json(json!({"data":[],"status":"OK"}))
+            } else {
+                FakeReply::json_status(json!({"error":{"message":"quota"}}), 429)
+            }
+        });
+        // cleared once the fake is installed (which serialises the tests): another test's token is not touched
+        *token_slot().lock() = None;
+        // a first reading from 2019: two years read, the third refused
+        let (r, err) = fetch_region("sh-id:secret", &REGIONS[0], RegionStore::default(), d("2026-12-08")).await;
+        assert!(err.is_some());
+        assert_eq!(r.through, day(d("2019-01-01") + Duration::days(2 * CHUNK_DAYS - 1)));
+        assert_eq!(r.fetched_ms, 0, "still stale, so the next call resumes");
+        // the next call starts from the last good chunk, not from 2019
+        assert_eq!(to_read(&r, d("2026-12-08")).unwrap().0, d("2019-01-01") + Duration::days(2 * CHUNK_DAYS - OVERLAP_DAYS));
+        // no token of this fake left for the next test (which may have cleared the slot before waiting for the fake)
+        *token_slot().lock() = None;
     }
 }

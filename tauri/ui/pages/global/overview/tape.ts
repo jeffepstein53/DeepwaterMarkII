@@ -52,17 +52,19 @@ function paintStrip(g: CanvasRenderingContext2D, strip: Strip, x0: number, h: nu
   for (const p of strip.seps) g.fillRect(x0 + p, h / 2 - 6, 1, 12)
 }
 
-// the strip's bitmap: made again for a new strip (quotes, theme), height or pixel ratio
-let cache: { strip: Strip; h: number; dpr: number; img: HTMLCanvasElement } | null = null
+// the strip's bitmap: made again for a new strip (quotes, theme), height or pixel ratio. One per strip (two tapes on
+// screen each keep theirs, not one cache they take from each other every frame); an old strip's goes with it.
+const cache = new WeakMap<Strip, { h: number; dpr: number; img: HTMLCanvasElement }>()
 function stripImage(strip: Strip, h: number, dpr: number): HTMLCanvasElement | null {
-  if (cache && cache.strip === strip && cache.h === h && cache.dpr === dpr) return cache.img
+  const c = cache.get(strip)
+  if (c && c.h === h && c.dpr === dpr) return c.img
   const img = document.createElement('canvas')
   img.width = Math.ceil(strip.w * dpr); img.height = Math.ceil(h * dpr)
   const g = img.getContext('2d')
   if (!g) return null
   g.scale(dpr, dpr)
   paintStrip(g, strip, 0, h, 0, strip.w)
-  cache = { strip, h, dpr, img }
+  cache.set(strip, { h, dpr, img })
   return img
 }
 

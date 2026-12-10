@@ -283,8 +283,48 @@ pub struct Filing {
 struct Reg {
     assets: HashMap<String, Assets>,
     filings: HashMap<String, Vec<Filing>>,
-    started: bool,
-    filings_started: bool,
+    /// Per bank id: when its assets / filings were last asked, and whether SEC answered.
+    assets_asked: HashMap<&'static str, Asked>,
+    filings_asked: HashMap<&'static str, Asked>,
+}
+
+/// A bank's last request to SEC: `at_ms` is set when it starts (so a request in flight is not asked twice) and again
+/// when it is answered.
+#[derive(Clone, Copy, Debug, Default)]
+struct Asked {
+    at_ms: i64,
+    ok: bool,
+}
+/// An answer is kept a day (the data is one day old at most); a failure (offline, SEC refusing) is asked again after
+/// 10 minutes, not at every call nor never.
+const TTL_MS: i64 = 24 * 3600 * 1000;
+const RETRY_MS: i64 = 10 * 60 * 1000;
+
+fn due(a: Option<&Asked>, now_ms: i64) -> bool {
+    a.is_none_or(|a| now_ms - a.at_ms >= if a.ok { TTL_MS } else { RETRY_MS })
+}
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+/// The systemic SEC filers due for a request (marked asked now), from the map `pick` chooses.
+fn take_due(pick: fn(&mut Reg) -> &mut HashMap<&'static str, Asked>) -> Vec<&'static Bank> {
+    let now = now_ms();
+    let mut r = reg().lock();
+    let asked = pick(&mut r);
+    all()
+        .iter()
+        .filter(|b| b.systemic && b.cik != 0)
+        .filter(|b| {
+            let d = due(asked.get(b.id), now);
+            if d {
+                asked.insert(b.id, Asked { at_ms: now, ok: false });
+            }
+            d
+        })
+        .collect()
+}
+fn answered(pick: fn(&mut Reg) -> &mut HashMap<&'static str, Asked>, id: &'static str, ok: bool) {
+    pick(&mut reg().lock()).insert(id, Asked { at_ms: now_ms(), ok });
 }
 fn reg() -> &'static Mutex<Reg> {
     static R: OnceLock<Mutex<Reg>> = OnceLock::new();
@@ -324,20 +364,14 @@ pub fn parse_assets(body: &[u8], ccy: &str) -> Assets {
     best
 }
 
-/// EDGAR total assets: one request per filer, paced; served from cache within a day. Starts once; `banks` events as
-/// answers land.
+/// EDGAR total assets: one request per filer, paced; served from cache within a day. Each call asks again the banks
+/// whose answer is a day old or whose last request failed 10 minutes ago or more; `banks` events as answers land.
 pub fn refresh_assets() {
-    {
-        let mut r = reg().lock();
-        if r.started {
-            return;
-        }
-        r.started = true;
-    }
-    for b in all().iter().filter(|b| b.systemic && b.cik != 0) {
+    for b in take_due(|r| &mut r.assets_asked) {
         tokio::spawn(async move {
             let url = format!("https://data.sec.gov/api/xbrl/companyconcept/CIK{:010}/{}/Assets.json", b.cik, b.taxonomy);
-            let rep = net::fetch(net::Request::get(url).ttl(24 * 3600).header("Accept", "application/json")).await;
+            let rep = net::fetch(dw_equities::funds::sec_request(url).ttl(24 * 3600).header("Accept", "application/json")).await;
+            answered(|r| &mut r.assets_asked, b.id, rep.ok());
             if rep.ok() {
                 let body = rep.body.clone();
                 let ccy = b.currency;
@@ -384,18 +418,12 @@ pub fn parse_filings(id: &str, cik: u32, body: &[u8]) -> Vec<Filing> {
     out
 }
 
-/// Recent filings of the registry banks (data.sec.gov submissions, cached 1 day). Starts once.
+/// Recent filings of the registry banks (data.sec.gov submissions, cached 1 day). Asked again as the assets are.
 pub fn refresh_filings() {
-    {
-        let mut r = reg().lock();
-        if r.filings_started {
-            return;
-        }
-        r.filings_started = true;
-    }
-    for b in all().iter().filter(|b| b.systemic && b.cik != 0) {
+    for b in take_due(|r| &mut r.filings_asked) {
         tokio::spawn(async move {
-            let rep = net::fetch(net::Request::get(format!("https://data.sec.gov/submissions/CIK{:010}.json", b.cik)).ttl(24 * 3600)).await;
+            let rep = net::fetch(dw_equities::funds::sec_request(format!("https://data.sec.gov/submissions/CIK{:010}.json", b.cik)).ttl(24 * 3600)).await;
+            answered(|r| &mut r.filings_asked, b.id, rep.ok());
             if !rep.ok() {
                 return;
             }
@@ -444,5 +472,17 @@ mod tests {
         let f = parse_filings("jpm", 19617, s);
         assert_eq!(f.len(), 2);
         assert_eq!(f[0].url, "https://www.sec.gov/Archives/edgar/data/19617/000001961726000123/jpm-20260930.htm");
+    }
+    #[test]
+    fn asked_again_after_a_failure_or_a_day() {
+        let t = 1_800_000_000_000;
+        assert!(due(None, t), "never asked");
+        let failed = Asked { at_ms: t, ok: false };
+        assert!(!due(Some(&failed), t + RETRY_MS - 1), "in flight or just failed");
+        assert!(due(Some(&failed), t + RETRY_MS));
+        let read = Asked { at_ms: t, ok: true };
+        assert!(!due(Some(&read), t + RETRY_MS));
+        assert!(!due(Some(&read), t + TTL_MS - 1));
+        assert!(due(Some(&read), t + TTL_MS), "a session open for days reads the new day");
     }
 }

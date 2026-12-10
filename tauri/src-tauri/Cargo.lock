@@ -1806,6 +1806,7 @@ dependencies = [
  "dw-news",
  "dw-positioning",
  "dw-sources",
+ "serde_json",
 ]
 
 [[package]]

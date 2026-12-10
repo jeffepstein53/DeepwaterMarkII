@@ -22,10 +22,24 @@ export function Flag({ code, w = 18, h = 12, style }: { code: string; w?: number
 }
 /** Flag image for canvases (cached HTMLImageElement; repaint on its load). */
 const imgs = new Map<string, HTMLImageElement>()
+/** who waits for each image still loading: one load listener per image, not one per paint (a canvas asks every frame;
+ *  the same repaint function is called once) */
+const waiting = new Map<HTMLImageElement, Set<() => void>>()
 export function flagImage(code: string, onLoad?: () => void): HTMLImageElement {
   const k = iso2(code)
   let i = imgs.get(k)
-  if (!i) { i = new Image(); i.src = `/flags/${k}.svg`; imgs.set(k, i) }
-  if (!i.complete && onLoad) i.addEventListener('load', onLoad, { once: true })
+  if (!i) {
+    const img = i = new Image()
+    const done = (ok: boolean) => { const w = waiting.get(img); waiting.delete(img); if (ok) w?.forEach((f) => f()) }
+    img.addEventListener('load', () => done(true), { once: true })
+    img.addEventListener('error', () => done(false), { once: true })
+    img.src = `/flags/${k}.svg`
+    imgs.set(k, img)
+  }
+  if (!i.complete && onLoad) {
+    let w = waiting.get(i)
+    if (!w) waiting.set(i, w = new Set())
+    w.add(onLoad)
+  }
   return i
 }

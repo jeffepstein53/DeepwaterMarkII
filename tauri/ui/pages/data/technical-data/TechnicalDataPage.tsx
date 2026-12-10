@@ -102,8 +102,12 @@ export default function TechnicalDataPage() {
   const oneCol = width < (lang() === 'fr' ? 1160 : 1090)
   const scroll = oneCol || vh < 420
 
+  // only the latest read applies: one asked before a pair switch, landing after it, would bring the old pair back
+  const viewReq = useRef(0)
   const refresh = () => {
+    const n = ++viewReq.current
     tdView(market).then((v) => {
+      if (n !== viewReq.current) return
       // the store's pairs (the one picked kept, else the one saved, else the first)
       if (!v.pairs.some((x) => x.market === market) && v.pairs.length) { setMarket(v.pairs[0].market); return }
       setView(v)
@@ -119,7 +123,12 @@ export default function TechnicalDataPage() {
   const tfIdx = Math.max(0, tfNames.indexOf(tfName) >= 0 ? tfNames.indexOf(tfName) : tfNames.indexOf('1h'))
   const tf = tfs[tfIdx]?.seconds ?? 3600
   const barsRev = view?.rows.find((r) => r.seconds === tf)?.rev ?? 0
-  useEffect(() => { if (market && active) tdBars(market, tf, 300).then(setBars).catch(() => setBars(null)) }, [market, tf, barsRev, active])
+  useEffect(() => {
+    if (!market || !active) return
+    let live = true
+    tdBars(market, tf, 300).then((b) => { if (live) setBars(b) }).catch(() => { if (live) setBars(null) })
+    return () => { live = false }
+  }, [market, tf, barsRev, active])
 
   const pick = (m: string) => { setMarket(m); set('technicaldata.pair', m) }
   // on a custom tab, shared with the widgets linked to it by instrument (widgets/links.ts): a recorded pair as the

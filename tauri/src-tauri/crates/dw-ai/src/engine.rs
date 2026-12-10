@@ -124,6 +124,8 @@ struct Cc {
     id: u64,
     pid: Option<u32>,
     retire: Option<oneshot::Sender<()>>,
+    /// the Claude session this run was started on (on_claude_line: a late "init" of a replaced session is ignored)
+    sid: String,
 }
 
 #[derive(Default)]
@@ -1112,6 +1114,7 @@ impl Engine {
             used = false;
         }
         self.set_claude_session(&sid, used);
+        let run_sid = sid.clone();
         let mut args: Vec<String> = [
             "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
             "--tools", "",                 // no built-in tool: no shell, files, web, sub-agents
@@ -1170,7 +1173,7 @@ impl Engine {
         s.next_id += 1;
         let id = s.next_id;
         let (rtx, rrx) = oneshot::channel();
-        s.cc = Some(Cc { id, pid: child.id(), retire: Some(rtx) });
+        s.cc = Some(Cc { id, pid: child.id(), retire: Some(rtx), sid: run_sid });
         self.set_state(&mut s, State::Busy, "");
         drop(s);
         self.emit("messages");
@@ -1199,7 +1202,12 @@ impl Engine {
         let ty = j["type"].as_str().unwrap_or("");
         if ty == "system" && j["subtype"].as_str() == Some("init") {
             let (sid, _) = self.claude_session();
-            self.set_claude_session(j["session_id"].as_str().unwrap_or(&sid), true);
+            // a clock change stops the run and puts a new session in place (clock_changed → cancel, sync_clock) before
+            // the process has ended: its late init must not bring the old session, which read the other clock, back.
+            // Both happen under the lock, so the comparison cannot race.
+            if s.cc.as_ref().map(|c| c.sid == sid).unwrap_or(false) {
+                self.set_claude_session(j["session_id"].as_str().unwrap_or(&sid), true);
+            }
             let v = j["claude_code_version"].as_str().unwrap_or("");
             let model = j["model"].as_str().unwrap_or("");
             s.device = format!("Claude Code{}{}", if v.is_empty() { String::new() } else { format!(" {v}") }, if model.is_empty() { String::new() } else { format!(" · {model}") });
@@ -1574,6 +1582,21 @@ mod tests {
         trim_conversation(&mut m);
         assert!(m.len() <= KEEP_MESSAGES);
         assert_eq!(m[0].role, "user");
+    }
+    #[test]
+    fn late_init_of_a_replaced_session_ignored() {
+        let e = Engine::new(slots::COUNT - 1);
+        let old = uuid::Uuid::new_v4().to_string();
+        e.set_claude_session(&old, false);
+        e.s.lock().cc = Some(Cc { id: 7, pid: None, retire: None, sid: old.clone() });
+        let init = json!({ "type": "system", "subtype": "init", "session_id": old });
+        e.on_claude_line(7, &init);
+        assert_eq!(e.claude_session(), (old.clone(), true), "the run's own session: marked used");
+        e.sync_clock(true); // the clock changed while the run was being stopped
+        let fresh = e.claude_session();
+        assert_ne!(fresh.0, old);
+        e.on_claude_line(7, &init);
+        assert_eq!(e.claude_session(), fresh, "the old run's late init must not bring its session back");
     }
     #[test]
     fn at_round_trip() {

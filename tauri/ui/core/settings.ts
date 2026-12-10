@@ -8,6 +8,35 @@ let snap: Record<string, unknown> = {}
 const subs = new Set<() => void>()
 const notify = () => subs.forEach((f) => f())
 
+// A value as text, object keys sorted: Rust's map (serde_json, no preserve_order) echoes an object's keys sorted.
+const canon = (v: unknown): string => JSON.stringify(v ?? null, (_k, x) =>
+  x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x)
+
+// This window's writes not echoed yet, per key, in order: the echo of an older one must not undo a newer one (a page
+// writing a key twice in a row). Rust announces a change only (a write of the value it holds has no echo): such an entry
+// is passed over by a later echo, or forgotten after PENDING_MS.
+const pending = new Map<string, { v: string; t: number }[]>()
+const PENDING_MS = 5000
+function noted(key: string, value: unknown): () => void {
+  const p = { v: canon(value), t: performance.now() }
+  const q = pending.get(key) ?? []
+  q.push(p)
+  pending.set(key, q)
+  return () => { const i = q.indexOf(p); if (i >= 0) q.splice(i, 1); if (!q.length && pending.get(key) === q) pending.delete(key) }
+}
+/** Whether an event is the echo of this window's write with a newer one of it still to come (the snapshot holds that one). */
+function olderEcho(key: string, c: string): boolean {
+  const q = pending.get(key)
+  if (!q) return false
+  const now = performance.now()
+  while (q.length && now - q[0].t > PENDING_MS) q.shift()
+  // this write's echo: it and the ones before it (never echoed) are done
+  const i = q.findIndex((p) => p.v === c)
+  if (i >= 0) q.splice(0, i + 1)
+  if (!q.length) { pending.delete(key); return false }
+  return i >= 0
+}
+
 export async function loadSettings() {
   try { snap = await call('settings.snapshot') } catch (e) { console.error('[settings]', e); snap = {} }
   on<{ key: string; value?: unknown }>('settings', async (e) => {
@@ -16,11 +45,14 @@ export async function loadSettings() {
     try {
       // the event carries the new value (null: removed); older events without it are read back
       const v = 'value' in e ? (e.value ?? undefined) : await call('settings.get', { key })
-      // French changed from elsewhere: its texts (a chunk of their own, i18n.ts) are loaded before the pages re-mount
-      if (key === 'ui.language' && v === 'fr' && snap[key] !== v) await (await import('./i18n')).loadFrench()
+      const c = canon(v)
+      if (olderEcho(key, c)) return
       // the echo of this window's own change (an equal list or object) is not a change: no re-render
-      const same = snap[key] === v || (typeof v === 'object' && v !== null && JSON.stringify(snap[key]) === JSON.stringify(v))
-      if (!same) { snap = { ...snap, [key]: v }; notify() }
+      if (snap[key] === v || canon(snap[key]) === c) return
+      // French changed from elsewhere: its texts (a chunk of their own, i18n.ts) are loaded before the pages re-mount
+      if (key === 'ui.language' && v === 'fr') await (await import('./i18n')).loadFrench()
+      snap = { ...snap, [key]: v }
+      notify()
     } catch { /* ignore */ }
   })
 }
@@ -34,7 +66,8 @@ export function set(key: string, value: unknown) {
   snap = { ...snap, [key]: value }
   if (value === undefined || value === null) delete snap[key]
   notify()
-  call('settings.set', { key, value: value ?? null }).catch((e) => console.error('[settings] set', key, e))
+  const done = noted(key, value)
+  call('settings.set', { key, value: value ?? null }).catch((e) => { done(); console.error('[settings] set', key, e) })
 }
 
 export function remove(key: string) { set(key, null) }
@@ -48,7 +81,8 @@ export function setMany(values: Record<string, unknown>) {
   }
   snap = next
   notify()
-  call('settings.setMany', { values: sent }).catch((e) => console.error('[settings] setMany', e))
+  const done = Object.entries(sent).map(([k, v]) => noted(k, v))
+  call('settings.setMany', { values: sent }).catch((e) => { done.forEach((f) => f()); console.error('[settings] setMany', e) })
 }
 
 /** A preference as React state: [value, setValue]. */

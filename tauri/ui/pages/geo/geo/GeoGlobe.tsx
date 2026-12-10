@@ -266,6 +266,10 @@ export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, 
       const [x, y] = local(e)
       st.current.drag = { x, y, rot: [...st.current.rot], moved: false }
       if (st.current.fly) { st.current.fly = null; setFlying(false) }
+      // a drag goes on outside the canvas: the window's moves while it lasts (only then: a hidden page must not
+      // hit-test every move of the mouse in the app)
+      window.addEventListener('mousemove', move)
+      window.addEventListener('mouseup', up)
     }
     const move = (e: MouseEvent) => {
       const s = st.current
@@ -286,7 +290,11 @@ export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, 
       c.style.cursor = sel ? 'pointer' : s.drag ? 'grabbing' : 'grab'
       setHover((h) => (selKey(h?.sel ?? null) === selKey(sel) ? h : sel ? { sel } : null))
     }
+    // the hover: the canvas's own moves (a drag's are the window's)
+    const hover = (e: MouseEvent) => { if (!st.current.drag) move(e) }
     const up = (e: MouseEvent) => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
       const s = st.current
       if (!s.drag) return
       const moved = s.drag.moved
@@ -302,12 +310,12 @@ export const GeoGlobe = forwardRef<GlobeHandle, Props>(function GeoGlobe(props, 
       canvas.repaint()
     }
     c.addEventListener('mousedown', down)
-    window.addEventListener('mousemove', move)
-    window.addEventListener('mouseup', up)
+    c.addEventListener('mousemove', hover)
     c.addEventListener('mouseleave', leave)
     c.addEventListener('wheel', wheel, { passive: false })
     return () => {
-      c.removeEventListener('mousedown', down); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up)
+      c.removeEventListener('mousedown', down); c.removeEventListener('mousemove', hover)
+      window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up)
       c.removeEventListener('mouseleave', leave); c.removeEventListener('wheel', wheel)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

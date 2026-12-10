@@ -10,7 +10,7 @@ import { useThemeRevision } from '../../../core/theme'
 import { banks as banksApi, research, typeLabel, type Bank, type Note, type Assets, type Filing, type ResearchInfo } from '../../../api/banks'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
 import { Canvas, useWidget, useSize, compact } from '../kit/painted'
-import { M, qdate } from '../kit/qt'
+import { M, qday } from '../kit/qt'
 import { Strip, DropButton, NoteList, LeftFrame, Registry, registryFullHeight, tb } from './columns'
 import { Globe } from './globe'
 import { PdfPanel } from './PdfPanel'
@@ -104,7 +104,7 @@ function LeftColumn(p: LeftProps) {
       h += '<table>'
       p.filings.slice(0, 120).forEach((f) => {
         const b = byId.get(f.bankId)
-        h += `<tr><td width=48 style="color:${M('#54534c')};padding:4px 6px 5px 0">${f.filed ? esc(qdate(f.filed, 'dd MMM').toUpperCase()) : ''}</td><td width=58 style="color:${M('#d1c497')};font-weight:bold;padding:4px 6px 5px 0">${esc(f.form)}</td><td style="padding:4px 6px 5px 0"><a data-href="${esc(f.url)}" style="color:${M('#fefdf8')}">${esc(b ? b.name : f.bankId)}</a><br><span style="color:${M('#6b685f')}">${esc((f.description || f.form).slice(0, 80))}</span></td></tr>`
+        h += `<tr><td width=48 style="color:${M('#54534c')};padding:4px 6px 5px 0">${f.filed ? esc(qday(f.filed, 'dd MMM').toUpperCase()) : ''}</td><td width=58 style="color:${M('#d1c497')};font-weight:bold;padding:4px 6px 5px 0">${esc(f.form)}</td><td style="padding:4px 6px 5px 0"><a data-href="${esc(f.url)}" style="color:${M('#fefdf8')}">${esc(b ? b.name : f.bankId)}</a><br><span style="color:${M('#6b685f')}">${esc((f.description || f.form).slice(0, 80))}</span></td></tr>`
       })
       return h + '</table>'
     }

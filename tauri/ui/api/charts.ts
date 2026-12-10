@@ -71,7 +71,8 @@ export interface IndResult {
 }
 
 /** Bars given, or loaded by the provider chain. */
-export type BarsSource = { bars: Bar[] } | { symbol: string; tf: string; limit?: number }
+/** Bars given: `symbol` (optional) is the market they are of, for its trading days (VWAP, pivots) and Pine's syminfo. */
+export type BarsSource = { bars: Bar[]; symbol?: string } | { symbol: string; tf: string; limit?: number }
 
 // tester
 export interface Rule { left: any; op: '>' | '<' | '>=' | '<=' | 'crossesAbove' | 'crossesBelow' | 'crosses'; right: any }

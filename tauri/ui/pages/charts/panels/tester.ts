@@ -260,7 +260,7 @@ export class Tester {
         return
       }
       const record = await this.recordArg(p, symbol, tf, note, null, src.market)
-      const r = await api.backtest({ bars }, strat!, { subBars: sub.length ? sub : undefined, record })
+      const r = await api.backtest({ bars, symbol }, strat!, { subBars: sub.length ? sub : undefined, record })
       this.finish(p, bars, r, strat, sub.length ? sub : null, null, note, symbol, tf)
     } catch (e: any) { this.app.toast(esc(tx(e.message)), 'err') } finally { this.storedRunning = false }
   }
@@ -317,7 +317,7 @@ export class Tester {
         }
       }
       const record = await this.recordArg(p, key.symbol, key.tf, '', null)
-      const r = await api.backtest({ bars }, strat, { subBars, record })
+      const r = await api.backtest({ bars, symbol: key.symbol }, strat, { subBars, record })
       this.finish(p, bars, r, strat, subBars ?? null, null, '', key.symbol, key.tf)
     } catch (e: any) { this.app.toast(esc(tx(e.message)), 'err') }
   }
@@ -349,7 +349,7 @@ export class Tester {
       <table class="t"><thead><tr><th>${esc(tr('Side'))}</th><th>${esc(tr('Entry'))}</th><th>${esc(trc('Exit', 'trade exit time'))}</th><th>${esc(tr('Entry price'))}</th><th>${esc(tr('Exit price'))}</th><th>${esc(tr('P&L %'))}</th><th>${esc(tr('Bars'))}</th><th class="l">${esc(tr('Exit reason'))}</th></tr></thead><tbody>${(r.trades as api.Trade[]).slice().reverse().slice(0, 300)
         .map((t) => `<tr><td>${esc(tr(t.side))}</td><td>${localeDateTime(t.entryTime * 1000)}</td><td>${localeDateTime(t.exitTime * 1000)}</td><td>${fmtPrice(t.entryPrice)}</td><td>${fmtPrice(t.exitPrice)}</td><td class="${t.pnl >= 0 ? 'up' : 'down'}">${t.pnlPct.toFixed(2)}%</td><td>${t.bars}</td><td class="l">${esc(tx(t.exitReason))}</td></tr>`).join('')}</tbody></table>`
     $('[data-csv]', out).onclick = async () => {
-      const csv = r.csv ?? (await api.backtest({ bars: r.bars }, r.strat).then((x) => x.csv).catch(() => ''))
+      const csv = r.csv ?? (await api.backtest({ bars: r.bars, symbol: r.symbol }, r.strat).then((x) => x.csv).catch(() => ''))
       void download(`${ticker(r.symbol)}-${r.tf}-trades.csv`, csv)
     }
     // the marks are on the chart the run was shown on, which need not be the active one any more
@@ -408,7 +408,7 @@ export class Tester {
           if (r.cancelled) return   // a newer run took over
           o = r.error ? { error: r.error } : { q: r.checks ?? undefined }
         } else {
-          const q = await api.quantChecks({ bars: result.bars }, result.strat, { subBars: result.subBars || undefined, strategyText: JSON.stringify(result.strat), ...fam })
+          const q = await api.quantChecks({ bars: result.bars, symbol: result.symbol }, result.strat, { subBars: result.subBars || undefined, strategyText: JSON.stringify(result.strat), ...fam })
           if (q.cancelled) return
           o = { q }
         }

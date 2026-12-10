@@ -648,8 +648,49 @@ fn floor_div(a: i64, b: i64) -> i64 {
     a.div_euclid(b)
 }
 
+/// A market's trading day when it isn't the UTC calendar day: its time zone and the minutes after local midnight it
+/// starts at (at or after noon: the evening before the date it trades for, as smc::Resampler).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Session {
+    pub tz: chrono_tz::Tz,
+    pub day_start_minutes: i64,
+}
+
+/// The trading day of a symbol's exchange ("CME:ES1!"): the CME group's futures open at 17:00 Chicago the evening
+/// before, so a UTC day reset the VWAP an hour or two into the session and mixed two sessions in the previous day's
+/// high / low and the pivots. None (UTC days) for anything else, crypto included.
+pub fn exchange_session(symbol: &str) -> Option<Session> {
+    let (ex, _) = symbol.split_once(':')?;
+    matches!(ex.to_ascii_uppercase().as_str(), "CME" | "CBOT" | "NYMEX" | "COMEX")
+        .then_some(Session { tz: chrono_tz::America::Chicago, day_start_minutes: 17 * 60 })
+}
+
+/// The session of the symbol the indicators are computed for (the chart's, or charts.compute's: pine_ind's
+/// ChartScope / SymbolScope); None where no symbol is set (the tester, the technical data), which keeps UTC days.
+pub fn current_session() -> Option<Session> {
+    exchange_session(&crate::core::pine_ind::current_symbol())
+}
+
 /// Period key used by VWAP resets and pivot points. Times are UTC seconds.
 pub fn period_key(t: i64, period: &str) -> String {
+    period_key_in(t, period, None)
+}
+
+/// period_key on a market's trading days (None: UTC days). Same keys; the date is the trading date.
+pub fn period_key_in(t: i64, period: &str, session: Option<&Session>) -> String {
+    if let Some(s) = session {
+        if let Some(local) = chrono::DateTime::from_timestamp(t, 0).map(|d| d.with_timezone(&s.tz).naive_local()) {
+            let m = s.day_start_minutes.rem_euclid(1440);
+            let evening = if m >= 720 { 1440 } else { 0 };
+            let date = (local + chrono::Duration::minutes(evening - m)).date();
+            let day = (date - chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap()).num_days();
+            return period_key_utc(day * 86400, period);
+        }
+    }
+    period_key_utc(t, period)
+}
+
+fn period_key_utc(t: i64, period: &str) -> String {
     let day = floor_div(t, 86400);
     if period == "day" || period == "month" || period == "year" {
         // new Date(t * 1000) is an Invalid Date beyond ±8.64e15 ms.
@@ -1077,6 +1118,7 @@ pub fn zigzag_of(bars: &[Bar], deviation: f64, depth: f64) -> Series {
 }
 
 pub fn pivots_of(bars: &[Bar], period: &str) -> IndResult {
+    let session = current_session();
     let mut per = period.to_string();
     if per == "auto" {
         let step = if bars.len() > 1 { bars[1].time - bars[0].time } else { 86400 };
@@ -1099,7 +1141,7 @@ pub fn pivots_of(bars: &[Bar], period: &str) -> IndResult {
     let mut prev: Option<(f64, f64, f64)> = None;
     for i in 0..n {
         let b = &bars[i];
-        let k = period_key(b.time, &per);
+        let k = period_key_in(b.time, &per, session.as_ref());
         if key.as_deref() != Some(k.as_str()) {
             if cur.is_some() {
                 prev = cur;
@@ -1133,4 +1175,48 @@ pub fn pivots_of(bars: &[Bar], period: &str) -> IndResult {
     r.put("s3", s3);
     r.put_breaks(brk);
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn utc(m: u32, d: u32, h: u32, mi: u32) -> i64 {
+        chrono::NaiveDate::from_ymd_opt(2026, m, d).unwrap().and_hms_opt(h, mi, 0).unwrap().and_utc().timestamp()
+    }
+
+    #[test]
+    fn cme_periods_follow_the_17_00_chicago_session() {
+        let cme = exchange_session("CME:ES1!");
+        assert_eq!(cme, Some(Session { tz: chrono_tz::America::Chicago, day_start_minutes: 17 * 60 }));
+        assert!(exchange_session("BINANCE:BTCUSDT").is_none() && exchange_session("ES1!").is_none() && exchange_session("").is_none());
+        let k = |t, p| period_key_in(t, p, cme.as_ref());
+        // Sunday 7 June 2026 17:30 CDT (22:30 UTC) opens Monday 8 June's session; 16:59 Monday is still it, 17:00 is not
+        assert_eq!(k(utc(6, 7, 22, 30), "day"), "2026-5-8");
+        assert_eq!(k(utc(6, 8, 21, 59), "day"), "2026-5-8");
+        assert_eq!(k(utc(6, 8, 22, 0), "day"), "2026-5-9");
+        assert_eq!(k(utc(6, 5, 20, 59), "day"), "2026-5-5", "Friday 15:59 CDT");
+        // the week from Sunday evening; Friday is the week before's
+        assert_eq!(k(utc(6, 7, 22, 30), "week"), k(utc(6, 10, 15, 0), "week"));
+        assert_ne!(k(utc(6, 7, 22, 30), "week"), k(utc(6, 5, 20, 0), "week"));
+        // Sunday 31 May 18:00 CDT trades for June
+        assert_eq!(k(utc(5, 31, 23, 0), "month"), "2026-5");
+        // without a session: UTC days, as before
+        assert_eq!(period_key_in(utc(6, 7, 22, 30), "day", None), period_key(utc(6, 7, 22, 30), "day"));
+        assert_eq!(period_key(utc(6, 7, 22, 30), "day"), "2026-5-7");
+    }
+
+    #[test]
+    fn vwap_of_a_cme_chart_resets_at_the_session_open() {
+        // hourly bars from Monday 8 June 2026 20:00 UTC (15:00 CDT) to 00:00 UTC: the new session opens at 22:00 UTC
+        let bars: Vec<Bar> = (0..5).map(|h| Bar { time: utc(6, 8, 20, 0) + h * 3600, open: 10.0, high: 10.0 + h as f64, low: 10.0, close: 10.0, volume: 1.0 }).collect();
+        let fresh_at = |r: &IndResult| r.breaks.iter().position(|&b| b);
+        let plain = crate::core::ind::compute("vwap", &bars, &Params::new()).unwrap();
+        let cme = {
+            let _s = crate::core::pine_ind::SymbolScope::new("CME:ES1!");
+            crate::core::ind::compute("vwap", &bars, &Params::new()).unwrap()
+        };
+        assert_eq!(fresh_at(&plain), Some(4), "UTC: at 00:00 UTC");
+        assert_eq!(fresh_at(&cme), Some(2), "CME: at 17:00 Chicago");
+    }
 }

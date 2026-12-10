@@ -39,19 +39,25 @@ const FOOT = () => tp('Long / short %, volumes, positions and average entries: M
 export function RetailModal({ symbol, st, onClose, hookAt }: { symbol: string; st: RetailState; onClose: () => void; hookAt: { x: number; y: number; scroll: number } | null }) {
   const s = st.symbols.find((x) => x.name === symbol)!
   const [ins, setIns] = useState<Instrument | null | undefined>()
-  useEffect(() => { instruments().then((l) => setIns(l.find((i) => i.symbol === symbol) ?? null)).catch(() => setIns(null)) }, [symbol])
+  useEffect(() => { let live = true; instruments().then((l) => { if (live) setIns(l.find((i) => i.symbol === symbol) ?? null) }).catch(() => { if (live) setIns(null) }); return () => { live = false } }, [symbol])
   const q = useQuotes(ins ? [symbol] : [])
   const [hist, setHist] = useState<RetailPoint[]>([])
-  useEffect(() => { retail.history(symbol).then(setHist).catch(() => {}) }, [symbol, st.time])
+  useEffect(() => { let live = true; retail.history(symbol).then((h) => { if (live) setHist(h) }).catch(() => {}); return () => { live = false } }, [symbol, st.time])
   const [cotH, setCotH] = useState<CotHistory | null>(null)
   const [cotMsg, setCotMsg] = useState('')
   const [cotLoading, setCotLoading] = useState(false)
   useEffect(() => {
+    // the symbol can change in place: the last one's contract is cleared, and its answers still in flight dropped
+    let live = true
+    setCotH(null); setCotMsg(''); setCotLoading(false)
     cot.marketForSymbol(symbol).then((mk) => {
+      if (!live) return
       if (!mk) { setCotMsg(tp('No standalone CFTC futures contract matches %1 (open interest exists for the pairs against the USD, gold, silver and bitcoin).', s.display)); return }
       setCotLoading(true)
-      cot.history(mk.id).then((h) => { setCotLoading(false); if (h.error || !h.weeks.length) setCotMsg(tp('CFTC unavailable: %1', h.error)); else setCotH(h) })
+      cot.history(mk.id).then((h) => { if (!live) return; setCotLoading(false); if (h.error || !h.weeks.length) setCotMsg(tp('CFTC unavailable: %1', h.error)); else setCotH(h) })
+        .catch((e) => { if (live) { setCotLoading(false); setCotMsg(tp('CFTC unavailable: %1', String(e))) } })
     }).catch(() => {})
+    return () => { live = false }
   }, [symbol])
   const [range, setRange] = useState(1)
   const [series, setSeries] = useState<Series | null>(null)

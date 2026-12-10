@@ -239,7 +239,8 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   const [winH, setWinH] = useState(window.innerHeight)
   const [drawer, setDrawer] = useState(false)
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
-  const lastSub = useRef<number[]>(TABS.map(() => 0))
+  // each main tab's last sub-tab, by the tab's id: a custom tab deleted or restored moves the indexes of the ones after it
+  const lastSub = useRef(new Map<string, number>())
   const hidden = useHidden()
   const [menuMode] = useSetting<string>('ui.menu', 'classic')
   const [editing, setEditing] = useEditing()
@@ -310,7 +311,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
   }
   /** A main tab's click: its last sub-tab, or its first shown one when that is hidden. */
   const openMain = (i: number) => {
-    const last = lastSub.current[i] ?? 0
+    const last = lastSub.current.get(TABS[i].id) ?? 0
     const vis = visibleSubs(hidden, i)
     return vis.includes(last) || !vis.length ? last : vis[0]
   }
@@ -333,7 +334,7 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
     window.addEventListener('resize', r)
     return () => { ro.disconnect(); window.removeEventListener('resize', r) }
   }, [])
-  lastSub.current[main] = sub
+  lastSub.current.set(TABS[main].id, sub)
   // Options › Menu: "accordion" keeps the compact header and its ☰ menu at every window size
   const compact = menuMode === 'accordion' || isCompact(width, winH, checkW, shownTabs)
   const fit = useMemo(() => fitFor(width, checkW, shownTabs), [width, lang(), checkW, mainsIdx.join()])
@@ -373,7 +374,9 @@ export function Header({ main, sub, onNavigate, onOptions, onHelp, onUpdate, ext
       <button className="icon" onClick={onOptions} style={box}><Gear /></button>
     </>
   )
-  const layer = <ShellLayer main={main} sub={sub} onNavigate={onNavigate} />
+  // keyed: the same element in both layouts (its place among the root's children differs), so a switch between them
+  // (the width crossing, the tabs no longer fitting) keeps its state (help, the update dialog, the Claude window's draft)
+  const layer = <ShellLayer key="layer" main={main} sub={sub} onNavigate={onNavigate} />
   const tipEl = tip ? createPortal(<TipBox x={tip.x} y={tip.y}>{tip.text}</TipBox>, document.body) : null
   if (compact) {
     const mainLabel = tabLabel(TABS[main]).toUpperCase()

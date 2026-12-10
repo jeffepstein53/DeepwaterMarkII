@@ -1081,23 +1081,10 @@ pub fn rows_of(r: &Run, last: usize) -> Option<(String, Vec<String>, Vec<Vec<Str
 
 // ------------------------------------------------------------------------------------------------ compare
 async fn ml_compare(a: Value, c: ToolCaller) -> ToolResult {
-    let (mut chosen, error) = comparison::choose(&a, c.env);
+    // evaluation mode: only the trainings on data sets cut at or before the moment (choose filters before `last`)
+    let (chosen, error) = comparison::choose(&a, c.env, as_of_for("ml_compare", &c));
     if !error.is_empty() {
         return fail(format!("error: {error}; see ml_runs"));
-    }
-    // evaluation mode: only the trainings on data sets cut at or before the moment
-    let as_of = as_of_for("ml_compare", &c);
-    if as_of > 0 {
-        let mut seen = vec![];
-        for r in chosen {
-            let at = ds::dataset_as_of(&r.data_path);
-            if !r.data_path.is_empty() && at > 0 && at <= as_of {
-                seen.push(r);
-            } else if a.get("run_ids").is_some() {
-                return fail(format!("error: no run \"{}\"; see ml_runs", r.id));
-            }
-        }
-        chosen = seen;
     }
     let inp = tokio::task::spawn_blocking(move || comparison::gather(&chosen)).await.unwrap_or_default();
     if inp.items.len() < 2 {

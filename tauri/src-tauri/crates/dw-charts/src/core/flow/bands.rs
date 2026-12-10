@@ -62,7 +62,7 @@ pub fn book_bands(b: &OrderBook, sc: &TickScale, cover_bid_ticks: i64, cover_ask
     let outer = PERCENTS[5];
     let (mut bid, mut ask) = ([0f64; 6], [0f64; 6]);
     let lo = sc.ticks_of_f64(o.mid * (1.0 - outer / 100.0)) - 1;
-    for (&t, &q) in b.bids.range(lo..=bb) {
+    for (&t, &q) in b.bids.range(lo.min(bb)..=bb) {
         let pct = (o.mid - sc.price_of(t)) / o.mid * 100.0;
         for k in 0..6 {
             if pct <= PERCENTS[k] + 1e-12 {
@@ -99,6 +99,18 @@ mod tests {
     use crate::core::flow::ticks::Decimal;
 
     fn near(a: f64, b: f64, e: f64) -> bool { (a - b).abs() <= e }
+
+    #[test]
+    fn a_wide_spread_does_not_panic() {
+        // best ask 12 % above best bid: the bid side's 5 % floor is above the best bid
+        let sc = TickScale::new(Decimal { mant: 1, exp: -1, ok: true });
+        let mut b = OrderBook::default();
+        b.set(true, sc.ticks_of_f64(100.0), 1.0);
+        b.set(false, sc.ticks_of_f64(112.0), 2.0);
+        let o = book_bands(&b, &sc, 0, 0, 0);
+        assert!(near(o.mid, 106.0, 1e-9));
+        assert_eq!(o.depth[0], 0.0); // the bid is 5.7 % under the mid: outside every band
+    }
 
     #[test]
     fn cumulative_depth_bids_below_asks_above() {

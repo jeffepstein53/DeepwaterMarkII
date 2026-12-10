@@ -299,6 +299,14 @@ fn contact() -> String {
     settings::api_key("sec")
 }
 
+/// A request to any SEC host (www, data, efts): with the User-Agent SEC's fair-access policy asks for, naming who runs
+/// the program (the user's contact from Sources when given; SEC answers a generic one 403 "Undeclared Automated Tool").
+pub fn sec_request(url: impl Into<String>) -> net::Request {
+    let c = contact();
+    let r = net::Request::get(url);
+    if c.is_empty() { r } else { r.header("User-Agent", &format!("Deepwater {c}")) }
+}
+
 async fn www(url: &str, ttl: u64) -> anyhow::Result<String> {
     let c = contact();
     if c.is_empty() {
@@ -315,7 +323,7 @@ async fn www(url: &str, ttl: u64) -> anyhow::Result<String> {
 }
 
 async fn submissions(cik: &str) -> anyhow::Result<Value> {
-    let rep = net::fetch(net::Request::get(format!("https://{DATA}/submissions/CIK{cik}.json")).ttl(6 * 3600)).await;
+    let rep = net::fetch(sec_request(format!("https://{DATA}/submissions/CIK{cik}.json")).ttl(6 * 3600)).await;
     if !rep.ok() {
         bail!("SEC EDGAR: {}", rep.describe());
     }

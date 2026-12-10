@@ -17,6 +17,10 @@ import { LiqMapLayer } from './liqmap'
 import { SmcLayer } from './smc'
 
 const PAUSE_MS = 30000
+// each layer holds its stream under its own id: the old layer's close and the new one's open (a market switch) go out
+// as concurrent RPCs, and under one shared id a close landing last would drop the new layer's stream
+let holdSeq = 0
+const holdId = (base: string) => `${base}#${++holdSeq}`
 
 export class FlowLayers {
   fp: FootprintLayer | null = null
@@ -69,7 +73,7 @@ export class FlowLayers {
       return
     }
     if (this.fp && (this.fp.symbol !== this.pane.cfg.symbol || this.fp.tf !== this.pane.cfg.tf)) { try { this.pane.main.detachPrimitive(this.fp) } catch { /* gone */ } this.fp.destroy(); this.fp = null }
-    if (!this.fp) { this.fp = new FootprintLayer(this.pane, `${this.pane.id}:fp`); this.pane.main.attachPrimitive(this.fp) }
+    if (!this.fp) { this.fp = new FootprintLayer(this.pane, holdId(`${this.pane.id}:fp`)); this.pane.main.attachPrimitive(this.fp) }
     this.fp.setSettings(this.pane.cfg.footprint || {})
     this.fp.request()
   }
@@ -98,7 +102,7 @@ export class FlowLayers {
       if (this.paused && !alerting) return
       let l = this.bt.get(ind.uid)
       if (l && l.symbol !== this.pane.cfg.symbol) { try { main.detachPrimitive(l) } catch { /* gone */ } l.destroy(); this.bt.delete(ind.uid); l = undefined }
-      if (!l) { l = new BigTradesLayer(this.pane, `${this.pane.id}:bt:${ind.uid}`); this.bt.set(ind.uid, l) }
+      if (!l) { l = new BigTradesLayer(this.pane, holdId(`${this.pane.id}:bt:${ind.uid}`)); this.bt.set(ind.uid, l) }
       try { main.attachPrimitive(l) } catch { /* attached */ }
       l.setInputs(res.bigTrades, { buy: ind.colors?.buy || def.outputs.find((o) => o.key === 'buy')?.color, sell: ind.colors?.sell || def.outputs.find((o) => o.key === 'sell')?.color })
       this.used.add(ind.uid)
@@ -110,7 +114,7 @@ export class FlowLayers {
       const recording = res.heatmap.record === 'On'
       if (this.paused && !recording) return
       if (l && l.symbol !== symbol) { try { main.detachPrimitive(l) } catch { /* gone */ } l.destroy(); this.heat.delete(ind.uid); l = undefined }
-      if (!l) { l = new HeatmapLayer(this.pane, `${this.pane.id}:hm:${ind.uid}`, symbol); this.heat.set(ind.uid, l) }
+      if (!l) { l = new HeatmapLayer(this.pane, holdId(`${this.pane.id}:hm:${ind.uid}`), symbol); this.heat.set(ind.uid, l) }
       try { main.attachPrimitive(l) } catch { /* attached */ }
       l.setInputs(res.heatmap)
       this.used.add(ind.uid)

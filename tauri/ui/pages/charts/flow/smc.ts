@@ -24,6 +24,7 @@ export class SmcLayer implements ISeriesPrimitive<Time> {
   private colors: Record<string, string> = {}
   private levels: SmcLevel[] = []
   private key = ''
+  private market = ''
   private seq = 0
   constructor(private pane: ChartPane) {
     this.view = { zOrder: () => 'bottom', renderer: () => ({ draw: (t) => t.useMediaCoordinateSpace(({ context, mediaSize }) => this.draw(context, mediaSize)) }) }
@@ -38,9 +39,13 @@ export class SmcLayer implements ISeriesPrimitive<Time> {
     const p = this.pane
     const bars = p.replay ? p.bars.slice(0, p.replay.index + 1) : p.bars
     const last = bars[bars.length - 1]
-    const key = `${JSON.stringify(inputs)}|${p.cfg.tf}|${bars.length}|${bars[0]?.time}|${last?.time}|${last?.high}|${last?.low}|${last?.close}`
+    const key = `${JSON.stringify(inputs)}|${p.barsSymbol}|${p.cfg.tf}|${bars.length}|${bars[0]?.time}|${last?.time}|${last?.high}|${last?.low}|${last?.close}`
     if (key === this.key) { this.req?.(); return }
     this.key = key
+    // another market (or timeframe): the last one's levels go now, not when (if) this one's answer comes; a new bar of
+    // the same market keeps them until it is replaced, without a flicker
+    const market = `${p.barsSymbol}|${p.barsTf}`
+    if (market !== this.market || !bars.length) { this.market = market; this.levels = []; this.req?.() }
     const my = ++this.seq
     call<{ levels: SmcLevel[] }>('charts.smc.levels', { bars, inputs, tfSeconds: tfSeconds(p.cfg.tf) })
       .then((r) => { if (my === this.seq) { this.levels = r.levels; this.req?.() } }).catch(() => {})

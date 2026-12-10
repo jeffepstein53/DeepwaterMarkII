@@ -227,7 +227,13 @@ export function AssetFile({ iso, onClose, rev, top = 36 }: { iso: string; onClos
   const all = useRpc<Economy[]>('macro.economies', {}, [])
   const sh = sheet.data
   const [bankData, setBank] = useState<Bank | null>(null)
-  useEffect(() => { if (sh?.economy.bank) getBank(sh.economy.bank).then(setBank).catch(() => setBank(null)); else setBank(null) }, [sh?.economy.bank, rev])
+  useEffect(() => {
+    const id = sh?.economy.bank
+    if (!id) { setBank(null); return }
+    let live = true // another country's bank, asked before a switch, is dropped
+    getBank(id).then((b) => { if (live) setBank(b) }).catch(() => { if (live) setBank(null) })
+    return () => { live = false }
+  }, [sh?.economy.bank, rev])
   const [, force] = useState(0)
   const redraw = () => force((n) => n + 1)
   const [tab, setTabS] = useState(() => { const h = hook('DW_MACRO_TAB'); if (h != null) keep.tab = Math.max(0, Math.min(3, Number(h) || 0)); return keep.tab })
@@ -297,7 +303,10 @@ export function AssetFile({ iso, onClose, rev, top = 36 }: { iso: string; onClos
   const detName = detRow?.label ?? serInfo?.name ?? ''
   useEffect(() => {
     if (!cmpIso || cmpIso === iso || !ser) { setCmp(null); return }
-    macroSeries(cmpIso, ser.ind).then(setCmp).catch(() => setCmp(null))
+    // dropped once the comparison is cleared or changed: a late answer would bring a cleared series back
+    let live = true
+    macroSeries(cmpIso, ser.ind).then((c) => { if (live) setCmp(c) }).catch(() => { if (live) setCmp(null) })
+    return () => { live = false }
   }, [cmpIso, ser?.ind, iso, rev])
   const detRangeYears = [3, 5, 10, 999][keep.detRange]
   const window_ = useMemo(() => {
