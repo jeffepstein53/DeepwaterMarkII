@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { map, onAccent, useThemeRevision } from '../../core/theme'
-import { call, inTauri } from '../../core/ipc'
+import { call, inTauri, readPickedFile } from '../../core/ipc'
 import { t, lang } from '../../core/i18n'
 import './account.css'
 
@@ -134,10 +134,9 @@ export function message(title: string, text: string) {
 const isAndroid = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent)
 /** A picked file that is a URI, not a path (Android content://, an iOS file URL): read with readPicked. */
 export const isUri = (f: string) => /^[a-z][a-z0-9+.-]+:\/\//i.test(f)
-/** The bytes (base64) of a picked URI, through plugin-fs (it opens Android content:// URIs), and a name to show. */
+/** The bytes (base64) of a picked URI (the app's read_picked opens Android content:// URIs), and a name to show. */
 export async function readPicked(uri: string): Promise<{ data: string; name: string }> {
-  const { readFile } = await import('@tauri-apps/plugin-fs')
-  const bytes = await readFile(uri)
+  const bytes = await readPickedFile(uri)
   let bin = ''
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
   let name = ''

@@ -11,10 +11,12 @@ import { hiddenNow, visibleMains, visibleSubs } from './hidden'
 import { HelpWindow } from './HelpWindow'
 import { UpdateDialog } from './UpdateDialog'
 import { ClaudeWindow } from './ClaudeWindow'
-import { notify } from './notify'
+import { askNotifications, notify } from './notify'
 import { apply as applyZoom, step as zoomStep } from './zoom'
 import { schedulePreloads } from './PageHost'
 import { mobileOs } from '../core/touch'
+import { inTauri } from '../core/ipc'
+import { alertsGet } from '../api/app'
 import { runSelfTest } from './selftest'
 import { runAudits } from './audit'
 import { installKeymap, handle, isIOS } from './keymap'
@@ -75,6 +77,20 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
     }, 0)
     return () => clearTimeout(h)
   }, [main, sub])
+  // a phone's first launch: the permission to notify asked while the app is on screen, alerts being on by default (their
+  // notifications come from Rust there, which cannot ask); later only when an alert is turned on in Options
+  useEffect(() => {
+    if (!inTauri || !mobileOs() || localStorage.getItem('dw.notify.asked')) return
+    const h = setTimeout(async () => {
+      if (document.visibilityState !== 'visible') return
+      localStorage.setItem('dw.notify.asked', '1')
+      try {
+        const a = await alertsGet()
+        if (a.results || a.problems) await askNotifications()
+      } catch (e) { console.warn('[notify] first ask', e) }
+    }, 4000)
+    return () => clearTimeout(h)
+  }, [])
   useEvent<{ title: string; body: string; page: string; sound: boolean; warning: boolean }>('app.notify', (p) => notify(p.title, p.body, p.page, { sound: p.sound, warning: p.warning }))
   // a notification clicked: the window came forward (src-tauri), its page opens (the Qt app's Alerts::openRequested)
   useEvent<{ page: string }>('app.notification.clicked', (p) => { if (p.page) shellHooks.navigate(p.page) })

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- What Deepwater's FileProvider hands to other apps: the bank-research PDFs it cached (DeepwaterPlugin.openFile, "Open
+     in the default PDF viewer"), nothing else of its files. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-  <external-path name="my_images" path="." />
-  <cache-path name="my_cache_images" path="." />
+  <files-path name="pdf" path="cache/banks/pdf/" />
 </paths>

@@ -189,6 +189,27 @@ const MENU_ACTION: Record<string, string> = Object.fromEntries(ACTIONS.filter((a
 
 let installed = false
 /** The window's one keyboard listener and the menu's items (once). */
+// Windows: WebView2 keeps the browser's own shortcuts and right-click menu (wry turns none off, Tauri has no setting):
+// F5 / Ctrl+R reloaded the whole interface, Alt+← went "back" to nothing, Ctrl+P printed the screen, Ctrl+F and F3 opened
+// a find bar, F7 asked about caret browsing; the menu offered Back, Refresh, Save as, Print. A browser shortcut the page
+// did not take (after the keymap and the pages, in the bubbling phase: a key bound in Options › Keymap still works) is
+// refused, and the menu shows only in a text field or on selected text (Cut, Copy, Paste).
+const BROWSER_KEYS = new Set(['F3', 'Shift+F3', 'F5', 'Shift+F5', 'Mod+F5', 'F7', 'Mod+R', 'Shift+Mod+R', 'Alt+Left', 'Alt+Right',
+  'Mod+P', 'Shift+Mod+P', 'Mod+F', 'Mod+G', 'Shift+Mod+G', 'Mod+S', 'Mod+U', 'Mod+H', 'Mod+J', 'Shift+Mod+Delete'])
+function guardBrowserKeys() {
+  window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented) return
+    const c = comboOf(e)
+    if ((c && BROWSER_KEYS.has(c)) || e.key === 'BrowserBack' || e.key === 'BrowserForward' || e.key === 'BrowserRefresh') e.preventDefault()
+  })
+  window.addEventListener('contextmenu', (e) => {
+    if (e.defaultPrevented) return
+    const t = e.target as HTMLElement | null
+    const editable = !!t?.closest?.('input, textarea, [contenteditable=""], [contenteditable="true"]')
+    if (!editable && !(window.getSelection()?.toString() ?? '')) e.preventDefault()
+  })
+}
+
 export function installKeymap() {
   if (installed) return
   installed = true
@@ -201,6 +222,7 @@ export function installKeymap() {
     if (!id || menuKey(id, km) === c) return   // the menu bar runs that one
     if (run(id)) e.preventDefault()
   })
+  if (inTauri && /Windows/.test(navigator.userAgent)) guardBrowserKeys()
   // the menu: its items' ids; "close-pane" is Quit while the window is split (Rust quits otherwise)
   on<{ id: string }>('app.menu', ({ id }) => { run(MENU_ACTION[id] ?? id) })
   syncMenu()

@@ -10,5 +10,6 @@ export default defineConfig({
   clearScreen: false,
   server: { port, strictPort: true, host: '127.0.0.1', watch: { ignored: ['**/src-tauri/**'] } },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
+  // safari16: the WebKit of macOS 13 (tauri.macos.conf.json minimumSystemVersion) and of iOS 16 and later
   build: { target: 'safari16', outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 4000 },
 })

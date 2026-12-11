@@ -861,11 +861,11 @@ export function CandleChart({ symbol, frozen, onLoaded, apiRef }: { symbol: stri
   const snapshot = () => {
     s.inside = false; repaint()
     const c = cv.current!
-    c.toBlob((blob) => {
-      if (!blob) return
-      const done = () => { s.toast = wt('Chart image copied to the clipboard'); repaint(); setTimeout(() => { s.toast = ''; repaint() }, 1800) }
-      try { navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(done, () => {}) } catch { /* no clipboard */ }
-    })
+    const done = () => { s.toast = wt('Chart image copied to the clipboard'); repaint(); setTimeout(() => { s.toast = ''; repaint() }, 1800) }
+    // the write is asked at once, in the click, with the image still to come: WebKit (macOS, iOS) refuses a clipboard
+    // write made later, in toBlob's callback (the click no longer counts), and nothing was copied
+    const png = new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no image'))), 'image/png'))
+    try { navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(done, () => {}) } catch { /* no clipboard */ }
   }
   return (
     <>

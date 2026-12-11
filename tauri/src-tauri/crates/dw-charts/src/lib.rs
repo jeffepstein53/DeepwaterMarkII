@@ -31,6 +31,11 @@ pub fn register(r: &mut Registry) {
         data::futures::flush_all();
         data::depth::flush_all();
     });
+    // and as a phone's app goes to the background (it may be ended there without notice)
+    r.on_save(|| {
+        data::futures::flush_all();
+        data::depth::flush_all();
+    });
     // the heatmap recordings of every market pruned with its saved days kept (folders of markets no longer opened too)
     r.on_start(|| {
         tokio::spawn(async {

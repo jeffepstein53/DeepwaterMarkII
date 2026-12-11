@@ -128,6 +128,11 @@ pub fn register(r: &mut Registry) {
     // the window on screen or out of sight (ui/core/page.ts, from the webview's visibility): crate::lifecycle
     r.method("app.visibility", |a: Visible| async move {
         crate::lifecycle::set_visible(a.visible);
+        // a phone's app going to the background may be ended without notice: what is kept in memory written now
+        // (iOS also does it from the system's own notice, src-tauri/src/lib.rs)
+        if cfg!(any(target_os = "ios", target_os = "android")) && !a.visible {
+            tokio::task::spawn_blocking(crate::procs::save_now);
+        }
         Ok(())
     });
     r.method("rpc.methods", |_: Value| async { Ok(crate::rpc::method_names()) });

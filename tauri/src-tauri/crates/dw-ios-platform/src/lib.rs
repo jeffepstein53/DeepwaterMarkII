@@ -20,6 +20,7 @@ mod ffi {
         pub fn dw_ios_bg_register(run: extern "C" fn(u64));
         pub fn dw_ios_bg_done(token: u64, ok: bool);
         pub fn dw_ios_bg_schedule(on: bool);
+        pub fn dw_ios_on_background(save: extern "C" fn());
     }
 }
 
@@ -74,6 +75,17 @@ pub fn background_done(token: u64, ok: bool) {
     }
     #[cfg(not(target_os = "ios"))]
     let _ = (token, ok);
+}
+
+/// `save` called (on a background queue, within a background task) each time the app goes to the background.
+pub fn on_background(save: extern "C" fn()) {
+    #[cfg(target_os = "ios")]
+    // SAFETY: a plain function pointer, kept by Swift for the process's life
+    unsafe {
+        ffi::dw_ios_on_background(save)
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = save;
 }
 
 /// The next background refresh asked for (on) or cancelled (off).

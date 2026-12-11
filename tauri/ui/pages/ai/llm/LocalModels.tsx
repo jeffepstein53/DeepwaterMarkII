@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { openPath, openWebLink } from '../../../core/ipc'
 import { hook, useEvent } from '../../../core/page'
+import { mobileOs } from '../../../core/touch'
 import { locale } from '../../../core/i18n'
 import { Panel, PillBar, Tip } from '../../../kit'
 import * as ai from '../../../api/ai'
@@ -14,7 +15,8 @@ import { bytes, count, tr, trn, useSize, compactWidth } from '../common'
 // iOS and Android do not let an app start the model runner (deepwater-llm): nothing could load what would be downloaded
 // there (the Qt app's AiModelsPage on iOS: no DOWNLOAD button, a warning instead)
 const android = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent)
-const noRunner = android || (typeof navigator !== 'undefined' && /iPhone|iPad/.test(navigator.userAgent))
+// (an iPad's webview says "Macintosh": mobileOs knows it by its touch points)
+const noRunner = android || mobileOs()
 
 export function Confirm({ title, text, onYes, onNo }: { title: string; text: string; onYes: () => void; onNo: () => void }) {
   return (
@@ -188,7 +190,7 @@ export default function LocalModels({ shown }: { shown: boolean }) {
             <Tip text={m.path}><span className="ai-mono10" style={{ color: 'var(--text-mute)', whiteSpace: phone ? 'pre-wrap' : 'pre', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {[m.repo, bytes(m.size), ...(m.license ? [m.license] : []), m.verified ? tr('SHA-256 verified') : tr('no checksum published')].join('  ·  ')}</span></Tip>
           </div>
-          <button className="ai-btn" onClick={() => openPath(folderOf(m.path))}>{tr('SHOW')}</button>
+          {noRunner ? null : <button className="ai-btn" onClick={() => openPath(folderOf(m.path))}>{tr('SHOW')}</button>}
           <button className="ai-btn" onClick={() => setAsk({ title: tr('Delete model'), text: tr('Delete %1 (%2) from this computer?', m.file, bytes(m.size)), yes: () => ai.hubRemove(m.repo, m.file).then(setHub) })}>{tr('DELETE')}</button>
         </div>
       ))}
@@ -202,7 +204,8 @@ export default function LocalModels({ shown }: { shown: boolean }) {
       style={{ maxWidth: 420, flex: 1, minHeight: phone ? 34 : undefined }} />
   )
   const tokenState = <span className="ai-mono10" style={{ color: 'var(--text-mute)', flex: phone ? undefined : 1 }}>{hasToken ? tr('● TOKEN SAVED · sent to huggingface.co only') : tr('Public models download without a token.')}</span>
-  const folder = <button className="ai-btn" style={{ minHeight: phone ? 34 : undefined }} onClick={() => hub && openPath(hub.dir)}>{tr('OPEN FOLDER')}</button>
+  // no folder opens on a phone or tablet (no file manager the app can show it in)
+  const folder = noRunner ? null : <button className="ai-btn" style={{ minHeight: phone ? 34 : undefined }} onClick={() => hub && openPath(hub.dir)}>{tr('OPEN FOLDER')}</button>
   const diskEl = <Tip text={hub?.dir ?? ''}><span className="ai-mono10">{disk}</span></Tip>
 
   return (

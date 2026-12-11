@@ -7,6 +7,7 @@ import { get as getSetting, set as setSetting } from '../../../core/settings'
 import { useQuotes, instruments, type Instrument } from '../../../core/quotes'
 import { useEvent } from '../../../core/page'
 import { openPath } from '../../../core/ipc'
+import { mobileOs } from '../../../core/touch'
 import * as api from '../../../api/account'
 import { Dialog, Field, ask, pickFile, pickFolder, isUri, readPicked } from '../ui'
 import { parseNumber, fxRate, fxSymbolsFor } from '../fx'
@@ -360,16 +361,19 @@ export function ImportDialog({ phone, onClose, openAccount }: { phone: boolean; 
         </select>
         <button className="acct-btn primary" disabled={!res?.ok} onClick={doImport}>{t('account', 'IMPORT')}</button>
       </div>
-      <div className="acct-section" style={{ marginTop: 14 }}>{t('account', 'LIVE SYNC · READ-ONLY BRIDGE')}</div>
-      <div className="acct-note">{t('account', 'A small Expert Advisor (MT4 / MT5) or cBot (cTrader) writes your closed trades to a file; Deepwater watches the folder and adds new trades as they close. The bridge never sends orders. Save the bridge files, install them in your platform (instructions in README.txt), then choose the folder the files are written to: MetaTrader\'s Common/Files, or Documents/Deepwater for cTrader.')}</div>
-      <div className="acct-row" style={phone ? { flexWrap: 'wrap' } : undefined}>
-        <input readOnly value={bridge?.folder ?? ''} placeholder={t('account', 'No folder: live sync off')} style={{ flex: 1, minWidth: phone ? '100%' : 0 }} />
-        <button className="acct-btn" onClick={chooseFolder}>{t('account', 'CHOOSE FOLDER…')}</button>
-        <button className="acct-btn" disabled={!bridge?.folder} onClick={async () => setBridge(await api.bridgeSetFolder(''))}>{t('account', 'STOP')}</button>
-      </div>
-      {bridge?.candidates.length ? <div className="acct-note">{t('account', 'Found on this computer: %1', bridge.candidates.join('   ·   '))}</div> : null}
-      <div className="acct-note ok">{bridgeNote || bridge?.status || ''}</div>
-      <div className="acct-row"><button className="acct-btn" onClick={saveSources}>{t('account', 'SAVE BRIDGE FILES…')}</button></div>
+      {/* the bridge runs beside MetaTrader or cTrader on a computer; a phone or tablet has no folder picker */}
+      {mobileOs() ? null : <>
+        <div className="acct-section" style={{ marginTop: 14 }}>{t('account', 'LIVE SYNC · READ-ONLY BRIDGE')}</div>
+        <div className="acct-note">{t('account', 'A small Expert Advisor (MT4 / MT5) or cBot (cTrader) writes your closed trades to a file; Deepwater watches the folder and adds new trades as they close. The bridge never sends orders. Save the bridge files, install them in your platform (instructions in README.txt), then choose the folder the files are written to: MetaTrader\'s Common/Files, or Documents/Deepwater for cTrader.')}</div>
+        <div className="acct-row" style={phone ? { flexWrap: 'wrap' } : undefined}>
+          <input readOnly value={bridge?.folder ?? ''} placeholder={t('account', 'No folder: live sync off')} style={{ flex: 1, minWidth: phone ? '100%' : 0 }} />
+          <button className="acct-btn" onClick={chooseFolder}>{t('account', 'CHOOSE FOLDER…')}</button>
+          <button className="acct-btn" disabled={!bridge?.folder} onClick={async () => setBridge(await api.bridgeSetFolder(''))}>{t('account', 'STOP')}</button>
+        </div>
+        {bridge?.candidates.length ? <div className="acct-note">{t('account', 'Found on this computer: %1', bridge.candidates.join('   ·   '))}</div> : null}
+        <div className="acct-note ok">{bridgeNote || bridge?.status || ''}</div>
+        <div className="acct-row"><button className="acct-btn" onClick={saveSources}>{t('account', 'SAVE BRIDGE FILES…')}</button></div>
+      </>}
     </Dialog>
   )
 }

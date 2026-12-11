@@ -7,6 +7,9 @@
 //                               dw_ios_bg_done(token, ok) from any thread
 //   dw_ios_bg_schedule(on)      asks for the next refresh (on; again each time the app goes to the background and after
 //                               each run) or cancels it (off)
+//   dw_ios_on_background(save)  save() called on a background queue each time the app goes to the background, within a
+//                               background task (iOS may end a suspended app without notice: what Rust keeps in memory
+//                               is written then)
 //
 // Info.plist (gen/apple/project.yml): UIBackgroundModes [fetch], BGTaskSchedulerPermittedIdentifiers [the id below].
 import BackgroundTasks
@@ -50,6 +53,29 @@ public func dwIosBgRegister(_ run: @escaping @convention(c) (UInt64) -> Void) {
   if !ok { NSLog("[daemon] background refresh not registered (Info.plist identifiers?)") }
   NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in
     dwBgSubmit()
+  }
+}
+
+/// The background task's id, set on the main thread and ended there (once).
+private final class DWSaveTask {
+  var id: UIBackgroundTaskIdentifier = .invalid
+  func end() {
+    if id != .invalid {
+      UIApplication.shared.endBackgroundTask(id)
+      id = .invalid
+    }
+  }
+}
+
+@_cdecl("dw_ios_on_background")
+public func dwIosOnBackground(_ save: @escaping @convention(c) () -> Void) {
+  NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+    let task = DWSaveTask()
+    task.id = UIApplication.shared.beginBackgroundTask(withName: "deepwater-save") { task.end() }
+    DispatchQueue.global(qos: .userInitiated).async {
+      save()
+      DispatchQueue.main.async { task.end() }
+    }
   }
 }
 

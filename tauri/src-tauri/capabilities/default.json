@@ -1,19 +1,18 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: the rpc command, events, and the plugins pages use (web links, file and folder dialogs, notifications, writing the file the user picked in a save dialog, the interface zoom). No opener:allow-open-path and no fs scope of its own: a script in the page must not be able to write a program and start it. Deepwater's folders and cached PDFs open through the app's own open_path command (src/lib.rs), which opens only those and reveals anything else; plugin-fs reaches only the paths a dialog gave (the dialog plugin adds each picked path to the fs scope).",
+  "description": "The main window: the rpc command, events, and the plugins pages use (web links, file and folder dialogs, notifications, the interface zoom, printing: on macOS Tauri routes window.print() to its print command, refused without it). No opener:allow-open-path and no plugin-fs command: a script in the page must not be able to write a program and start it. Deepwater's folders and cached PDFs open through the app's own open_path command (src/lib.rs), which opens only those and reveals anything else; a file picked or named in a dialog is read or written by the app's read_picked / write_picked commands, which take only the paths a dialog gave (the dialog plugin adds each one to the fs scope).",
   "platforms": ["macOS", "windows", "linux"],
   "windows": ["main"],
   "permissions": [
     "core:default",
     "core:webview:allow-set-webview-zoom",
+    "core:webview:allow-print",
     "core:window:allow-set-size",
     "opener:allow-open-url",
     "opener:allow-default-urls",
     "dialog:default",
     "notification:default",
-    "fs:deny-default",
-    "fs:allow-write-file",
-    "fs:allow-write-text-file"
+    "fs:deny-default"
   ]
 }

@@ -51,8 +51,11 @@ pub fn profile_dir() -> Option<PathBuf> {
     .clone()
 }
 
-/// Android: the app's private folder `/data/data/<package>` (its `files` and `cache` inside), from the package name the
-/// process carries (`/proc/self/cmdline`; a secondary process adds `:name`).
+/// Android: the app's private folder `/data/user/<user>/<package>` (its `files` and `cache` inside), from the package
+/// name the process carries (`/proc/self/cmdline`; a secondary process adds `:name`) and the Android user it runs as
+/// (its uid / 100000: 0 the owner, 10+ a work profile, Private Space, a second user, Samsung's Secure Folder…).
+/// `/data/data/<package>` is the owner's only: in another profile it was another user's folder (refused) or none, and
+/// nothing was saved.
 #[cfg(target_os = "android")]
 pub fn android_app_dir() -> Option<PathBuf> {
     let cmd = std::fs::read("/proc/self/cmdline").ok()?;
@@ -61,8 +64,21 @@ pub fn android_app_dir() -> Option<PathBuf> {
     if pkg.is_empty() || pkg.contains('/') {
         return None;
     }
-    let dir = PathBuf::from("/data/data").join(pkg);
-    dir.is_dir().then_some(dir)
+    let user = android_uid().map(|u| u / 100_000).unwrap_or(0);
+    let dir = PathBuf::from(format!("/data/user/{user}")).join(pkg);
+    if dir.is_dir() {
+        return Some(dir);
+    }
+    // the owner's own (an older system without /data/user)
+    let legacy = PathBuf::from("/data/data").join(pkg);
+    (user == 0 && legacy.is_dir()).then_some(legacy)
+}
+
+/// The process's real uid, from /proc/self/status (no libc call needed).
+#[cfg(target_os = "android")]
+fn android_uid() -> Option<u32> {
+    let st = std::fs::read_to_string("/proc/self/status").ok()?;
+    st.lines().find_map(|l| l.strip_prefix("Uid:")).and_then(|v| v.split_whitespace().next()).and_then(|v| v.parse().ok())
 }
 
 fn ensure(p: PathBuf) -> PathBuf {
@@ -127,11 +143,30 @@ pub fn instance_lock() -> PathBuf {
 
 /// Re-downloadable data, created on demand.
 pub fn cache(sub: &str) -> PathBuf {
-    let base = std::env::var_os("DW_CACHE_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root().join("cache"));
+    let base = std::env::var_os("DW_CACHE_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(cache_root);
     ensure(if sub.is_empty() { base } else { base.join(sub) })
+}
+
+/// The cache's own folder: beside the data, except on iOS, where the data folder (Library/Application Support) goes to
+/// the user's iCloud and device backups: there Library/Caches, which no backup takes (iOS may empty it when the phone
+/// runs short of space: all of it is downloaded again). The cache an older version kept with the data is removed once.
+fn cache_root() -> PathBuf {
+    #[cfg(target_os = "ios")]
+    if profile_dir().is_none() {
+        if let Some(c) = dirs::cache_dir() {
+            static OLD: std::sync::Once = std::sync::Once::new();
+            OLD.call_once(|| {
+                let old = root().join("cache");
+                if old.is_dir() {
+                    let _ = std::thread::Builder::new().name("dw-old-cache".into()).spawn(move || {
+                        let _ = std::fs::remove_dir_all(&old);
+                    });
+                }
+            });
+            return c.join("deepwater-terminal").join("Deepwater");
+        }
+    }
+    root().join("cache")
 }
 
 /// Writes a file atomically (temporary file in the same folder, then rename). Drops a symbolic link at `path` first.

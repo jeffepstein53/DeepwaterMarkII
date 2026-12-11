@@ -743,12 +743,33 @@ pub fn path_of(repo: &str, file: &str) -> Option<String> {
     hub().lock().installed.iter().find(|m| m.repo == repo && m.file == file).map(|m| m.path.clone())
 }
 
-pub fn remove(repo: &str, file: &str) {
+/// Deletes an installed model. The cubes that hold it are ejected first, and the file is deleted once their runner has
+/// let it go: Windows refuses to delete a file a running deepwater-llm has open, and the model used to leave the list
+/// while its GB stayed on disk. A file still held after 3 s stays listed, and the error says so.
+pub fn remove(repo: &str, file: &str) -> Result<(), String> {
     if !safe_relative(repo) || !safe_relative(file) {
-        return;
+        return Ok(());
+    }
+    for s in crate::slots::all() {
+        if !s.is_empty() && s.repo == repo && s.file == file {
+            crate::slots::eject(s.index);
+        }
     }
     let p = target_path(repo, file);
-    let _ = std::fs::remove_file(&p);
+    let mut gone = false;
+    for _ in 0..20 {
+        match std::fs::remove_file(&p) {
+            Ok(()) => gone = true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone = true,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(150)),
+        }
+        if gone {
+            break;
+        }
+    }
+    if !gone {
+        return Err(tr("ai", "The model file is still in use: try again in a moment."));
+    }
     {
         let mut h = hub().lock();
         h.installed.retain(|x| !(x.repo == repo && x.file == file));
@@ -765,6 +786,7 @@ pub fn remove(repo: &str, file: &str) {
     }
     notify("installed");
     crate::slots::installed_changed();
+    Ok(())
 }
 
 /// For the interface: every download and installed model, the disk use and free space.

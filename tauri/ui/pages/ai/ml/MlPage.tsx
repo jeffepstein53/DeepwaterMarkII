@@ -13,7 +13,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import './ml.css'
-import { call, inTauri, openPath } from '../../../core/ipc'
+import { call, inTauri, openPath, stagePickedCsv } from '../../../core/ipc'
+import { mobileOs } from '../../../core/touch'
 import { lang } from '../../../core/i18n'
 import { hook, useEvent, usePageActive } from '../../../core/page'
 import { get, set } from '../../../core/settings'
@@ -521,13 +522,15 @@ export default function MlPage() {
   const s = sel.source
   const keys = keysOf(s)
   const chooseCsv = async () => {
-    let f: string | null = null
-    if (inTauri) {
-      const { open } = await import('@tauri-apps/plugin-dialog')
-      const r = await open({ title: T('A CSV file with a header row'), filters: [{ name: 'CSV', extensions: ['csv', 'txt'] }], multiple: false })
-      f = typeof r === 'string' ? r : null
-    } else f = window.prompt(T('A CSV file with a header row'))
+    // the account's picker: on iOS it turns the picker's file:// URL into the path the services read (the URL itself was
+    // refused, "Choose the file with the CSV button")
+    const { pickFile, isUri } = await import('../../account/ui')
+    let f = await pickFile(T('A CSV file with a header row'), 'CSV', ['csv', 'txt'])
     if (!f) return
+    // Android's picker gives a content:// URI, which no path names: the app copies the file into the data sets folder
+    if (isUri(f)) {
+      try { f = await stagePickedCsv(f) } catch (e) { console.error('[ml] csv', e); return }
+    }
     setCsv(f)
     const ns = { ...sel, key: f }
     setSel(ns)
@@ -656,7 +659,7 @@ export default function MlPage() {
   const runButtons = (<>
     <Btn text={n ? T('COMPARE (%1)', n) : T('COMPARE')} disabled={n === 1} onClick={compare}
       tip={n >= 2 ? T('Compare the ticked trainings') : n === 1 ? T('Tick at least one more training') : T('Compare the selected training with the ones like it: the same question on the same market, the same setup on other markets. Tick trainings to choose them yourself.')} />
-    <Btn text={T('FOLDER')} onClick={() => openPath(selRun ? selRun.dir : (env?.venvDir ?? '').replace(/venv$/, 'runs'))} />
+    {mobileOs() ? null : <Btn text={T('FOLDER')} onClick={() => openPath(selRun ? selRun.dir : (env?.venvDir ?? '').replace(/venv$/, 'runs'))} />}
     <Btn text={T('DELETE')} disabled={!selRun || selRun.state === 'running'} onClick={() => {
       if (!selRun || selRun.state === 'running') return
       setAsk({ title: T('Delete the run'), text: T('Delete "%1" and its model?', selRun.name), then: () => mlRemove(selRun.id).then(() => mlRuns().then((l) => { setRuns(l); showRun(l[0]?.id ?? '') })) })

@@ -1157,6 +1157,7 @@ version = "4.1.2"
 dependencies = [
  "anyhow",
  "dw-ai",
+ "dw-app",
  "dw-core",
  "dw-daemon",
  "dw-ios-platform",

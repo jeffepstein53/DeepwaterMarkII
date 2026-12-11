@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's automatic backup (Android 11 and older): the preferences, journal and small stores go to the user's
+     backup; the caches and recordings, re-downloadable and hundreds of MB, do not (past the 25 MB a backup may hold,
+     Android backs up nothing at all). -->
+<full-backup-content>
+    <exclude domain="file" path="cache/" />
+    <exclude domain="file" path="technical-data/" />
+    <exclude domain="file" path="charts/futures/" />
+    <exclude domain="file" path="charts/depth/" />
+    <exclude domain="file" path="ml/" />
+    <exclude domain="file" path="models/" />
+</full-backup-content>

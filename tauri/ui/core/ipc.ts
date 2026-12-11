@@ -93,6 +93,28 @@ export async function openPath(path: string): Promise<void> {
   await invoke('open_path', { path })
 }
 
+/** The bytes of a file the user picked in a dialog (a path, or an Android content:// URI). Through the app's
+ *  `read_picked` command (src-tauri/src/lib.rs), not plugin-fs: it reads only what a dialog gave. */
+export async function readPickedFile(target: string): Promise<Uint8Array> {
+  const r = await invoke('read_picked', { target })
+  return new Uint8Array(r as ArrayBuffer)
+}
+
+/** Writes `content` to the file a save dialog named (a path, or an Android content:// URI): `write_picked`, which
+ *  writes only there. */
+export async function writePickedFile(target: string, content: string | Uint8Array | Blob): Promise<void> {
+  const bytes = typeof content === 'string' ? new TextEncoder().encode(content)
+    : content instanceof Uint8Array ? content : new Uint8Array(await content.arrayBuffer())
+  if (!tauriInvoke) tauriInvoke = (await import('@tauri-apps/api/core')).invoke
+  const raw = tauriInvoke as unknown as (cmd: string, args: Uint8Array, o: { headers: Record<string, string> }) => Promise<void>
+  await raw('write_picked', bytes, { headers: { target: encodeURIComponent(target) } })
+}
+
+/** A CSV picked as a URI (Android content://) copied into the ML data sets folder: the path the ML services read. */
+export async function stagePickedCsv(target: string): Promise<string> {
+  return invoke('stage_picked_csv', { target })
+}
+
 /** Tells the app whether the window is split in two panes (App, Cmd+B): the macOS menu's Quit (Cmd+Q) then closes the
  *  focused pane instead of quitting (src-tauri/src/lib.rs). No-op in a browser. */
 export function setSplitView(on: boolean) {

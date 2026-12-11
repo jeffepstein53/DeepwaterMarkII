@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { TipBox } from '../kit'
+import { mobileOs } from '../core/touch'
 import { t, lang, setLang } from '../core/i18n'
 import { THEMES, current, setTheme, useThemeRevision, pal, map, alpha } from '../core/theme'
 import { useEvent, useRpc } from '../core/page'
@@ -20,6 +21,7 @@ import * as app from '../api/app'
 import { LEVELS, saved as savedZoom, choose as chooseZoom } from './zoom'
 import { KeymapSection } from './KeymapSection'
 import { PresetsSection } from './PresetsSection'
+import { askNotifications } from './notify'
 import { keysOf, label as keyLabel } from './keymap'
 import { useSetting } from '../core/settings'
 import './help.css'
@@ -28,7 +30,8 @@ const otr = (s: string, ...a: unknown[]) => t('options', s, ...a)
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 const isWin = /Win/.test(navigator.platform)
 // iOS / Android: no daily copy (it would fill the phone's storage unseen, the Qt app's Backup::start)
-const isMobile = /iPhone|iPad|Android/.test(navigator.userAgent)
+// (an iPad's webview says "Macintosh": mobileOs knows it by its touch points)
+const isMobile = mobileOs()
 // a phone: no keyboard to map (an iPad can have one: it keeps the keymap)
 const isTouchOnly = /iPhone|Android/.test(navigator.userAgent)
 
@@ -235,11 +238,11 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
             {shown === 'alerts' ? <>
               <div className="opt-section">{section(otr('ALERTS'), alertHint)}</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {toggle(otr('Results of high-impact releases'), !!alerts.data?.results, async () => { await app.alertsSet('results', !alerts.data?.results); alerts.reload() })}
-                {toggle(otr('Problems found by the data check'), !!alerts.data?.problems, async () => { await app.alertsSet('problems', !alerts.data?.problems); alerts.reload() })}
+                {toggle(otr('Results of high-impact releases'), !!alerts.data?.results, async () => { const on = !alerts.data?.results; if (on) await askNotifications(); await app.alertsSet('results', on); alerts.reload() })}
+                {toggle(otr('Problems found by the data check'), !!alerts.data?.problems, async () => { const on = !alerts.data?.problems; if (on) await askNotifications(); await app.alertsSet('problems', on); alerts.reload() })}
                 <div style={{ display: 'flex', gap: 10 }}>
                   <div style={{ flex: 1 }}>{toggle(otr('Sound'), !!alerts.data?.sound, async () => { await app.alertsSet('sound', !alerts.data?.sound); alerts.reload() })}</div>
-                  {button(otr('TRY ONE'), () => app.alertsTry())}
+                  {button(otr('TRY ONE'), async () => { await askNotifications(); await app.alertsTry() })}
                 </div>
               </div>
             </> : null}

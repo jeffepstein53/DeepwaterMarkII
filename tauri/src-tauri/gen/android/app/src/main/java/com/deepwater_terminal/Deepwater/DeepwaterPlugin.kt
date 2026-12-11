@@ -3,12 +3,16 @@
 //                           UIPrintInteractionController print sheet on iOS (AirPrint or Save to Files)
 //   displayName {uri}       the name of a file the picker returned as a content:// URI (statement import)
 //   backgroundRefresh {on}  schedules (or cancels) the background daemon's periodic job (RefreshWorker)
+//   openFile {path}         a cached bank-research PDF in the app the user picks to view PDFs, through the FileProvider
+//                           (res/xml/file_paths.xml shares that cache folder only)
 // Registered from Rust (src-tauri/src/lib.rs, cfg(target_os = "android")); reached through the rpc method
 // `platform.printPdf`, never directly from the page.
 package com.deepwater_terminal.Deepwater
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -19,6 +23,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import androidx.core.content.FileProvider
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -38,6 +43,11 @@ class PrintPdfArgs {
 @InvokeArg
 class OnArgs {
   var on: Boolean = true
+}
+
+@InvokeArg
+class PathArgs {
+  lateinit var path: String
 }
 
 @InvokeArg
@@ -69,6 +79,30 @@ class DeepwaterPlugin(private val activity: Activity) : Plugin(activity) {
     val r = JSObject()
     r.put("name", name)
     invoke.resolve(r)
+  }
+
+  /** A PDF in the app's FileProvider folders opened in another app (the user's PDF viewer), read access granted. */
+  @Command
+  fun openFile(invoke: Invoke) {
+    val args = invoke.parseArgs(PathArgs::class.java)
+    val file = File(args.path)
+    val uri = try {
+      FileProvider.getUriForFile(activity, activity.packageName + ".fileprovider", file)
+    } catch (_: IllegalArgumentException) {
+      invoke.reject("not a file Deepwater shares")
+      return
+    }
+    val view = Intent(Intent.ACTION_VIEW)
+      .setDataAndType(uri, "application/pdf")
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    activity.runOnUiThread {
+      try {
+        activity.startActivity(view)
+        invoke.resolve()
+      } catch (_: ActivityNotFoundException) {
+        invoke.reject("no app on this device opens PDF files")
+      }
+    }
   }
 
   @Command

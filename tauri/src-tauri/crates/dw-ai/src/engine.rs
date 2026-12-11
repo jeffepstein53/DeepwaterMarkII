@@ -1473,7 +1473,14 @@ async fn run_runner(e: Arc<Engine>, id: u64, mut child: sandbox::Runner, mut rx:
         _ = retire => {
             match tokio::time::timeout(std::time::Duration::from_millis(1500), child.wait()).await {
                 Ok(st) => st.ok(),
-                Err(_) => { let _ = child.kill().await; child.wait().await.ok() }
+                Err(_) => {
+                    // Windows: the tree (node.exe under an npm claude.cmd), not only the cmd.exe
+                    if let Some(p) = child.id().filter(|_| cfg!(windows)) {
+                        dw_core::procs::kill_tree(p);
+                    }
+                    let _ = child.kill().await;
+                    child.wait().await.ok()
+                }
             }
         }
     };
@@ -1548,7 +1555,14 @@ async fn run_claude_process(e: Arc<Engine>, id: u64, mut child: tokio::process::
         _ = retire => {
             match tokio::time::timeout(std::time::Duration::from_millis(1500), child.wait()).await {
                 Ok(st) => st.ok(),
-                Err(_) => { let _ = child.kill().await; child.wait().await.ok() }
+                Err(_) => {
+                    // Windows: the tree (node.exe under an npm claude.cmd), not only the cmd.exe
+                    if let Some(p) = child.id().filter(|_| cfg!(windows)) {
+                        dw_core::procs::kill_tree(p);
+                    }
+                    let _ = child.kill().await;
+                    child.wait().await.ok()
+                }
             }
         }
     };

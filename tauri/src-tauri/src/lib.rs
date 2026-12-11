@@ -94,16 +94,150 @@ async fn open_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
             app.opener().reveal_item_in_dir(&real).map_err(|e| e.to_string())
         }
     }
-    #[cfg(mobile)]
+    // Android: a cached bank-research PDF opens in the user's PDF viewer (DeepwaterPlugin.openFile, through the
+    // FileProvider, which shares that folder only); no folder opens there
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        let real = std::path::Path::new(&path).canonicalize().map_err(|e| format!("{path}: {e}"))?;
+        if !std::fs::metadata(&real).map(|m| m.is_file()).unwrap_or(false) || !opens(&real, &[], &dw_core::paths::cache("banks/pdf")) {
+            return Err("no folder to open on this device".into());
+        }
+        android::open_file(&real).await
+    }
+    // iOS: the PDF opens in the system viewer (research.preview); nothing here
+    #[cfg(target_os = "ios")]
     {
         let _ = (app, path);
         Err("no folder to open on this device".into())
     }
 }
 
+/// A file the user picked in a dialog: `read_picked` gives its bytes, `write_picked` writes the request's body to it (the
+/// file a save dialog named). The page has no plugin-fs permission: on Android and iOS plugin-fs opens any URL it is
+/// given without its scope (`content://` on Android, `file://` on iOS), so a script in the page could have read the
+/// settings file and its API keys. Taken here:
+/// - a path the fs scope allows: only the dialogs add paths to it (each file picked or named in a save dialog);
+/// - on Android, a `content://` URI of another app (the picker's and the save sheet's), never of Deepwater's own provider.
+fn picked_file(app: &tauri::AppHandle, target: &str, write: bool) -> Result<std::fs::File, String> {
+    use tauri_plugin_fs::FsExt;
+    if target.contains("://") {
+        #[cfg(target_os = "android")]
+        if let Some(rest) = target.strip_prefix("content://") {
+            let authority = rest.split('/').next().unwrap_or_default();
+            if authority.is_empty() || authority.starts_with(&app.config().identifier) {
+                return Err("not a file you picked".into());
+            }
+            let url = tauri::Url::parse(target).map_err(|e| e.to_string())?;
+            let mut o = tauri_plugin_fs::OpenOptions::new();
+            if write {
+                o.write(true).truncate(true);
+            } else {
+                o.read(true);
+            }
+            return app.fs().open(tauri_plugin_fs::FilePath::Url(url), o).map_err(|e| e.to_string());
+        }
+        return Err("not a file you picked".into());
+    }
+    let path = std::path::Path::new(target);
+    if !path.is_absolute() || !app.fs_scope().is_allowed(path) {
+        return Err("not a file you picked".into());
+    }
+    let mut o = std::fs::OpenOptions::new();
+    if write {
+        o.write(true).create(true).truncate(true);
+    } else {
+        o.read(true);
+    }
+    o.open(path).map_err(|e| format!("{target}: {e}"))
+}
+
+/// The bytes of a picked file (a statement to import), 64 MB at most.
+#[tauri::command]
+async fn read_picked(app: tauri::AppHandle, target: String) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Read;
+        let f = picked_file(&app, &target, false)?;
+        let mut v = Vec::new();
+        f.take(64 << 20).read_to_end(&mut v).map_err(|e| e.to_string())?;
+        Ok(tauri::ipc::Response::new(v))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The request's body written to the file a save dialog named; the target in the header `target`, URI-encoded.
+#[tauri::command]
+async fn write_picked(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("no file content".into()) };
+    let target = request.headers().get("target").and_then(|v| v.to_str().ok()).map(percent_decoded).ok_or("no file named")?;
+    let data = data.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Write;
+        let mut f = picked_file(&app, &target, true)?;
+        f.write_all(&data).and_then(|_| f.flush()).map_err(|e| format!("{target}: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// A CSV picked as a URI (Android's picker gives content://, which the ML services cannot open by path) copied into the
+/// ML data sets folder (`picked/`), where the ML page's CSV source reads it: its path. The picker's name is kept, with a
+/// .csv extension if it had neither .csv nor .txt.
+#[tauri::command]
+async fn stage_picked_csv(app: tauri::AppHandle, target: String) -> Result<String, String> {
+    let shown = dw_core::rpc::call_tagged("platform.displayName", serde_json::json!({ "uri": target }), None)
+        .await
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Read;
+        let f = picked_file(&app, &target, false)?;
+        let mut v = Vec::new();
+        f.take(256 << 20).read_to_end(&mut v).map_err(|e| e.to_string())?;
+        let mut name: String = shown.chars().map(|c| if c.is_alphanumeric() || "._- ".contains(c) { c } else { '_' }).collect();
+        name = name.trim_start_matches('.').trim().to_string();
+        if name.is_empty() {
+            name = "data.csv".into();
+        }
+        let lower = name.to_lowercase();
+        if !lower.ends_with(".csv") && !lower.ends_with(".txt") {
+            name.push_str(".csv");
+        }
+        let dir = dw_ml::datasets::datasets_dir().join("picked");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(name);
+        std::fs::write(&path, v).map_err(|e| e.to_string())?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// `encodeURIComponent`'s text back (a header carries ASCII only).
+fn percent_decoded(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// `open_path`'s rule for a canonical path: true to open it, false to only reveal it. A folder inside one of `folders`,
 /// or named "Deepwater bridge", and no package; or a `.pdf` file inside `pdfs`.
-#[cfg_attr(mobile, allow(dead_code))]
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 fn opens(real: &std::path::Path, folders: &[std::path::PathBuf], pdfs: &std::path::Path) -> bool {
     let Ok(meta) = std::fs::metadata(real) else { return false };
     let inside = |root: &std::path::Path| root.canonicalize().map(|r| real.starts_with(r)).unwrap_or(false);
@@ -119,7 +253,16 @@ fn opens(real: &std::path::Path, folders: &[std::path::PathBuf], pdfs: &std::pat
 
 #[cfg(test)]
 mod tests {
-    use super::opens;
+    use super::{opens, percent_decoded};
+
+    #[test]
+    fn a_header_target_decodes_as_encode_uri_component_wrote_it() {
+        assert_eq!(percent_decoded("C%3A%5CUsers%5CJos%C3%A9%5Cr%C3%A9sum%C3%A9%2025%25.csv"), "C:\\Users\\José\\résumé 25%.csv");
+        assert_eq!(percent_decoded("content%3A%2F%2Fcom.android.providers%2Fdoc%2F12"), "content://com.android.providers/doc/12");
+        // a stray % is kept as it is
+        assert_eq!(percent_decoded("100%"), "100%");
+        assert_eq!(percent_decoded("a%zzb%4"), "a%zzb%4");
+    }
 
     #[test]
     fn opens_only_deepwater_folders_and_cached_pdfs() {
@@ -253,6 +396,7 @@ fn read_flags(args: &[String]) -> Flags {
 
 /// The lock of this data folder, or None when another Deepwater holds it (kept until the process ends: however it ends,
 /// the next Deepwater finds it free).
+#[cfg(desktop)]
 fn acquire_instance() -> Option<std::fs::File> {
     let path = dw_core::paths::instance_lock();
     let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).ok()?;
@@ -338,6 +482,15 @@ fn selftest(app: &tauri::App, strict: bool) {
     }
     #[cfg(target_os = "macos")]
     std::env::set_var("DW_SELFTEST_MENU", app.handle().menu().map(|m| m.items().map(|i| i.len()).unwrap_or(0)).unwrap_or(0).to_string());
+    // a file "picked in a dialog": added to the fs scope as the dialog plugin adds the user's pick, so the page checks
+    // that write_picked / read_picked reach it (they refuse every other)
+    {
+        use tauri_plugin_fs::FsExt;
+        let picked = std::env::temp_dir().join(format!("deepwater-selftest-picked-{}.txt", std::process::id()));
+        if app.fs_scope().allow_file(&picked).is_ok() {
+            std::env::set_var("DW_SELFTEST_PICKED", &picked);
+        }
+    }
     if let Some(w) = app.get_webview_window("main") {
         std::env::set_var("DW_SELFTEST_WINDOW", w.inner_size().map(|s| format!("{}x{}", s.width, s.height)).unwrap_or_default());
     }
@@ -353,6 +506,9 @@ fn selftest(app: &tauri::App, strict: bool) {
             };
             if e.topic == "app.selftest.done" {
                 let ok = e.payload.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
+                if let Some(p) = std::env::var_os("DW_SELFTEST_PICKED") {
+                    let _ = std::fs::remove_file(p);
+                }
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                 handle.exit(if strict && !ok { 1 } else { 0 });
                 break;
@@ -391,6 +547,7 @@ fn notification_clicks(app: &tauri::App) {
             return;
         }
         let page = a.notification().and_then(|n| n.extra().get("page")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        #[cfg(desktop)]
         let h = handle.clone();
         let _ = handle.run_on_main_thread(move || {
             // a phone brings the app forward itself when its notification is tapped
@@ -407,6 +564,50 @@ fn notification_clicks(app: &tauri::App) {
     });
 }
 
+/// Phones: the app's handle, for the notifications Rust shows itself ([`native_alert`]).
+#[cfg(mobile)]
+static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// Phones: an alert's notification shown from Rust (crates/dw-app alerts::set_native), not by the page: Android pauses
+/// the webview of an app in the background and iOS suspends it, so the page's notifications waited for the app to come
+/// back. Not allowed by the user: nothing shown (the page asks for the permission while it is on screen, shell/notify.ts).
+/// Android, in a background run with no activity in this process: kept for RefreshWorker to post after the run.
+#[cfg(mobile)]
+fn native_alert(title: &str, text: &str, page: &str, sound: bool) -> bool {
+    use tauri_plugin_notification::{NotificationExt, PermissionState};
+    let Some(app) = APP.get() else {
+        #[cfg(target_os = "android")]
+        {
+            android::keep_alert(title, text, page);
+            return true;
+        }
+        #[cfg(not(target_os = "android"))]
+        return false;
+    };
+    let n = app.notification();
+    if !matches!(n.permission_state(), Ok(PermissionState::Granted)) {
+        log::info!("[alert] not shown, notifications are not allowed: {title}");
+        return true;
+    }
+    let mut b = n.builder().title(title).body(if text.is_empty() { " " } else { text });
+    if !page.is_empty() {
+        b = b.extra("page", page);
+    }
+    if sound {
+        b = b.sound("default");
+    }
+    // the status bar's small icon, the globe (gen/android/app/src/main/res/drawable/ic_stat_deepwater.xml)
+    #[cfg(target_os = "android")]
+    let b = b.icon("ic_stat_deepwater");
+    match b.show() {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("[alert] {title}: {e}");
+            false
+        }
+    }
+}
+
 /// The MCP connection file (AI › LLM › Integration) goes with this process: removed at quit when it names this pid
 /// (the Qt app's main.cpp aboutToQuit), so Claude's bridge finds no file rather than a dead port and token.
 fn remove_mcp_connection() {
@@ -414,9 +615,12 @@ fn remove_mcp_connection() {
 }
 
 fn init_log() {
-    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,tao=warn,wry=warn,tauri=warn,reqwest=warn,hyper=warn,hyper_util=warn"))
-        .format_timestamp(None)
-        .try_init();
+    let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,tao=warn,wry=warn,tauri=warn,reqwest=warn,hyper=warn,hyper_util=warn"));
+    b.format_timestamp(None);
+    // Android: an app's stderr goes nowhere; the lines go to the system log (logcat, tag "Deepwater")
+    #[cfg(target_os = "android")]
+    b.target(env_logger::Target::Pipe(Box::new(android::Logcat::default())));
+    let _ = b.try_init();
 }
 
 /// `Deepwater --complete-ml-references`: no window, nothing else started; what the app does 20 s after launch for older
@@ -484,6 +688,15 @@ mod android {
         });
     }
 
+    /// A cached PDF in the user's PDF viewer (DeepwaterPlugin.openFile).
+    pub async fn open_file(path: &std::path::Path) -> Result<(), String> {
+        let Some(h) = HANDLE.get() else { return Err("no viewer service on this device".into()) };
+        h.run_mobile_plugin_async::<serde_json::Value>("openFile", serde_json::json!({ "path": path }))
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     /// HTTPS certificates are checked by Android's own trust store (rustls-platform-verifier, under reqwest): it needs
     /// the JVM and the app's context before the first request (its Kotlin part is in gen/android/app/build.gradle.kts).
     pub fn init_tls() {
@@ -530,13 +743,101 @@ mod android {
                     return Ok(true);
                 }
                 let budget = std::time::Duration::from_millis(budget_ms.clamp(5_000, 300_000) as u64);
-                Ok(tauri::async_runtime::block_on(async move {
+                // a process with no app: requests were paused at the end of the last pass
+                dw_core::net::set_paused(false);
+                let ok = tauri::async_runtime::block_on(async move {
                     // checked and installed in one step: the activity may be installing the app's registry now
                     dw_core::rpc::install_if_absent(dw_daemon::registry);
-                    dw_daemon::refresh_pass(budget).await
-                }))
+                    // the release results this pass brings are alerts too (the app's own service, in this process
+                    // when the app is not; its notifications kept for RefreshWorker when no activity is here)
+                    dw_app::alerts::start();
+                    let ok = dw_daemon::refresh_pass(budget).await;
+                    dw_app::alerts::settle().await;
+                    ok
+                });
+                // the domains' services the pass started go on until Android ends the process: no request of theirs
+                // goes out until the next pass, or until the app opens in this process (it resumes them)
+                pause_unless_open();
+                Ok(ok)
             })
             .resolve::<jni::errors::LogErrorAndDefault>()
+    }
+
+    /// Alerts raised in a background run with no activity in this process (no page, no notification plugin): posted by
+    /// RefreshWorker after the run ([`Java_com_deepwater_1terminal_Deepwater_RefreshWorker_alerts`]).
+    static ALERTS: std::sync::Mutex<Vec<serde_json::Value>> = std::sync::Mutex::new(Vec::new());
+    pub fn keep_alert(title: &str, text: &str, page: &str) {
+        if let Ok(mut l) = ALERTS.lock() {
+            l.push(serde_json::json!({ "title": title, "text": text, "page": page }));
+        }
+    }
+
+    /// RefreshWorker.alerts: the alerts kept since the last call, as a JSON array of {title, text, page}.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_deepwater_1terminal_Deepwater_RefreshWorker_alerts<'caller>(
+        mut unowned_env: jni::EnvUnowned<'caller>,
+        _this: jni::objects::JObject<'caller>,
+    ) -> jni::objects::JString<'caller> {
+        let list = ALERTS.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
+        let text = serde_json::Value::Array(list).to_string();
+        unowned_env
+            .with_env(|env| -> Result<_, jni::errors::Error> { jni::objects::JString::from_str(env, text) })
+            .resolve::<jni::errors::LogErrorAndDefault>()
+    }
+
+    /// Whether the app opened in this process; checked and set under one lock with the requests' pause, so a pass
+    /// ending as the app opens cannot pause the app's requests.
+    static OPENED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+    fn pause_unless_open() {
+        let open = OPENED.lock().unwrap_or_else(|e| e.into_inner());
+        if !*open {
+            dw_core::net::set_paused(true);
+        }
+    }
+    /// The app opening: its requests go (a background run's process may have paused them).
+    pub fn opened() {
+        let mut open = OPENED.lock().unwrap_or_else(|e| e.into_inner());
+        *open = true;
+        dw_core::net::set_paused(false);
+    }
+
+    /// The log's lines to logcat (liblog's __android_log_write), one entry a line, at the priority its level names.
+    #[derive(Default)]
+    pub struct Logcat(Vec<u8>);
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(prio: std::ffi::c_int, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> std::ffi::c_int;
+    }
+    impl Logcat {
+        fn line(&self, l: &[u8]) {
+            let text = String::from_utf8_lossy(l);
+            // env_logger's line: "[LEVEL target] message"; ANDROID_LOG_DEBUG 3, INFO 4, WARN 5, ERROR 6
+            let prio = match text.get(1..6) {
+                Some("ERROR") => 6,
+                Some("WARN ") => 5,
+                Some("DEBUG") | Some("TRACE") => 3,
+                _ => 4,
+            };
+            let Ok(c) = std::ffi::CString::new(text.replace('\0', "")) else { return };
+            unsafe { __android_log_write(prio, c"Deepwater".as_ptr(), c.as_ptr()) };
+        }
+    }
+    impl std::io::Write for Logcat {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.extend_from_slice(buf);
+            while let Some(i) = self.0.iter().position(|b| *b == b'\n') {
+                let l: Vec<u8> = self.0.drain(..=i).collect();
+                self.line(&l[..l.len() - 1]);
+            }
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            if !self.0.is_empty() {
+                let l = std::mem::take(&mut self.0);
+                self.line(&l);
+            }
+            Ok(())
+        }
     }
 
     /// The temporary folder: Rust's default on Android (/data/local/tmp) is not the app's to write.
@@ -553,15 +854,28 @@ mod android {
 #[cfg(target_os = "ios")]
 mod ios_background {
     /// iOS's run, on its queue: the pass on the app's runtime from a thread of its own, then iOS told (~30 s granted).
+    /// The release results the pass brings are notified (the alerts' service, started at once rather than 20 s after
+    /// launch, shows them from Rust): within iOS's ~30 s, 22 s for the pass and up to 6 s for the last results to go out.
     extern "C" fn on_run(token: u64) {
         std::thread::spawn(move || {
-            let ok = tauri::async_runtime::block_on(dw_daemon::mobile_pass(std::time::Duration::from_secs(25)));
+            let ok = tauri::async_runtime::block_on(async {
+                dw_app::alerts::start();
+                let ok = dw_daemon::mobile_pass(std::time::Duration::from_secs(22)).await;
+                dw_app::alerts::settle().await;
+                ok
+            });
             dw_ios_platform::background_done(token, ok);
         });
+    }
+    /// The app going to the background: what is kept in memory written (iOS may end a suspended app without notice, and
+    /// no quit hook runs then).
+    extern "C" fn on_background() {
+        dw_core::procs::save_now();
     }
     /// Before the app finishes launching (iOS's rule for registering a background task).
     pub fn register() {
         dw_ios_platform::background_register(on_run);
+        dw_ios_platform::on_background(on_background);
     }
 }
 
@@ -612,7 +926,10 @@ pub fn run() {
             tauri::async_runtime::block_on(async {
                 // the background daemon's job may have installed the data domains in this process: the rest added
                 #[cfg(target_os = "android")]
-                dw_registry::install_rest_or_all(android::register);
+                {
+                    android::opened();
+                    dw_registry::install_rest_or_all(android::register);
+                }
                 #[cfg(not(target_os = "android"))]
                 dw_registry::install();
             });
@@ -658,6 +975,11 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             menu(app)?;
             notification_clicks(app);
+            #[cfg(mobile)]
+            {
+                let _ = APP.set(app.handle().clone());
+                dw_app::alerts::set_native(native_alert);
+            }
             dw_core::startup::mark("menu");
             if let Some(ms) = flags.quit_after {
                 // --quit-after ms (profiling runs): the normal exit, children killed
@@ -688,7 +1010,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![rpc, open_path, split_view, menu_keys])
+        .invoke_handler(tauri::generate_handler![rpc, open_path, read_picked, write_picked, stage_picked_csv, split_view, menu_keys])
         .build({
             let c = tauri::generate_context!();
             dw_core::startup::mark("context");

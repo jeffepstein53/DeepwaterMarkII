@@ -130,6 +130,10 @@ pub fn register(r: &mut Registry) {
     official::register_sources(r);
     feed::register_sources(r);
 
+    // the translations made since the last save, written as a phone's app goes to the background (ended there without
+    // notice, it lost them)
+    r.on_save(translate::flush);
+
     // background services that run from launch in the Qt app: the wire archive, the calendar's recording and actuals
     r.on_start(|| {
         // DW_NEWS_SELFTEST (the Qt app's WireBridge::start): the data-headline self-test and the archive review on

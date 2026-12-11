@@ -35,7 +35,12 @@ const SEP: char = if cfg!(windows) { ';' } else { ':' };
 pub fn environment() -> HashMap<String, String> {
     let mut env: HashMap<String, String> = std::env::vars().collect();
     let h = home();
-    let mut path: Vec<String> = env.get("PATH").map(|p| p.split(SEP).filter(|x| !x.is_empty()).map(String::from).collect()).unwrap_or_default();
+    // Windows names it "Path" (names are case-insensitive there): taken whatever its case and put back as the one
+    // "PATH" key. Left as it was, the child got both, in a random order, and half the time only the two added folders
+    // (npm's claude.cmd then found no node)
+    let key = env.keys().find(|k| k.eq_ignore_ascii_case("PATH")).cloned();
+    let current = key.and_then(|k| env.remove(&k));
+    let mut path: Vec<String> = current.map(|p| p.split(SEP).filter(|x| !x.is_empty()).map(String::from).collect()).unwrap_or_default();
     let extra: Vec<String> = if cfg!(windows) {
         vec![h.join(".local/bin").to_string_lossy().into(), format!("{}/npm", std::env::var("APPDATA").unwrap_or_default())]
     } else {
@@ -253,9 +258,16 @@ async fn run_one(bin: &Path, args: &[&str]) -> Option<(i32, Vec<u8>)> {
     #[cfg(windows)]
     c.creation_flags(crate::engine::CREATE_NO_WINDOW); // no console window for each check (the Qt app's QProcess)
     let child = c.spawn().ok()?;
+    let pid = child.id();
     match tokio::time::timeout(std::time::Duration::from_secs(15), child.wait_with_output()).await {
         Ok(Ok(o)) => Some((o.status.code().unwrap_or(-1), o.stdout)),
-        _ => Some((-1, vec![])),
+        _ => {
+            // timed out: its whole tree ended (Windows: an npm claude.cmd's node.exe outlived the cmd.exe kill_on_drop ends)
+            if let Some(p) = pid.filter(|_| cfg!(windows)) {
+                dw_core::procs::kill_tree(p);
+            }
+            Some((-1, vec![]))
+        }
     }
 }
 

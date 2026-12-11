@@ -365,7 +365,9 @@ pub fn register(r: &mut Registry) {
         Ok(modelhub::state())
     });
     r.method("ai.hub.remove", |a: HubArg| async move {
-        modelhub::remove(&a.repo, if a.file.is_some() { &a.file.as_ref().unwrap().path } else { &a.path });
+        let file = a.file.as_ref().map(|f| f.path.clone()).unwrap_or_else(|| a.path.clone());
+        // off the async workers: it waits up to 3 s for a runner to let the file go
+        tokio::task::spawn_blocking(move || modelhub::remove(&a.repo, &file)).await?.map_err(anyhow::Error::msg)?;
         Ok(modelhub::state())
     });
     r.method("ai.hub.setToken", |a: HubArg| async move {

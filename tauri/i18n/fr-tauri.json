@@ -3,6 +3,7 @@
   "Statements (*.htm *.html *.csv *.txt)": "Relevés (*.htm *.html *.csv *.txt)"
  },
  "ai": {
+  "The model file is still in use: try again in a moment.": "Le fichier du modèle est encore utilisé : réessayez dans un instant.",
   "Cancel": "Annuler",
   "Yes": "Oui",
   "Local models run on the Mac and on Windows: Android does not let Deepwater start the program that runs them, so they are not downloaded on this device.": "Les modèles locaux tournent sur Mac et sous Windows : Android ne permet pas à Deepwater de lancer le programme qui les fait tourner, ils ne sont donc pas téléchargés sur cet appareil.",

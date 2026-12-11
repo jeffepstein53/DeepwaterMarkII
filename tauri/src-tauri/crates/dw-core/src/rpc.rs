@@ -29,6 +29,7 @@ pub struct Registry {
     tools: Vec<ToolDef>,
     starts: Vec<Box<dyn FnOnce() + Send>>,
     quits: Vec<Box<dyn FnOnce() + Send>>,
+    saves: Vec<crate::procs::SaveHook>,
 }
 
 impl Registry {
@@ -94,6 +95,13 @@ impl Registry {
         self.quits.push(Box::new(f));
     }
 
+    /// Writes what is kept in memory to disk without stopping anything (see [`crate::procs::save_now`]): on a phone as the
+    /// app goes to the background, where the system may end it without notice and no quit hook runs. Synchronous and
+    /// quick; may run many times.
+    pub fn on_save(&mut self, f: impl Fn() + Send + Sync + 'static) {
+        self.saves.push(Arc::new(f));
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.methods.contains_key(name)
     }
@@ -153,8 +161,9 @@ pub fn extend(r: Registry) {
 }
 
 fn add(r: Registry) {
-    let Registry { methods, sources, tools, starts, quits } = r;
+    let Registry { methods, sources, tools, starts, quits, saves } = r;
     crate::procs::add_hooks(quits);
+    crate::procs::add_save_hooks(saves);
     crate::sources::install(sources);
     crate::tools::install(tools);
     {
@@ -177,11 +186,20 @@ fn add(r: Registry) {
     crate::startup::mark("starts");
 }
 
-/// Calls a method by name.
+/// Calls a method by name. A handler that panics answers an error: the panic ended the task the webview's call waited
+/// on, and the page's promise would never settle (a page left "loading" for good).
 pub async fn call(method: &str, args: Value) -> Result<Value, String> {
+    use futures::FutureExt;
     let Some(table) = INSTALLED.get() else { return Err("registry not installed".into()) };
     let Some(h) = table.read().get(method).cloned() else { return Err(format!("unknown method {method}")) };
-    h(args).await
+    match std::panic::AssertUnwindSafe(h(args)).catch_unwind().await {
+        Ok(r) => r,
+        Err(p) => {
+            let why = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+            log::error!("[rpc] {method} panicked: {why}");
+            Err(format!("internal error in {method}"))
+        }
+    }
 }
 
 /// Calls a method for a page built ahead of its first visit (the interface's background preload): every request it
@@ -217,6 +235,21 @@ mod tests {
         let v = super::call_tagged("test.spawned", serde_json::Value::Null, Some("economy/rates".into())).await.unwrap();
         assert_eq!(v, serde_json::json!("economy/rates"));
         assert_eq!(super::call_tagged("test.tag", serde_json::Value::Null, Some(String::new())).await.unwrap(), serde_json::Value::Null);
+    }
+
+    // A handler that panics answers an error (the page's call settles), and the methods keep answering after it.
+    #[tokio::test]
+    async fn a_panicking_handler_answers_an_error() {
+        let mut r = super::Registry::new();
+        r.method("test.panics", |_: serde_json::Value| async {
+            let v: Vec<i32> = vec![];
+            Ok(v[3])
+        });
+        r.method("test.after", |_: serde_json::Value| async { Ok(1) });
+        super::install_or_extend(|_| r);
+        let e = super::call("test.panics", serde_json::Value::Null).await.unwrap_err();
+        assert_eq!(e, "internal error in test.panics");
+        assert_eq!(super::call("test.after", serde_json::Value::Null).await.unwrap(), serde_json::json!(1));
     }
 
     // Installs racing from several threads (Android: the background job and the activity) neither panic nor lose a

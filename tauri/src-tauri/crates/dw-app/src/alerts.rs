@@ -50,6 +50,24 @@ fn state() -> &'static Mutex<State> {
     static S: OnceLock<Mutex<State>> = OnceLock::new();
     S.get_or_init(|| Mutex::new(State { started: false, figures: HashMap::new(), results: vec![], problems: vec![], told: HashMap::new(), result_gen: 0, problem_gen: 0 }))
 }
+/// The phones' own way to show a notification (src-tauri/src/lib.rs `native_alert`): from Rust, so an alert reaches the
+/// screen while the page is paused in the background (Android pauses the webview, iOS suspends it). Given (title, text,
+/// page, sound); true when it took the notification, false to leave it to the page (`app.notify`).
+type Native = fn(&str, &str, &str, bool) -> bool;
+static NATIVE: OnceLock<Native> = OnceLock::new();
+pub fn set_native(f: Native) {
+    let _ = NATIVE.set(f);
+}
+
+/// Waits (6 s at most) for the results batched in the last seconds to be sent: a background run that ends right after
+/// its refresh would lose a release's figures otherwise.
+pub async fn settle() {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(6);
+    while !state().lock().results.is_empty() && std::time::Instant::now() < until {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+}
+
 fn told_file() -> std::path::PathBuf {
     dw_core::paths::data("sources").join("alerts-told.json")
 }
@@ -210,6 +228,12 @@ pub fn send(title: &str, text: &str, page: &str, warning: bool) {
             "title": title, "body": if text.is_empty() { " " } else { text }, "page": page, "warning": warning, "sound": false,
         }));
         return;
+    }
+    #[cfg(not(windows))]
+    if let Some(f) = NATIVE.get() {
+        if f(title, text, page, on(Kind::Sound)) {
+            return;
+        }
     }
     #[cfg(not(windows))]
     dw_core::events::emit("app.notify", json!({

@@ -202,6 +202,20 @@ fn audit_s6_a_custom_indicator_cannot_import_a_file_outside_its_own_folder() {
     assert!(!up.is_empty() && up.join(" ").contains("only files of the custom indicators folder"), "{up:?}");
 }
 
+// A file of the custom indicators folder may be imported (on Windows every import was refused: canonicalize's `\\?\`
+// paths never matched the folder as text).
+#[test]
+fn a_custom_indicator_imports_a_file_of_its_own_folder() {
+    let dir = std::env::temp_dir().join(format!("dw-import-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.js"), "export const k = 2;\n").unwrap();
+    let main = dir.join("main.js");
+    std::fs::write(&main, "import { k } from './lib.js';\nexport default { name: 'x', calc() { return { v: k }; } };\n").unwrap();
+    let (_, l) = custom::build(&main);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!l.problems.join(" ").contains("only files of the custom indicators folder"), "{:?}", l.problems);
+}
+
 // ------------------------------------------------------------------------------------------------ batch 3
 
 /// The message an operand is refused with ("" = accepted).

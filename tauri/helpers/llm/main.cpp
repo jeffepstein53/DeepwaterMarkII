@@ -232,12 +232,46 @@ void chat(Model& m, const json& req) {
 }
 }  // namespace
 
+#ifdef _WIN32
+// Windows hands main() its arguments in the ANSI code page, and llama.cpp opens the model path as UTF-8: a model under a
+// user folder with an accent (C:\Users\José\…) or any non-Latin name could not be opened. The arguments are read again
+// from the wide command line, in UTF-8. Declared here rather than with <windows.h> (its macros clash with common names).
+extern "C" {
+__declspec(dllimport) wchar_t* __stdcall GetCommandLineW(void);
+__declspec(dllimport) wchar_t** __stdcall CommandLineToArgvW(const wchar_t* cmd, int* argc);
+__declspec(dllimport) int __stdcall WideCharToMultiByte(unsigned int cp, unsigned long flags, const wchar_t* w, int wn, char* s,
+                                                          int sn, const char* def, int* used);
+__declspec(dllimport) void* __stdcall LocalFree(void* mem);
+}
+#pragma comment(lib, "shell32.lib")
+static std::vector<std::string> utf8Args(int argc, char** argv) {
+  std::vector<std::string> out;
+  int n = 0;
+  wchar_t** w = CommandLineToArgvW(GetCommandLineW(), &n);
+  if (w) {
+    for (int i = 0; i < n; ++i) {
+      const int len = WideCharToMultiByte(65001 /* CP_UTF8 */, 0, w[i], -1, nullptr, 0, nullptr, nullptr);
+      std::string a(len > 1 ? len - 1 : 0, '\0');
+      if (len > 1) WideCharToMultiByte(65001, 0, w[i], -1, a.data(), len, nullptr, nullptr);
+      out.push_back(std::move(a));
+    }
+    LocalFree(w);
+  }
+  if (out.empty())
+    for (int i = 0; i < argc; ++i) out.emplace_back(argv[i]);
+  return out;
+}
+#else
+static std::vector<std::string> utf8Args(int argc, char** argv) { return std::vector<std::string>(argv, argv + argc); }
+#endif
+
 int main(int argc, char** argv) {
   std::string path;
   int ctxWanted = 8192;
-  for (int i = 1; i + 1 < argc; ++i) {
-    if (!std::strcmp(argv[i], "--model")) path = argv[++i];
-    else if (!std::strcmp(argv[i], "--ctx")) ctxWanted = std::atoi(argv[++i]);
+  const std::vector<std::string> args = utf8Args(argc, argv);
+  for (size_t i = 1; i + 1 < args.size(); ++i) {
+    if (args[i] == "--model") path = args[++i];
+    else if (args[i] == "--ctx") ctxWanted = std::atoi(args[++i].c_str());
   }
   if (path.empty()) { emit({{"event", "error"}, {"message", "no --model given"}}); return 2; }
 

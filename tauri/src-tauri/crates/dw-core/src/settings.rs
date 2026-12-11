@@ -33,6 +33,9 @@ struct Store {
     values: Map<String, Value>,
     /// Changed since the file was last written.
     dirty: bool,
+    /// The file is there but could not be read (no permission, a file locked by another program, an I/O error): this
+    /// session starts from the defaults and never writes over it, so the user's preferences and keys are not lost.
+    unreadable: bool,
 }
 
 impl Store {
@@ -40,7 +43,24 @@ impl Store {
     /// or a power loss, an edit by hand gone wrong) is set aside as `settings.json.corrupt-<time>` and said in the log,
     /// not overwritten by the next change with the near-empty map the app starts from.
     fn load_own(file: PathBuf) -> Store {
-        if let Ok(b) = std::fs::read(&file) {
+        // a read refused for a moment (Windows: a backup or sync program holding the file) is tried again
+        let mut read = std::fs::read(&file);
+        for _ in 0..4 {
+            match &read {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    read = std::fs::read(&file);
+                }
+                _ => break,
+            }
+        }
+        if let Err(e) = &read {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::error!("[settings] {} cannot be read ({e}): the defaults are used and the file is left as it is", file.display());
+                return Store { file, values: Map::new(), dirty: false, unreadable: true };
+            }
+        }
+        if let Ok(b) = read {
             let ok = serde_json::from_slice::<Value>(&b).ok().is_some_and(|v| v.is_object());
             if !ok {
                 let aside = file.with_extension(format!("json.corrupt-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S")));
@@ -58,10 +78,10 @@ impl Store {
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
-        Store { file, values, dirty: false }
+        Store { file, values, dirty: false, unreadable: false }
     }
     fn save(&self) {
-        if READ_ONLY.load(Ordering::SeqCst) {
+        if READ_ONLY.load(Ordering::SeqCst) || self.unreadable {
             return;
         }
         // the map itself (the same text as the Value::Object of it), not a copy of every preference per write
@@ -207,7 +227,7 @@ pub fn flush() {
     let _w = WRITING.lock();
     let (file, bytes) = {
         let mut s = store().lock();
-        if !s.dirty {
+        if !s.dirty || s.unreadable {
             return;
         }
         s.dirty = false;
@@ -216,8 +236,13 @@ pub fn flush() {
     };
     // outside the lock: readers and setters never wait for the disk
     if let Err(e) = crate::paths::write_atomic_private(&file, &bytes) {
-        log::warn!("[settings] cannot write {}: {e}", file.display());
+        log::warn!("[settings] cannot write {}: {e} (tried again in 5 s)", file.display());
         store().lock().dirty = true;
+        // tried again a little later, not only at the next change or at quit (Windows: a program holding the file)
+        let _ = std::thread::Builder::new().name("dw-settings-retry".into()).spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            schedule_write();
+        });
     }
 }
 

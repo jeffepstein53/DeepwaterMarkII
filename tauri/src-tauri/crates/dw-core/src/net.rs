@@ -177,8 +177,17 @@ impl Request {
         }
         k
     }
+    /// Two requests share one answer while in flight only when they are the same request: method, URL, body and
+    /// headers, never a shared `cache_key` alone (a login made again with other credentials, under one cache key,
+    /// would get the first one's refusal).
     fn inflight_key(&self) -> String {
-        let mut k = self.key();
+        let mut k = format!("{} {}", self.method, self.url);
+        if !self.body.is_empty() {
+            k.push(' ');
+            k.push_str(&hex::encode(Sha256::digest(&self.body)));
+        }
+        k.push('\n');
+        k.push_str(&self.cache_key);
         for (a, b) in &self.headers {
             k.push_str(&format!("\n{a}:{b}"));
         }
@@ -716,13 +725,14 @@ async fn store_cache_off(r: &Request, rep: &Reply) {
     }
 }
 
-/// The fresh cached answer of `r` (younger than its TTL, not refused), if any; the files read on a blocking thread.
+/// The fresh cached answer of `r` (younger than its TTL, not refused), if any; the files read on a blocking thread. An
+/// answer dated after now (the clock was set back since) is not fresh: it would stay so until the clock caught up.
 async fn fresh_cached_off(r: &Request) -> Option<Reply> {
     if r.ttl_sec == 0 {
         return None;
     }
     let (key, ttl) = (r.key(), r.ttl_sec as i64);
-    let c = tokio::task::spawn_blocking(move || cached_key_if(&key, |m| (Utc::now() - m.fetched).num_seconds() < ttl && m.status < 300)).await.ok().flatten()?;
+    let c = tokio::task::spawn_blocking(move || cached_key_if(&key, |m| (0..ttl).contains(&(Utc::now() - m.fetched).num_seconds()) && m.status < 300)).await.ok().flatten()?;
     r.refused_if.as_ref().map(|f| f(&c.body).is_none()).unwrap_or(true).then_some(c)
 }
 
@@ -768,6 +778,32 @@ fn net_log() -> bool {
 fn app_clock() -> Instant {
     static T: OnceLock<Instant> = OnceLock::new();
     *T.get_or_init(Instant::now)
+}
+
+static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RESUMED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// No request goes out while paused: each waits, before its host's queue, until [`set_paused`]`(false)` (cached answers
+/// are still served). Android, in a process its background job started with no app in it (src-tauri/src/lib.rs): the
+/// data domains' own services, started for the job's pass, would otherwise keep polling between passes, outside the
+/// job's network and battery conditions, until Android ends the process.
+pub fn set_paused(on: bool) {
+    if PAUSED.swap(on, std::sync::atomic::Ordering::SeqCst) != on {
+        log::info!("[net] requests {}", if on { "paused until the next background run or the app" } else { "resumed" });
+    }
+    if !on {
+        RESUMED.notify_waiters();
+    }
+}
+
+async fn until_resumed() {
+    loop {
+        let n = RESUMED.notified();
+        if !PAUSED.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        n.await;
+    }
 }
 
 /// The request through the cache, the host's queue and pacing, and the switches.
@@ -833,9 +869,12 @@ impl Drop for Lead {
     }
 }
 
-fn stale_or(r: &Request, mut fail: Reply) -> Reply {
+/// The failure, or the stale cached answer when the request allows it; the copy (up to tens of MB) is read on a
+/// blocking thread: a hold ending answers its whole queue at once.
+async fn stale_or(r: &Request, mut fail: Reply) -> Reply {
     if r.stale_on_error {
-        if let Some(mut c) = cached(r) {
+        let key = r.key();
+        if let Some(mut c) = tokio::task::spawn_blocking(move || cached_key_if(&key, |_| true)).await.ok().flatten() {
             if c.status < 300 && r.refused_if.as_ref().map(|f| f(&c.body).is_none()).unwrap_or(true) {
                 c.stale = true;
                 c.retry_after_sec = fail.retry_after_sec;
@@ -875,6 +914,10 @@ async fn check_redirect(from: &url::Url, to: &url::Url, host: &str) -> Result<()
     let t = host_state(&th);
     let wait = {
         let mut q = t.q.lock();
+        // the target asked to be left alone (a 429 / 503 or a refusal it sent): not contacted through a redirect either
+        if let Some(left) = q.hold_until.map(|h| h.saturating_duration_since(Instant::now())).filter(|d| !d.is_zero()) {
+            return Err(format!("redirect to {th} refused: the server asked to wait {} s", left.as_secs().max(1)));
+        }
         let wait = q.last.map(|l| pace.saturating_sub(l.elapsed())).unwrap_or_default();
         if wait.is_zero() {
             q.last = Some(Instant::now());
@@ -902,7 +945,8 @@ fn send_error(e: &reqwest::Error, host: &str) -> String {
 }
 
 /// Sends the request, following its redirects hop by hop; the transfer timeout counts from the last bytes received.
-async fn send(r: &Request, host: &str) -> Result<Wired, (u16, String)> {
+/// `answered`: the host of the last hop (the one whose answer, or silence, this is).
+async fn send(r: &Request, host: &str, answered: &mut String) -> Result<Wired, (u16, String)> {
     let idle = Duration::from_millis(r.timeout_ms.max(1));
     let mut url = url::Url::parse(&r.url).map_err(|_| (0, "bad URL".to_string()))?;
     let mut method = reqwest::Method::from_bytes(r.method.as_bytes()).unwrap_or(reqwest::Method::GET);
@@ -937,6 +981,7 @@ async fn send(r: &Request, host: &str) -> Result<Wired, (u16, String)> {
                     headers.retain(|(k, _)| !["authorization", "cookie", "proxy-authorization"].iter().any(|s| k.eq_ignore_ascii_case(s)));
                 }
                 url = to;
+                *answered = url.host_str().map(|h| h.to_lowercase()).unwrap_or_else(|| host.to_string());
                 continue;
             }
         }
@@ -969,6 +1014,7 @@ async fn send(r: &Request, host: &str) -> Result<Wired, (u16, String)> {
 }
 
 async fn network(r: &Request, host: &str, merge: &str) -> Reply {
+    until_resumed().await;
     let hs = host_state(host);
     let queued = Instant::now();
     let slot = match queue_turn(&hs, r, merge).await {
@@ -976,7 +1022,7 @@ async fn network(r: &Request, host: &str, merge: &str) -> Reply {
         Err(left) => {
             let mut f = Reply::fail(429, format!("HTTP 429 (the server asked to wait {left} s)"));
             f.retry_after_sec = Some(left);
-            return stale_or(r, f);
+            return stale_or(r, f).await;
         }
     };
     // its turn has come: a preflight failing here sends nothing
@@ -988,9 +1034,16 @@ async fn network(r: &Request, host: &str, merge: &str) -> Reply {
         return c;
     }
     let sent = Instant::now();
-    let res = send(r, host).await;
-    drop(slot); // the host's next request may go (its pace counts from this one's start)
+    let mut answered = host.to_string();
+    let res = send(r, host, &mut answered).await;
     let now_ms = Instant::now();
+    // a redirect to another host: the wait it asks for, and its health in Sources, are that host's (a declared source;
+    // an undeclared one counts for the host the request was for)
+    let (hs_at, host_at) = if answered != host && sources::for_host(&answered).is_some() {
+        (host_state(&answered), answered.as_str())
+    } else {
+        (hs.clone(), host)
+    };
     let mut rep = match res {
         Err((status, msg)) => Reply::fail(status, msg),
         Ok(w) => {
@@ -1008,34 +1061,37 @@ async fn network(r: &Request, host: &str, merge: &str) -> Reply {
     // a refusal sent as a 200 (a daily quota), and a 429 / 503 that names no wait: the host is left alone a while, its
     // queue served stale copies; an answer that goes through ends the run
     {
-        let mut q = hs.q.lock();
+        let mut q = hs_at.q.lock();
         let hold = |q: &mut HostQ, sec: i64| {
             let until = Instant::now() + Duration::from_secs(sec.max(0) as u64);
             q.hold_until = Some(q.hold_until.map(|h| h.max(until)).unwrap_or(until));
         };
         if rep.status == 429 || rep.status == 503 {
             match rep.retry_after_sec {
-                Some(s) if s > 0 => hold(&mut *q, s),
+                Some(s) if s > 0 => hold(&mut q, s),
                 _ => {
                     let wait = (BACKOFF_FIRST_SEC << q.strikes.min(4)).min(BACKOFF_MAX_SEC);
                     q.strikes += 1;
-                    hold(&mut *q, wait);
+                    hold(&mut q, wait);
                     rep.retry_after_sec = Some(wait);
                     if net_log() || q.strikes == 1 {
-                        log::info!("[net] {host} refused (HTTP {}): left alone {wait} s", rep.status);
+                        log::info!("[net] {host_at} refused (HTTP {}): left alone {wait} s", rep.status);
                     }
                 }
             }
         } else if rep.ok() {
             if let Some(why) = r.refused_if.as_ref().and_then(|f| f(&rep.body)) {
                 rep.error = why;
-                hold(&mut *q, REFUSED_HOLD_SEC);
+                hold(&mut q, REFUSED_HOLD_SEC);
             } else {
                 q.strikes = 0;
             }
         }
     }
-    sources::record_result(host, rep.ok(), &sources::redact_urls(&rep.error));
+    // the host's next request may go (its pace counts from this one's start), once a hold this answer asks for is set:
+    // released before, the next one went out to a server that had just said to wait
+    drop(slot);
+    sources::record_result(host_at, rep.ok(), &sources::redact_urls(&rep.error));
     if net_log() {
         let path = url::Url::parse(&r.url).map(|u| u.path().to_string()).unwrap_or_default();
         let what = if rep.ok() { "ok".to_string() } else { sources::redact_urls(&rep.error).chars().take(60).collect() };
@@ -1054,7 +1110,7 @@ async fn network(r: &Request, host: &str, merge: &str) -> Reply {
         f.retry_after_sec = rep.retry_after_sec;
         f.final_url = rep.final_url.clone();
         f.content_type = rep.content_type.clone();
-        return stale_or(r, f);
+        return stale_or(r, f).await;
     }
     if !r.no_store {
         store_cache_off(r, &rep).await;
@@ -1248,6 +1304,29 @@ pub mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // a background run's process with no app (Android): paused, a request waits before its host's queue until resumed
+    #[tokio::test]
+    async fn paused_requests_wait_for_the_resume() {
+        set_paused(true);
+        let w = tokio::spawn(until_resumed());
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(!w.is_finished());
+        set_paused(false);
+        tokio::time::timeout(Duration::from_secs(1), w).await.expect("resumed").unwrap();
+    }
+
+    // a redirect to a host that asked to be left alone is not followed
+    #[tokio::test]
+    async fn a_redirect_to_a_held_host_is_refused() {
+        let from = url::Url::parse("https://a.example/x").unwrap();
+        let to = url::Url::parse("https://held.example/y").unwrap();
+        host_state("held.example").q.lock().hold_until = Some(Instant::now() + Duration::from_secs(60));
+        let e = check_redirect(&from, &to, "a.example").await.unwrap_err();
+        assert!(e.contains("asked to wait"), "{e}");
+        host_state("held.example").q.lock().hold_until = None;
+        assert!(check_redirect(&from, &to, "a.example").await.is_ok());
+    }
 
     // e-Stat's appId (and any credential parameter) is neither in the cache key nor in the metadata written to disk
     #[test]

@@ -1323,7 +1323,8 @@
   "Your messages, and the Deepwater data Claude's tools read to answer them (markets, news, calendar, positioning, the page you have open, your trading journal), go to Anthropic. Claude has no other tool here: no web, no files, no orders. At most %1 tool calls a question.": "Vos messages, et les données de Deepwater que les outils de Claude lisent pour y répondre (marchés, actualité, calendrier, positionnement, la page ouverte, votre journal de trading), partent chez Anthropic. Claude n'a aucun autre outil ici : ni web, ni fichiers, ni ordres. Au plus %1 appels d'outils par question.",
   "How to install Claude Code": "Comment installer Claude Code",
   "Create a key on platform.claude.com": "Créer une clé sur platform.claude.com",
-  "Built by an older Deepwater that dated the values before they were published (look-ahead): build this data set again.": "Construit par une version antérieure de Deepwater qui datait les valeurs avant leur publication (look-ahead) : reconstruisez ce jeu de données."
+  "Built by an older Deepwater that dated the values before they were published (look-ahead): build this data set again.": "Construit par une version antérieure de Deepwater qui datait les valeurs avant leur publication (look-ahead) : reconstruisez ce jeu de données.",
+  "The model file is still in use: try again in a moment.": "Le fichier du modèle est encore utilisé : réessayez dans un instant."
 },
 "alerts": {
   "Forecast %1": "Attendu %1",
@@ -6049,6 +6050,7 @@
   "The check did not work.": "La vérification n'a pas abouti.",
   "The download was incomplete; try again.": "Le téléchargement est incomplet ; réessayez.",
   "The downloaded app is version %1, not %2.": "L'app téléchargée est en version %1, pas %2.",
+  "Deepwater %1 needs macOS %2 or later; this Mac has macOS %3. This version stays installed.": "Deepwater %1 demande macOS %2 ou une version ultérieure ; ce Mac a macOS %3. Cette version reste installée.",
   "The downloaded file could not be kept.": "Le fichier téléchargé n'a pas pu être conservé.",
   "The GitHub source is switched off in the Sources tab.": "La source GitHub est coupée dans l'onglet Sources.",
   "The installer could not be started; run %1 yourself.": "L'installateur n'a pas pu démarrer ; lancez %1 vous-même.",

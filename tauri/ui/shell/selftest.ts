@@ -10,7 +10,7 @@
 // The report {ok, platform, checks: [{name, ok, detail}], …} goes to the --selftest file (else
 // <profile>/data/selftest.json) through app.selftest.report, then the app quits by its normal exit, which must kill
 // the child it started (DW_SELFTEST_CHILD: its pid, to check); --selftest exits 1 when a check failed.
-import { call, inTauri, on, openWebLink } from '../core/ipc'
+import { call, inTauri, on, openWebLink, readPickedFile, writePickedFile } from '../core/ipc'
 import { hook } from '../core/page'
 
 type Check = { name: string; ok: boolean; detail?: unknown; skipped?: boolean }
@@ -68,8 +68,8 @@ export function selftestPdf(): Uint8Array {
 async function engines(os: string) {
   const bytes = selftestPdf()
   add('pdf.write', bytes.length > 0, `${bytes.length} bytes`)
-  const pdfjs = await import('pdfjs-dist')
-  const worker = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')   // the build the PDF viewer uses (PdfPanel)
+  const worker = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default
   if (!pdfjs.GlobalWorkerOptions.workerSrc) pdfjs.GlobalWorkerOptions.workerSrc = worker
   let png: Uint8Array | null = null
   try {
@@ -130,14 +130,23 @@ export async function runSelfTest() {
   }))
   await check('notification', async () => (await import('@tauri-apps/plugin-notification')).isPermissionGranted())
   await check('zoom', async () => { const { getCurrentWebview } = await import('@tauri-apps/api/webview'); await getCurrentWebview().setZoom(1); return 1 })
-  // the file system plugin reaches only the files the user picked in a dialog (no scope of its own in the capabilities):
-  // a file nobody picked is refused
+  // the page has no file system plugin permission, and the app's write_picked / read_picked reach only the files the
+  // user picked in a dialog: a file nobody picked is refused by all three
   await check('fs', async () => {
     const { tempDir, join } = await import('@tauri-apps/api/path')
     const f = await join(await tempDir(), `deepwater-selftest-${Date.now()}.txt`)
-    const wrote = await (await import('@tauri-apps/plugin-fs')).writeTextFile(f, 'x').then(() => true, () => false)
-    if (wrote) throw new Error(`${f} written: the page can write a file nobody picked`)
-    return `refused ${f}`
+    const ok = () => true, no = () => false
+    if (await (await import('@tauri-apps/plugin-fs')).writeTextFile(f, 'x').then(ok, no)) throw new Error(`${f} written by plugin-fs: the page can write a file nobody picked`)
+    if (await writePickedFile(f, 'x').then(ok, no)) throw new Error(`${f} written by write_picked: the page can write a file nobody picked`)
+    if (await readPickedFile(f).then(ok, no)) throw new Error(`${f} read by read_picked: the page can read a file nobody picked`)
+    // a file picked in a dialog (the app adds one to the scope for the self-test, as the dialog does): written and read back
+    const picked = hook('DW_SELFTEST_PICKED')
+    if (!picked) return `refused ${f}`
+    const text = `Deepwater picked ${Date.now()} é€`
+    await writePickedFile(picked, text)
+    const back = new TextDecoder().decode(await readPickedFile(picked))
+    if (back !== text) throw new Error(`${picked}: read back ${JSON.stringify(back)}, wrote ${JSON.stringify(text)}`)
+    return `refused ${f}; wrote and read back ${picked}`
   })
   const url = hook('DW_SELFTEST_OPEN')
   if (url) await check('openWebLink', () => openWebLink(url))

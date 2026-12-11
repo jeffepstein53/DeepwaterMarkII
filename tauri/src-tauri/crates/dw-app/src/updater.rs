@@ -522,6 +522,7 @@ async fn download(r: &Release, host: &str, part: &Path) -> Result<(u64, String),
     Ok((got, hex::encode(hash.finalize())))
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
@@ -597,6 +598,18 @@ fn put_in_place(dmg: &Path, r: &Release) -> Result<(), String> {
     if version != r.version {
         detach();
         return Err(trf("update", "The downloaded app is version %1, not %2.", &[if version.is_empty() { "?" } else { &version }, &r.version]));
+    }
+    // the new version may need a later macOS than this Mac's (4.1.3: macOS 13, the interface's WebKit): installed, it
+    // would not open; this version is kept
+    let min = regex::Regex::new(r"<key>LSMinimumSystemVersion</key>\s*<string>([^<]+)</string>").unwrap()
+        .captures(&plist).map(|c| c[1].trim().to_string()).unwrap_or_default();
+    let os = Command::new("/usr/sbin/sysctl").args(["-n", "kern.osproductversion"]).output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    if let (Some(need), Some(have)) = (version_tuple(&min), version_tuple(&os)) {
+        if have < need {
+            detach();
+            return Err(trf("update", "Deepwater %1 needs macOS %2 or later; this Mac has macOS %3. This version stays installed.", &[&r.version, &min, &os]));
+        }
     }
     // a copy outside an .app bundle, or one in a build folder (the next `tauri build` writes there): installs to
     // /Applications instead

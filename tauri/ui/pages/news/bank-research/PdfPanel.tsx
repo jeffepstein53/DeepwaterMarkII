@@ -5,8 +5,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type * as Pdfjs from 'pdfjs-dist'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { call, inTauri, openPath, openWebLink } from '../../../core/ipc'
+// pdf.js's legacy build: the modern one calls APIs WebKit has only since Safari 26 (Map.getOrInsertComputed,
+// Math.sumPrecise…), so no page rendered on iOS 18 nor macOS with Safari 18; the legacy one carries their polyfills
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import { call, inTauri, openPath, openWebLink, writePickedFile } from '../../../core/ipc'
 import { hook, useInterval } from '../../../core/page'
 import { isDefault, roles, map, useThemeRevision } from '../../../core/theme'
 import { research, typeLabel, type Bank, type Note } from '../../../api/banks'
@@ -18,7 +20,7 @@ import { tb } from './columns'
 
 // pdf.js (~440 KB) is loaded when the first note is opened, not with the page
 let pdfjsLoad: Promise<typeof Pdfjs> | null = null
-const loadPdfjs = () => (pdfjsLoad ??= import('pdfjs-dist').then((m) => { m.GlobalWorkerOptions.workerSrc = workerUrl; return m }, (e) => { pdfjsLoad = null; throw e }))
+const loadPdfjs = () => (pdfjsLoad ??= import('pdfjs-dist/legacy/build/pdf.mjs').then((m) => { m.GlobalWorkerOptions.workerSrc = workerUrl; return m }, (e) => { pdfjsLoad = null; throw e }))
 const PT2PX = 96 / 72
 /** iOS / iPadOS (an iPad's webview says Mac, but has a touch screen) */
 const isIOS = inTauri && (/iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1))
@@ -233,8 +235,8 @@ export function PdfPanel({ note, bank, onClose, scrollHook }: { note: Note; bank
         const dest = await save({ title: tb('Save PDF'), defaultPath, filters: [{ name: 'PDF', extensions: ['pdf'] }] })
         if (!dest) return
         try {
-          // Android's picker gives a content:// URI: written through plugin-fs (the file itself cannot be named by path)
-          if (/^content:\/\//.test(dest)) await (await import('@tauri-apps/plugin-fs')).writeFile(dest, dataRef.current)
+          // Android's picker gives a content:// URI: written by the app's write_picked (no path names the file)
+          if (/^content:\/\//.test(dest)) await writePickedFile(dest, dataRef.current)
           else await research.savePdf(note.id, dest)
         }
         catch { await message(tb('The PDF could not be saved to %1.', dest), { title: tb('Save PDF'), kind: 'warning' }) }

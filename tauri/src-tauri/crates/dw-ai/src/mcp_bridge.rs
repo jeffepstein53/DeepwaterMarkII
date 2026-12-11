@@ -186,13 +186,20 @@ async fn run_claude(args: &[&str]) -> (i32, String) {
     #[cfg(windows)]
     c.creation_flags(crate::engine::CREATE_NO_WINDOW); // no console window for ADD / REMOVE (the Qt app's QProcess)
     let Ok(child) = c.spawn() else { return (-1, tr("ai", "Claude Code could not start.")) };
+    let pid = child.id();
     match tokio::time::timeout(std::time::Duration::from_secs(30), child.wait_with_output()).await {
         Ok(Ok(o)) => {
             let mut s = String::from_utf8_lossy(&o.stdout).to_string();
             s.push_str(&String::from_utf8_lossy(&o.stderr));
             (o.status.code().unwrap_or(-1), s.trim().to_string())
         }
-        _ => (-1, String::new()),
+        _ => {
+            // timed out: its whole tree ended (Windows: node.exe under an npm claude.cmd)
+            if let Some(p) = pid.filter(|_| cfg!(windows)) {
+                dw_core::procs::kill_tree(p);
+            }
+            (-1, String::new())
+        }
     }
 }
 fn last_lines(s: &str, n: usize) -> String {

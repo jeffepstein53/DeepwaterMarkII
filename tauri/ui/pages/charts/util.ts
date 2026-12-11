@@ -3,7 +3,7 @@
 // fmtPct, esc, ticker, exchange, download, plus the timeframe helpers of lib/series.js and tx(), the display-time French
 // of texts built in English by the data layer (Rust).
 import { t, lang, fill, frContext } from '../../core/i18n'
-import { inTauri } from '../../core/ipc'
+import { inTauri, writePickedFile } from '../../core/ipc'
 
 /** QCoreApplication::translate("charts", …) */
 // Qt's disambiguated messages (translate("charts", text, comment)): i18n/fr.json keeps them under "text\u0004comment",
@@ -130,10 +130,7 @@ export async function download(name: string, content: string | Blob | Uint8Array
       const { save } = await import('@tauri-apps/plugin-dialog')
       const path = await save({ defaultPath: name })
       if (!path) return
-      const fs = await import('@tauri-apps/plugin-fs')
-      if (typeof content === 'string') await fs.writeTextFile(path, content)
-      else if (content instanceof Uint8Array) await fs.writeFile(path, content)
-      else await fs.writeFile(path, new Uint8Array(await content.arrayBuffer()))
+      await writePickedFile(path, content)
     } catch (e) { console.warn('[charts] download', e) }
     return
   }

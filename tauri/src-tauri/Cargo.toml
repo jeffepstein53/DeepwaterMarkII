@@ -66,6 +66,8 @@ dw-ios-platform = { path = "crates/dw-ios-platform" }
 dw-ai = { path = "crates/dw-ai" }
 # `Deepwater --complete-ml-references` (crates/dw-ml/src/runs.rs complete_references)
 dw-ml = { path = "crates/dw-ml" }
+# phones: the alerts' notifications shown from Rust (crates/dw-app/src/alerts.rs set_native)
+dw-app = { path = "crates/dw-app" }
 env_logger = "0.11"
 serde_json.workspace = true
 tokio.workspace = true

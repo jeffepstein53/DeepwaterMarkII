@@ -250,7 +250,10 @@ fn inside_root(e: &Engine, path: &str) -> bool {
     }
     let p = Path::new(path);
     let real = if p.exists() { p.canonicalize().ok() } else { Some(clean_path(p)) };
-    real.map(|r| r.starts_with(format!("{}/", e.root)) || r.to_string_lossy().starts_with(&format!("{}/", e.root))).unwrap_or(false)
+    // compared part by part, not as text: on Windows canonicalize gives `\\?\C:\…`, where neither "root/" as a path
+    // part nor as text ever matched, and every import of a custom indicator was refused
+    let root = Path::new(&e.root);
+    real.map(|r| r.starts_with(root) && r != root).unwrap_or(false)
 }
 fn clean_path(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();

@@ -757,12 +757,20 @@ pub async fn start(tries: u16) -> Result<u16, String> {
     token(); // the key file exists before the port answers
     PORT.store(port, Ordering::Relaxed);
     tokio::spawn(async move {
+        // a failing accept waits longer each time (up to 10 s) and is logged once per run of failures, not every 100 ms
+        let mut pause_ms = 100u64;
         loop {
             let (stream, _) = match listener.accept().await {
-                Ok(x) => x,
+                Ok(x) => {
+                    pause_ms = 100;
+                    x
+                }
                 Err(e) => {
-                    log::warn!("[charts] local API: {e}");
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    if pause_ms == 100 {
+                        log::warn!("[charts] local API: {e}");
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(pause_ms)).await;
+                    pause_ms = (pause_ms * 2).min(10_000);
                     continue;
                 }
             };

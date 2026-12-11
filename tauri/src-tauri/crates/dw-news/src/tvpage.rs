@@ -27,8 +27,24 @@ async fn start() -> Option<u16> {
     };
     let port = l.local_addr().ok()?.port();
     tokio::spawn(async move {
+        // a failing accept (out of file handles; iOS taking a suspended app's socket back) waits, longer each time: it
+        // was retried at once, a worker spinning at 100%
+        let mut pause_ms = 100u64;
         loop {
-            let Ok((mut s, peer)) = l.accept().await else { continue };
+            let (mut s, peer) = match l.accept().await {
+                Ok(x) => {
+                    pause_ms = 100;
+                    x
+                }
+                Err(e) => {
+                    if pause_ms == 100 {
+                        log::warn!("[squawk-tv] local player page: {e}");
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(pause_ms)).await;
+                    pause_ms = (pause_ms * 2).min(10_000);
+                    continue;
+                }
+            };
             if !peer.ip().is_loopback() {
                 continue;
             }

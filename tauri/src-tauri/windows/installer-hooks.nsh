@@ -15,3 +15,14 @@
     Delete "$INSTDIR\Uninstall.exe"
   ${EndIf}
 !macroend
+
+; Uninstall: the background daemon's login item (crates/dw-daemon/src/service.rs, HKCU Run "DeepwaterDaemon") goes
+; with the app; left there it pointed at the removed Deepwater.exe. Not on an update (/UPDATE): the new version keeps it.
+!macro NSIS_HOOK_PREUNINSTALL
+  ClearErrors
+  ${GetOptions} $CMDLINE "/UPDATE" $R0
+  ${If} ${Errors}
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "DeepwaterDaemon"
+  ${EndIf}
+  ClearErrors
+!macroend

@@ -30,7 +30,7 @@ Releases are published on GitHub for each `v*` tag, with one `SHA256SUMS.txt` ov
 
 | File | System |
 |---|---|
-| `Deepwater-X.Y.Z-macos.dmg` | macOS 11 or later, Apple silicon |
+| `Deepwater-X.Y.Z-macos.dmg` | macOS 13 or later, Apple silicon |
 | `Deepwater-X.Y.Z-win64-setup.exe` | Windows x86-64 (installs in `Program Files\Deepwater`) |
 | `Deepwater-X.Y.Z-win64.zip` | Windows x86-64, portable copy |
 | `Deepwater-X.Y.Z-linux.AppImage` (and a `.deb`) | Linux x86-64 |
