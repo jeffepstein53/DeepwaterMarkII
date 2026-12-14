@@ -298,8 +298,16 @@ fn view(key: &str, r: &Region) -> CropHealth {
     CropHealth { key: key.into(), name: r.name.clone(), year, week, from, to, vci, tci, vhi, vhi4, last_year, normal, years, rank, series }
 }
 
+/// The crop regions of the Geo tab's sites (public/geo/sites.json, the file the page reads: built in).
+fn site_regions() -> Vec<String> {
+    let v: serde_json::Value = serde_json::from_str(include_str!("../../../../public/geo/sites.json")).unwrap_or_default();
+    v.as_array().into_iter().flatten().filter_map(|s| s["vhp"].as_str().map(str::to_string)).collect()
+}
+
 pub async fn crops(a: CropsArgs) -> anyhow::Result<Crops> {
-    let mut keys: Vec<String> = a.regions.into_iter().filter(|k| parse_key(k).is_some()).collect();
+    // none asked (the background daemon): every crop region of the Geo tab's sites
+    let asked = if a.regions.is_empty() { site_regions() } else { a.regions };
+    let mut keys: Vec<String> = asked.into_iter().filter(|k| parse_key(k).is_some()).collect();
     keys.sort();
     keys.dedup();
     if keys.len() > MAX_REGIONS {
@@ -333,6 +341,14 @@ pub fn register(r: &mut Registry) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_sites_name_their_regions() {
+        let mut r = site_regions();
+        r.sort();
+        r.dedup();
+        assert!(r.len() >= 20 && r.len() <= MAX_REGIONS, "{}", r.len());
+        assert!(r.iter().all(|k| parse_key(k).is_some()));
+    }
 
     const PAGE: &[u8] = b"Mean data for USA  Province= 16: Iowa,  from 2025 to 2026, weekly; version='GC_current'<br>for   area with 'MAIZ' <br>\n\
 year,week, SMN,SMT,VCI,TCI, VHI<br>\n\

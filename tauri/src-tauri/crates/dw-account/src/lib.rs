@@ -1,10 +1,11 @@
 //! Account domain (the Qt app's src/account): the trading journal, statement importers (MT4 / MT5 HTML, cTrader and
 //! generic CSV), the live bridge sync (EA / cBot files), contract specifications and the statistics of the Track
-//! Record page. RPC methods `account.*` (ui/api/account.ts).
+//! Record page. RPC methods `account.*` (ui/api/account.ts). Also the Notes tab's notes (notes.rs, `notes.*`).
 pub mod bridge;
 pub mod contracts;
 pub mod importers;
 pub mod journal;
+pub mod notes;
 pub mod stats;
 
 use chrono::{Datelike, TimeZone, Utc};
@@ -419,6 +420,7 @@ fn picker_items() -> Vec<PickerItem> {
 }
 
 pub fn register(r: &mut Registry) {
+    notes::register(r); // the Notes tab (its own folder, nothing shared with the journal)
     // local inputs, not network sources (the Sources graph draws them as such)
     r.on_start(|| {
         // loaded at launch (a load problem is ready for the first visit), off the start: the window does not wait for a

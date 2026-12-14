@@ -237,7 +237,40 @@ pub async fn load(tf: Timeframe, refresh: bool) -> Strength {
     out.close = close;
     out.loaded_at = Some(Utc::now());
     cache().lock().data.insert(tf, out.clone());
+    dw_core::snapshot::save(&snapshot_name(tf), &out);
+    dw_core::events::emit("fxStrength", serde_json::json!({ "timeframe": tf, "done": true }));
     out
+}
+
+fn snapshot_name(tf: Timeframe) -> String {
+    format!("fxstrength-{}", TIMEFRAME_LABELS[tf.index()])
+}
+
+/// The strength for a page: the last data at once (from memory, else the one kept on disk by the last run or by the
+/// background daemon) while newer data loads in the background (event `fxStrength` {timeframe, done} when it is
+/// there); loaded now when there is none yet, or when `refresh` / `wait` asks for it.
+pub async fn serve(tf: Timeframe, refresh: bool, wait: bool) -> serde_json::Value {
+    let json = |s: &Strength| serde_json::to_value(s).unwrap_or_default();
+    if refresh || wait {
+        return json(&load(tf, refresh).await);
+    }
+    let (_, _, refresh_sec) = tf.spec();
+    let now = cache().lock().data.get(&tf).cloned();
+    let shown = match now {
+        Some(s) if s.loaded_at.map(|t| (Utc::now() - t).num_seconds() < refresh_sec).unwrap_or(false) => return json(&s),
+        Some(s) if !s.times.is_empty() => Some(json(&s)),
+        Some(_) => None,
+        None => dw_core::snapshot::load(&snapshot_name(tf)).map(|(_, v)| v).filter(|v| v["times"].as_array().map(|a| !a.is_empty()).unwrap_or(false)),
+    };
+    match shown {
+        Some(v) => {
+            dw_core::snapshot::refresh_once(&snapshot_name(tf), async move {
+                load(tf, true).await;
+            });
+            v
+        }
+        None => json(&load(tf, false).await),
+    }
 }
 
 #[cfg(test)]

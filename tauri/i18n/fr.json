@@ -1335,7 +1335,8 @@
   "This is how a figure is announced when it is published.": "Voici comment un chiffre est annoncé quand il est publié."
 },
 "app": {
-  "Deepwater is already open on this computer. Look for its window in the taskbar.": "Deepwater est déjà ouvert sur cet ordinateur. Cherchez sa fenêtre dans la barre des tâches."
+  "Deepwater is already open on this computer. Look for its window in the taskbar.": "Deepwater est déjà ouvert sur cet ordinateur. Cherchez sa fenêtre dans la barre des tâches.",
+  "Space %1": "Espace %1"
 },
 "backup": {
   "The folder %1 cannot be written.": "Impossible d'écrire dans le dossier %1.",
@@ -3627,6 +3628,12 @@
   "the open interest: its %n day(s)\u0005one": "l’open interest : son %n jour",
   "Depth perp.": "Profondeur perp."
 },
+"drawer": {
+  "Close %1": "Fermer %1",
+  "Drag to change the width": "Faites glisser pour changer la largeur",
+  "Drag to the left or right edge": "Faites glisser vers le bord gauche ou droit",
+  "NOTES": "NOTES"
+},
 "economy": {
   "Held the deposit facility rate at %1": "Taux de dépôt maintenu à %1",
   "Raised the deposit facility rate by %1bp to %2": "Taux de dépôt relevé de %1bp à %2",
@@ -4610,7 +4617,12 @@
   "Zoom in": "Zoom avant",
   "Zoom out": "Zoom arrière",
   "Widget panel of your own tab (edit mode)": "Volet des widgets de votre onglet (mode édition)",
-  "Claude window (chat)": "Fenêtre Claude (discussion)"
+  "Claude window (chat)": "Fenêtre Claude (discussion)",
+  "Close the framed half (split view) or the space": "Fermer la moitié encadrée (vue divisée) ou l'espace",
+  "Close the framed half (split view) or the space, otherwise quit": "Fermer la moitié encadrée (vue divisée) ou l'espace, sinon quitter",
+  "New space": "Nouvel espace",
+  "Next space": "Espace suivant",
+  "Previous space": "Espace précédent"
 },
 "nav": {
   "Global": "Global",
@@ -4687,7 +4699,9 @@
   "Industrial activity seen from space: the NO2 that factories and power plants give off over 22 industrial regions, day by day, against a year earlier.": "L'activité industrielle vue de l'espace : le NO2 que rejettent usines et centrales au-dessus de 22 régions industrielles, jour par jour, comparé à un an plus tôt.",
   "The history of sea traffic since 2019: ships through the 28 chokepoints, the world's port calls and Russia's tanker exports, replayed on a globe with a monthly heat map.": "L'historique du trafic maritime depuis 2019 : navires passés par les 28 détroits stratégiques, escales dans les ports du monde et exportations russes par pétrolier, rejoués sur un globe avec une carte de chaleur mensuelle.",
   "The world of raw materials: where commodities come from, their live prices, the health of the crops seen from space, and the sea lanes of container ships and tankers.": "Le monde des matières premières : d'où elles viennent, leurs prix en direct, la santé des cultures vue de l'espace, et les routes maritimes des porte-conteneurs et des pétroliers.",
-  "Widgets": "Widgets"
+  "Widgets": "Widgets",
+  "Notes": "Notes",
+  "Your notes, written block by block: paragraphs of text and drawings made with the mouse, a pen or a finger.": "Vos notes, écrites bloc par bloc : des paragraphes de texte et des dessins faits à la souris, au stylet ou au doigt."
 },
 "news": {
   "United States": "États-Unis",
@@ -4945,6 +4959,46 @@
   "Same figure from a second source: %1.": "Même chiffre chez une deuxième source : %1.",
   "English → French translation is not available on this device. Showing the original English.": "Traduction anglais → français indisponible sur cet appareil. Texte anglais d'origine affiché."
 },
+"notes": {
+  "+ NEW NOTE": "+ NOUVELLE NOTE",
+  "✎ DRAW": "✎ DESSINER",
+  "‹ NOTES": "‹ NOTES",
+  "A paragraph of text": "Un paragraphe de texte",
+  "ADD A BLOCK": "AJOUTER UN BLOC",
+  "Add a block below": "Ajouter un bloc dessous",
+  "Choose a note on the left.": "Choisissez une note à gauche.",
+  "CLEAR": "EFFACER",
+  "Clear the drawing (↶ brings it back)": "Effacer le dessin (↶ le ramène)",
+  "Colour": "Couleur",
+  "Delete": "Supprimer",
+  "Delete the note": "Supprimer la note",
+  "DELETE?": "SUPPRIMER ?",
+  "DONE": "OK",
+  "Drag to change the height": "Faites glisser pour changer la hauteur",
+  "Drag to move, click for the menu": "Faites glisser pour déplacer, cliquez pour le menu",
+  "Draw here": "Dessinez ici",
+  "Draw with the finger": "Dessiner au doigt",
+  "Draw with the mouse, a pen or a finger": "Dessiner à la souris, au stylet ou au doigt",
+  "Drawing": "Dessin",
+  "Edited %1": "Modifiée le %1",
+  "ERASER": "GOMME",
+  "Eraser: takes away the strokes it touches": "Gomme : enlève les traits qu'elle touche",
+  "Move down": "Descendre",
+  "Move up": "Monter",
+  "No note yet.": "Aucune note pour l'instant.",
+  "Not saved: Deepwater will try again with your next change": "Non enregistrée : Deepwater réessaiera à votre prochaine modification",
+  "NOTES": "NOTES",
+  "Tap ✎ DRAW, then draw with your finger": "Touchez ✎ DESSINER, puis dessinez au doigt",
+  "Text": "Texte",
+  "The notes could not be read: %1": "Les notes n'ont pas pu être lues : %1",
+  "TURN INTO": "TRANSFORMER EN",
+  "Type \"/\" for the kinds of block": "Tapez « / » pour les types de bloc",
+  "Undo (%1)": "Annuler (%1)",
+  "Untitled": "Sans titre",
+  "Width": "Épaisseur",
+  "Write notes and draw diagrams, block by block.": "Prenez des notes et dessinez des schémas, bloc par bloc.",
+  "Write, or type \"/\" for a drawing": "Écrivez, ou tapez « / » pour un dessin"
+},
 "options": {
   "Settings…": "Réglages…",
   "DATA": "DONNÉES",
@@ -5017,7 +5071,10 @@
   "IN THE BACKGROUND": "EN ARRIÈRE-PLAN",
   "A light background process started with your session: no window, about 45 MB, asleep between refreshes. It records the calendar's results, the news (their images and their translation, ready when you open the feed) and the central banks while Deepwater is closed, and stops while it is open.": "Un processus léger lancé avec votre session : sans fenêtre, environ 45 Mo, en sommeil entre deux mises à jour. Il enregistre les résultats du calendrier, les actualités (leurs images et leur traduction, prêtes à l'ouverture du fil) et les banques centrales quand Deepwater est fermé, et s'arrête quand il est ouvert.",
   "When the phone allows it (about every 30 minutes, more often for the apps you use most), Deepwater fetches the calendar, the news (their images, and their translation on iPhone) and the central banks in the background.": "Quand le téléphone le permet (environ toutes les 30 minutes, plus souvent pour les applications que vous utilisez le plus), Deepwater récupère le calendrier, les actualités (leurs images, et leur traduction sur iPhone) et les banques centrales en arrière-plan.",
-  "Minimize": "Réduire"
+  "Minimize": "Réduire",
+  "Show the side drawer": "Afficher le tiroir latéral",
+  "SIDE DRAWER": "TIROIR LATÉRAL",
+  "Tools at the edge of the window, over whatever page is shown: Notes for now. A click on a handle opens its tool. In edit mode (the pencil), drag the handles to the left or right edge.": "Des outils au bord de la fenêtre, par-dessus la page affichée : les Notes pour l'instant. Un clic sur une poignée ouvre son outil. En mode édition (le crayon), faites glisser les poignées vers le bord gauche ou droit."
 },
 "positioning": {
   "Commercials": "Commerciaux",

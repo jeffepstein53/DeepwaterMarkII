@@ -8,8 +8,10 @@
 //!   Zoom in / Zoom out / Actual size (Cmd+= / Cmd+- / Cmd+0), Help › Deepwater documentation (F1). Its items reach the
 //!   interface as the event `app.menu` {id}; elsewhere the interface's own keyboard shortcuts do the same (no menu bar in
 //!   the window). Those keys are the defaults: the interface gives the items the user's own (Options › Keymap,
-//!   ui/shell/keymap.ts) with the `menu_keys` command. Deepwater › Quit (Cmd+Q) quits, except while the window is split in two panes (the interface says so
-//!   with the `split_view` command): it then closes the focused pane (`app.menu` {id: "close-pane"}, ui/App.tsx).
+//!   ui/shell/keymap.ts) with the `menu_keys` command. View › New space (Cmd+N) makes a space (ui/shell/spaces.ts).
+//!   Deepwater › Quit (Cmd+Q) quits, except while the window is split in two panes or has several spaces (the interface
+//!   says so with the `split_view` command): it then closes the focused pane, else the space shown (`app.menu`
+//!   {id: "close-pane"}, ui/App.tsx).
 //! - a click on a system notification brings the window forward and opens the notification's page (event
 //!   `app.notification.clicked` {page}; the Qt app's Alerts::openRequested).
 //! - at quit: the children are killed, the quit hooks run, the MCP connection file is removed when it is this
@@ -33,7 +35,8 @@ async fn rpc(method: String, args: Option<serde_json::Value>, bg: Option<String>
     dw_core::rpc::call_tagged(&method, args.unwrap_or(serde_json::Value::Null), bg).await
 }
 
-/// The window split in two panes (ui/App.tsx): the menu's Quit (Cmd+Q) closes the focused pane instead of quitting.
+/// The window split in two panes, or with several spaces (ui/App.tsx): the menu's Quit (Cmd+Q) closes the focused pane
+/// or the space shown instead of quitting.
 static SPLIT_VIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[tauri::command]
@@ -421,6 +424,7 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
     let settings = item("settings", tr("options", "Settings…"), "CmdOrCtrl+,")?;
     let quit = item("quit", tr("options", "Quit Deepwater"), "CmdOrCtrl+Q")?;
     let split = item("split", tr("options", "Split view"), "CmdOrCtrl+B")?;
+    let new_space = item("new-space", tr("keymap", "New space"), "CmdOrCtrl+N")?;
     let zoom_in = item("zoom-in", tr("options", "Zoom in"), "CmdOrCtrl+=")?;
     let zoom_out = item("zoom-out", tr("options", "Zoom out"), "CmdOrCtrl+-")?;
     let zoom_reset = item("zoom-reset", tr("options", "Actual size"), "CmdOrCtrl+0")?;
@@ -439,20 +443,20 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
         &PredefinedMenuItem::copy(app, None)?, &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,
     ])?;
     let view = Submenu::with_items(app, tr("options", "View"), true, &[
-        &split, &sep()?, &zoom_in, &zoom_out, &zoom_reset,
+        &split, &new_space, &sep()?, &zoom_in, &zoom_out, &zoom_reset,
         &sep()?, &PredefinedMenuItem::fullscreen(app, None)?,
     ])?;
     let window = Submenu::with_items(app, "Window", true, &[&claude, &sep()?, &minimize, &PredefinedMenuItem::maximize(app, None)?])?;
     let help = Submenu::with_items(app, tr("help", "Help"), true, &[&help_item])?;
     let _ = MENU_ITEMS.set(
-        [settings.clone(), quit.clone(), split.clone(), zoom_in.clone(), zoom_out.clone(), zoom_reset.clone(), help_item.clone(), claude.clone()]
+        [settings.clone(), quit.clone(), split.clone(), new_space.clone(), zoom_in.clone(), zoom_out.clone(), zoom_reset.clone(), help_item.clone(), claude.clone()]
             .into_iter()
             .map(|i| (i.id().0.clone(), i))
             .collect(),
     );
     app.set_menu(Menu::with_items(app, &[&app_menu, &edit, &view, &window, &help])?)?;
     app.on_menu_event(|app, e| {
-        // Quit: the normal exit (children killed, quit hooks run), or the split view's focused pane closed
+        // Quit: the normal exit (children killed, quit hooks run), or the split view's focused pane / the space closed
         if e.id().0 == "quit" && !SPLIT_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
             app.exit(0);
             return;

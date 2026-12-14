@@ -104,11 +104,16 @@ pub fn register(r: &mut Registry) {
         technical::start();
         Ok(())
     });
+    // the background daemon: a whole scan, waited for (its snapshot is what the app opens on)
+    r.method("technical.run", |_: Value| async {
+        technical::run().await;
+        Ok(())
+    });
     // ---------------------------------------------------------------- trend bias (Bias widgets)
     r.method("bias.tot", |a: Value| async move { Ok(tot::state(a["force"].as_bool().unwrap_or(false))) });
     r.method("bias.seasonality", |a: Value| async move { Ok(seasonbias::state(a["force"].as_bool().unwrap_or(false))) });
     r.method("bias.trend", |a: Value| async move { Ok(trend::state(a["force"].as_bool().unwrap_or(false))) });
-    r.method("technical.state", |_: Value| async { Ok(technical::state()) });
+    r.method("technical.state", |_: Value| async { Ok(technical::state_shown()) });
     r.method("technical.read", |a: Symbol| async move { Ok(technical::read_one(&a.symbol).await) });
     r.method("technical.volumeSources", |a: Symbol| async move { Ok(technical::volume_sources(&a.symbol)) });
     r.method("technical.proxies", |_: Value| async { Ok(technical::proxy_tickers()) });

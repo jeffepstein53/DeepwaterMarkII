@@ -194,7 +194,7 @@ pub fn register(r: &mut Registry) {
     // ---------------------------------------------------------------------------------------- central banks
     r.method("centralbanks.list", |_: J| async {
         banks::ensure_loaded();
-        Ok(banks::banks().iter().map(banks::view).collect::<Vec<_>>())
+        Ok(banks::shown())
     });
     // the loaders started or kept to their paces, with no answer (the app's background keeps the odds fresh with it)
     r.method("centralbanks.ensure", |_: J| async {
@@ -203,7 +203,7 @@ pub fn register(r: &mut Registry) {
     });
     r.method("centralbanks.get", |a: KeyArg| async move {
         banks::ensure_loaded();
-        Ok(banks::bank(&a.key).map(|b| banks::view(&b)))
+        Ok(banks::shown_one(&a.key))
     });
     r.method("centralbanks.setActive", |a: OwnerActive| async move {
         banks::set_active(&a.owner, a.active);

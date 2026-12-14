@@ -166,6 +166,9 @@ struct Id {
 #[serde(default)]
 struct Ttl {
     ttl: Option<u64>,
+    /// wait for a fresh index rather than answer with the last one (the background daemon)
+    #[serde(default)]
+    wait: bool,
 }
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -267,8 +270,8 @@ pub fn register(r: &mut Registry) {
     r.method("cot.marketForSymbol", |a: Symbol| async move { Ok(cot::market_for_symbol(&a.symbol).cloned()) });
 
     // ---------------------------------------------------------------- risk index
-    r.method("risk.index", |a: Ttl| async move { Ok(risk::load(a.ttl.unwrap_or(1800)).await) });
-    r.method("risk.current", |_: Value| async { Ok(risk::current()) });
+    r.method("risk.index", |a: Ttl| async move { Ok(risk::index(a.ttl.unwrap_or(1800), a.wait).await) });
+    r.method("risk.current", |_: Value| async { Ok(risk::current().map(|d| serde_json::to_value(d).unwrap_or_default()).or_else(|| risk::snapshot())) });
     // the regime bias (a widget): the composite's regime and each major's measured sensitivity to it
     r.method("bias.liquidity", |a: Value| async move { Ok(liquidity::state(a["force"].as_bool().unwrap_or(false))) });
     r.method("bias.positioning", |a: Value| async move { Ok(cotbias::state(a["force"].as_bool().unwrap_or(false))) });

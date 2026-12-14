@@ -40,8 +40,18 @@ pub fn started() {
     s.v.insert("pid".into(), json!(std::process::id()));
     s.v.insert("started".into(), now());
     s.v.insert("running".into(), json!(true));
+    s.v.remove("standby");
     s.v.remove("stopped");
     s.v.remove("reason");
+    save(&mut s);
+}
+
+/// The desktop daemon waits for the app to close.
+pub fn standby() {
+    let mut s = st().lock();
+    s.v.insert("pid".into(), json!(std::process::id()));
+    s.v.insert("running".into(), json!(false));
+    s.v.insert("standby".into(), json!(true));
     save(&mut s);
 }
 

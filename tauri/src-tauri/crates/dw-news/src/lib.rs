@@ -44,6 +44,9 @@ struct WeekArgs {
     /// Any day of the week (YYYY-MM-DD); default: this week. Or an offset in weeks from this week.
     week: Option<NaiveDate>,
     offset: Option<i64>,
+    /// load the week now rather than answer from its file (the background daemon)
+    #[serde(default)]
+    wait: bool,
 }
 #[derive(Deserialize)]
 struct Key {
@@ -197,7 +200,11 @@ pub fn register(r: &mut Registry) {
             (None, Some(o)) => cur + Duration::days(7 * o),
             _ => cur,
         };
-        calendar::load(w).await;
+        if a.wait {
+            calendar::load(w).await;
+        } else {
+            calendar::load_shown(w).await;
+        }
         Ok(week_view(w))
     });
     r.method("calendar.cached", |a: WeekArgs| async move {

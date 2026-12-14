@@ -330,8 +330,42 @@ pub async fn load(ttl: u64) -> RiskData {
     let mut d = tokio::task::spawn_blocking(move || compute(&inp, today)).await.unwrap_or_default();
     d.updated = Some(Utc::now());
     *state().lock() = Some(d.clone());
+    if d.value.is_some() {
+        dw_core::snapshot::save(SNAPSHOT, &d);
+    }
     dw_core::events::emit("risk", serde_json::json!({}));
     d
+}
+
+const SNAPSHOT: &str = "risk";
+
+/// The index for a page: the last one at once (from memory, else the one kept on disk by the last run or by the
+/// background daemon) while a newer one is computed in the background (event `risk` when it is there); computed now
+/// only when there is none yet, or when `wait` asks for it.
+pub async fn index(ttl: u64, wait: bool) -> serde_json::Value {
+    let fresh = |d: &RiskData| d.updated.map(|u| (Utc::now() - u).num_seconds() < ttl as i64).unwrap_or(false);
+    let now = state().lock().clone();
+    let shown = match now {
+        Some(d) if fresh(&d) => return serde_json::to_value(d).unwrap_or_default(),
+        Some(d) if !wait && d.value.is_some() => Some(serde_json::to_value(d).unwrap_or_default()),
+        Some(_) => None,
+        None if !wait => snapshot(),
+        None => None,
+    };
+    match shown {
+        Some(v) => {
+            dw_core::snapshot::refresh_once("risk", async move {
+                load(ttl).await;
+            });
+            v
+        }
+        None => serde_json::to_value(load(ttl).await).unwrap_or_default(),
+    }
+}
+
+/// The index kept on disk (the last run's, or the daemon's), as a page reads it.
+pub fn snapshot() -> Option<serde_json::Value> {
+    dw_core::snapshot::load(SNAPSHOT).map(|(_, v)| v).filter(|v| v.get("value").map(|x| !x.is_null()).unwrap_or(false))
 }
 
 /// The last computed data, without loading.

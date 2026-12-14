@@ -10,7 +10,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState, Component, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { PageContext, appVisible, onAppVisible } from '../core/page'
-import { installTouch, touchPageShown } from '../core/touch'
+import { installTouch, touchPageShown, mobileOs } from '../core/touch'
 import { t } from '../core/i18n'
 import { call, withBackground } from '../core/ipc'
 import { pageComponent, hasPage, preloadPage, pageSettled } from './registry'
@@ -32,28 +32,35 @@ function Placeholder({ id }: { id: string }) {
   return <div className="dw-placeholder">{s && p ? `${subLabel(TABS[p.main], s)} — ${subDescription(s)}` : id}</div>
 }
 
-/** Measured on the Qt app (2026-11-19, fresh profile): the pages with the most requests on their first show. */
+/** Measured on the Qt app (2026-11-19, fresh profile): the pages with the most requests on their first show. Phones
+ *  build these only (memory). */
 export const PRELOAD_PAGES = ['global/overview', 'market/technical-heatmap', 'economy/rates', 'economy/macro', 'market/fundamental-heatmap',
   'global/session-recap', 'market/markets-watch', 'news/bank-research']
+/** On a computer, then the other pages whose data the background daemon keeps ready (their first visit is then as
+ *  quick as a tab switch): a trading terminal opens with every data page built. */
+const PRELOAD_MORE = ['news/calendar', 'news/news-feed', 'positioning/risk-sentiment', 'positioning/cot', 'positioning/bank-positioning',
+  'market/seasonality', 'news/squawk', 'positioning/retail-sentiment', 'global/market-hours']
 
 let mountHidden: ((id: string) => void) | null = null
 const mounted = new Set<string>()
 let preloadGen = 0
-/** Builds the preload pages hidden, one every 1.5 s, starting after `delayMs` (a new call restarts the chain). */
-export function schedulePreloads(delayMs: number) {
+/** Builds the preload pages hidden, one every `stepMs`, starting after `delayMs` (a new call restarts the chain):
+ *  `first` (the pages of the other spaces), then PRELOAD_PAGES, then on a computer PRELOAD_MORE. */
+export function schedulePreloads(delayMs: number, stepMs = 1500, first: string[] = []) {
   const gen = ++preloadGen
   let i = 0
+  const pages = [...new Set([...first, ...PRELOAD_PAGES, ...(mobileOs() ? [] : PRELOAD_MORE)])]
   const next = () => {
     if (gen !== preloadGen) return
     // the window out of sight (minimised, an app in the background): the next page waits for it to come back
     if (!appVisible()) { const off = onAppVisible(() => { if (appVisible()) { off(); setTimeout(next, 1500) } }); return }
-    while (i < PRELOAD_PAGES.length) {
-      const id = PRELOAD_PAGES[i++]
+    while (i < pages.length) {
+      const id = pages[i++]
       if (!hasPage(id) || mounted.has(id) || pageHidden(id)) continue   // already built (visited): it loaded when shown; hidden by the user
       preloadPage(id).then(() => {
         if (gen !== preloadGen) return
         if (!mounted.has(id)) withBackground(id, () => flushSync(() => mountHidden?.(id)))
-        setTimeout(next, 1500)   // one page per step
+        setTimeout(next, stepMs)   // one page per step
       })
       return
     }

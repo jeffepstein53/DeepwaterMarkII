@@ -1,6 +1,6 @@
 // Options (gear, Cmd+, and macOS's Deepwater › Settings…): the Qt app's OptionsDialog, in categories chosen in a
 // sidebar on the left (a row of tabs under the title on a phone):
-//   GENERAL     language, menu (classic header or always the ☰ accordion: setting `ui.menu`)
+//   GENERAL     language, menu (classic header or always the ☰ accordion: setting `ui.menu`), the side drawer (`ui.drawer`)
 //   APPEARANCE  theme (each card drawn in its own theme's colours), zoom
 //   DATA        data kept fresh in the background and while the app is closed (the daemon), the daily backup
 //   ALERTS      system notifications
@@ -111,6 +111,7 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
   const card = (on: boolean): React.CSSProperties => ({ borderColor: on ? c.accent : undefined, background: on ? c.accentDim : undefined, color: on ? c.accent : undefined })
   useSetting('ui.keymap', null)   // the zoom's keys below follow the keymap
   const [menuMode, setMenuMode] = useSetting<string>('ui.menu', 'classic')
+  const [drawerOn, setDrawerOn] = useSetting<boolean>('ui.drawer', false)
   const zoomKeys = (['zoom.in', 'zoom.out', 'zoom.reset'] as const).map((id) => keysOf(id)[0]).filter(Boolean).map(keyLabel)
   const zoomHint = zoomKeys.length ? otr('Size of the whole interface (%1).', zoomKeys.join(' / ')) : otr('Size of the whole interface.')
   const b = backup.data
@@ -185,6 +186,8 @@ export function OptionsDialog({ onClose }: { onClose: () => void }) {
                   })}
                 </div>
               </>}
+              <div className="opt-section">{section(otr('SIDE DRAWER'), otr('Tools at the edge of the window, over whatever page is shown: Notes for now. A click on a handle opens its tool. In edit mode (the pencil), drag the handles to the left or right edge.'))}</div>
+              {toggle(otr('Show the side drawer'), drawerOn, () => setDrawerOn(!drawerOn))}
             </> : null}
             {shown === 'appearance' ? <>
               <div className="opt-section">{section(otr('THEME'), otr('Colours of the whole application. Hover a theme for its description.'))}</div>

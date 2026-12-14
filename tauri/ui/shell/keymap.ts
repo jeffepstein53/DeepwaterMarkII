@@ -37,7 +37,11 @@ export const ACTIONS: Action[] = [
   { id: 'sub.next', label: () => kt('Next sub-tab'), defaults: ['Mod+]'] },
   { id: 'sub.prev', label: () => kt('Previous sub-tab'), defaults: ['Mod+['] },
   { id: 'split', label: () => kt('Split view'), defaults: ['Mod+B'], menu: 'split' },
-  { id: 'close-pane', label: () => (macMenu ? kt('Close the framed half (split view), otherwise quit') : kt('Close the framed half (split view)')), defaults: ['Mod+Q'], menu: 'quit' },
+  { id: 'close-pane', label: () => (macMenu ? kt('Close the framed half (split view) or the space, otherwise quit') : kt('Close the framed half (split view) or the space')), defaults: ['Mod+Q'], menu: 'quit' },
+  // the arrows are not in the menu: a menu key would take ⌘← / ⌘→ from the text fields (start / end of the line)
+  { id: 'space.new', label: () => kt('New space'), defaults: ['Mod+N'], menu: 'new-space' },
+  { id: 'space.next', label: () => kt('Next space'), defaults: ['Mod+Right'] },
+  { id: 'space.prev', label: () => kt('Previous space'), defaults: ['Mod+Left'] },
   { id: 'widgets', label: () => kt('Widget panel of your own tab (edit mode)'), defaults: ['Mod+W'] },
   { id: 'claude', label: () => kt('Claude window (chat)'), defaults: ['Mod+M'], menu: 'claude' },
   { id: 'options', label: () => kt('Options'), defaults: ['Mod+,'], menu: 'settings' },

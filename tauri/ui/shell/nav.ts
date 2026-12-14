@@ -47,6 +47,9 @@ export const TABS: MainTab[] = [
       { id: 'track-record', label: 'Track Record', description: "Your trading journal: statistics, drawdown, streaks, an MT4, MT5 and cTrader sync." },
       { id: 'risk-calculator', label: 'Risk Calculator', description: "Position size, risk in currency and risk / reward computed before you enter." },
   ] },
+  { id: 'notes', label: 'Notes', subs: [
+      { id: 'notes', label: 'Notes', description: "Your notes, written block by block: paragraphs of text and drawings made with the mouse, a pen or a finger." },
+  ] },
   { id: 'data', label: 'Data', subs: [
       { id: 'macro-data', label: 'Macro data', description: "Every economic fact Deepwater records, real or forecast, linked in chains per indicator." },
       { id: 'technical-data', label: 'Technical data', description: "Market bars of the pairs you record, on the timeframes and from the day you choose, with their indicators, for machine learning." },

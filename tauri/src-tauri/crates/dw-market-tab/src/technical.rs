@@ -422,7 +422,56 @@ pub fn start() {
             emit_progress();
         });
         futures::future::join_all(futs).await;
+        if scan().lock().generation == gen {
+            dw_core::snapshot::save(SNAPSHOT, &state());
+        }
     });
+}
+
+/// A scan run to its end (the background daemon: the snapshot below written when it returns).
+pub async fn run() {
+    start();
+    while scan().lock().pending > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+}
+
+const SNAPSHOT: &str = "technical-scan";
+
+/// The reads of the last full scan kept on disk (the last run's, or the background daemon's), by symbol.
+fn kept() -> &'static HashMap<String, serde_json::Value> {
+    static K: OnceLock<HashMap<String, serde_json::Value>> = OnceLock::new();
+    K.get_or_init(|| {
+        let Some((_, v)) = dw_core::snapshot::load(SNAPSHOT) else { return HashMap::new() };
+        v["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|it| it["loaded"].as_bool() == Some(true))
+            .filter_map(|it| Some((it["ins"]["symbol"].as_str()?.to_string(), it.clone())))
+            .collect()
+    })
+}
+
+/// The scan for a page: each instrument's read of this run, or, until it is computed, the one the last scan kept (the
+/// page shows every row at once; the rows are replaced one by one as the scan goes: events `technical`).
+pub fn state_shown() -> serde_json::Value {
+    let mut v = serde_json::to_value(state()).unwrap_or_default();
+    let kept = kept();
+    if kept.is_empty() {
+        return v;
+    }
+    if let Some(items) = v.get_mut("items").and_then(|x| x.as_array_mut()) {
+        for it in items.iter_mut() {
+            if it["loaded"].as_bool() == Some(true) {
+                continue;
+            }
+            if let Some(k) = it["ins"]["symbol"].as_str().and_then(|s| kept.get(s)) {
+                *it = k.clone();
+            }
+        }
+    }
+    v
 }
 
 #[derive(Serialize)]

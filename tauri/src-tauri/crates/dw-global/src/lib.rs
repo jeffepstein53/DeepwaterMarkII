@@ -41,6 +41,9 @@ struct FxArgs {
     timeframe: fxstrength::Timeframe,
     #[serde(default)]
     refresh: bool,
+    /// wait for fresh data rather than answer with the last (the background daemon)
+    #[serde(default)]
+    wait: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,7 +73,7 @@ pub fn register(r: &mut Registry) {
         Ok(sessions::day(day, zone))
     });
     r.method("sessions.countdown", |a: Secs| async move { Ok(sessions::countdown(a.secs)) });
-    r.method("fxStrength.load", |a: FxArgs| async move { Ok(fxstrength::load(a.timeframe, a.refresh).await) });
+    r.method("fxStrength.load", |a: FxArgs| async move { Ok(fxstrength::serve(a.timeframe, a.refresh, a.wait).await) });
     r.method("fxStrength.info", |_: Value| async {
         Ok(json!({ "currencies": fxstrength::CURRENCIES, "timeframes": fxstrength::TIMEFRAME_LABELS, "pairs": fxstrength::pairs() }))
     });

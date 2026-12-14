@@ -6,8 +6,8 @@
 //! stories' images and, when it is read in French, their translations (dw-news preload.rs). It writes the same files and HTTP disk cache the
 //! app reads, so whatever it fetched is shown at once. Each service keeps its own idle pace (the calendar's actuals
 //! just after each release, the wire's feeds every 10–30 min…); between them the process sleeps.
-//! It runs only while the app is closed: it ends within a second of the app taking its instance lock, and the app
-//! starts it again as it quits (two processes never write the same files). Settings are read-only in it.
+//! It works only while the app is closed: within a second of the app taking its instance lock it stops and waits, in
+//! standby, for it to close (two processes never write the same files), then starts afresh ([`run_desktop`]). Settings are read-only in it.
 //!
 //! Phones: no process may stay. iOS grants the app short background runs (BGAppRefreshTask), Android runs a
 //! WorkManager job in a process of its own (`:refresh`); each run is one [`refresh_pass`] within the time granted.
@@ -20,6 +20,7 @@ pub mod status;
 use dw_core::{rpc, settings, Registry};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
+
 
 pub const SETTING: &str = "data.daemon";
 
@@ -36,6 +37,11 @@ pub fn add_data(r: &mut Registry) {
     dw_news::register(r);
     dw_economy::register(r);
     dw_positioning::register(r);
+    // the currency strength and the technical scan: their last results are what the app opens on (snapshots)
+    dw_global::register(r);
+    dw_market_tab::register(r);
+    // Geo's stores (crop health, chokepoints' traffic, exports)
+    dw_geo::register(r);
 }
 pub fn registry() -> Registry {
     let mut r = Registry::new();
@@ -64,28 +70,93 @@ pub fn app_running() -> bool {
 /// the data domains, so the app and the daemon fetch the same way (same caches, same paces, same sources' switches).
 struct Job {
     name: &'static str,
-    method: &'static str,
-    /// its arguments, given the time it has
-    args: fn(Duration) -> Value,
+    /// its RPC calls (method, arguments), made in turn, given the time it has
+    calls: fn(Duration) -> Vec<(&'static str, Value)>,
     every: u64,
     /// the longest it may take on the desktop (seconds)
     limit: u64,
+    /// also in a phone's short background run (a long job would hold the shared Yahoo queue past its budget)
+    phone: bool,
 }
+fn one(method: &'static str, args: Value) -> Vec<(&'static str, Value)> {
+    vec![(method, args)]
+}
+
+/// The timeframe the Overview's currency strength shows (its setting, 1H by default), as fxStrength.load names it.
+fn strength_tf() -> &'static str {
+    match settings::string("global.overview.strengthTf", "1H").as_str() {
+        "5m" => "M5",
+        "15m" => "M15",
+        "4H" => "H4",
+        "D" => "D1",
+        "W" => "W1",
+        _ => "H1",
+    }
+}
+
+/// Global › Session Recap's twelve series (ui/pages/global/session-recap/model.ts ASSETS: keep in step), asked the way
+/// the page asks them (15-min bars over 60 days, cached 15 min), so it opens on them.
+const RECAP: [&str; 12] = ["ES=F", "XAUUSD", "EURUSD", "BTCUSD", "NQ=F", "XAGUSD", "USDJPY", "ETHUSD", "YM=F", "WTI", "EURGBP", "NATGAS"];
+fn recap(_: Duration) -> Vec<(&'static str, Value)> {
+    RECAP.iter().map(|s| ("candles.get", json!({ "symbol": s, "interval": "15m", "range": "60d", "ttl": 900 }))).collect()
+}
+
+/// Positioning › COT's market (its settings; the dollar index by default): its reports and its price line.
+fn cot(_: Duration) -> Vec<(&'static str, Value)> {
+    let id = settings::string("positioning.cot.market", "USD");
+    let fx = settings::string("positioning.cot.class", "fx") == "fx";
+    vec![("cot.history", json!({ "id": id, "deep": false })), ("cot.price", json!({ "id": id, "index": fx }))]
+}
+
+/// Market › Seasonality's asset and years (its settings).
+fn seasonality(_: Duration) -> Vec<(&'static str, Value)> {
+    let years = settings::f64("market.seasonality.years", 20.0) as u64;
+    one("seasonality.paths", json!({ "symbol": settings::string("market.seasonality.asset", "EURUSD"), "years": years }))
+}
+
 const JOBS: &[Job] = &[
     // the banks' loader follows each series' own pace inside (15–60 min while no page shows them)
-    Job { name: "banks", method: "centralbanks.ensure", args: |_| Value::Null, every: 60, limit: 120 },
-    Job { name: "risk", method: "risk.index", args: |_| json!({ "ttl": 1800 }), every: 30 * 60, limit: 120 },
+    Job { name: "banks", calls: |_| one("centralbanks.ensure", Value::Null), every: 60, limit: 120, phone: true },
+    // wait: computed now, not answered from the last one (its snapshot is what the app opens on)
+    Job { name: "risk", calls: |_| one("risk.index", json!({ "ttl": 600, "wait": true })), every: 15 * 60, limit: 180, phone: true },
+    Job { name: "strength", calls: |_| one("fxStrength.load", json!({ "timeframe": strength_tf(), "refresh": true, "wait": true })), every: 15 * 60, limit: 300, phone: true },
+    // the 127 instruments of Market › Technical (and the Overview's heatmap, the trend bias), daily bars: about a minute
+    Job { name: "technical", calls: |_| one("technical.run", Value::Null), every: 15 * 60, limit: 600, phone: false },
+    Job { name: "calendar-week", calls: |_| one("calendar.week", json!({ "wait": true })), every: 15 * 60, limit: 120, phone: true },
     // the feed, then the images of its stories and their translations (News › News Feed opens on them at once)
-    Job { name: "feed", method: "feed.preload", args: |b| json!({ "budget": b.as_secs().saturating_sub(5) }), every: 15 * 60, limit: 600 },
-    Job { name: "macro", method: "macro.ensure", args: |_| json!({ "deep": false }), every: 60 * 60, limit: 120 },
+    Job { name: "feed", calls: |b| one("feed.preload", json!({ "budget": b.as_secs().saturating_sub(5) })), every: 15 * 60, limit: 600, phone: true },
+    // every 10 min: the page reads them from the cache up to 15 min old
+    Job { name: "session-recap", calls: recap, every: 10 * 60, limit: 300, phone: false },
+    // the banks' research notes, podcasts and forecasts (News › Bank Research, Positioning › Bank Positioning)
+    Job { name: "research", calls: |_| vec![("research.refresh", Value::Null), ("banks.assets", Value::Null), ("forecasts.refresh", Value::Null)], every: 15 * 60, limit: 180, phone: true },
+    Job { name: "cot", calls: cot, every: 30 * 60, limit: 180, phone: true },
+    Job { name: "seasonality", calls: seasonality, every: 15 * 60, limit: 180, phone: false },
+    // Myfxbook's retail outlook, recorded on disk (nothing when no session is connected)
+    Job { name: "retail", calls: |_| one("retail.refresh", Value::Null), every: 30 * 60, limit: 120, phone: true },
+    Job { name: "macro", calls: |_| one("macro.ensure", json!({ "deep": false })), every: 60 * 60, limit: 120, phone: true },
     // the monetary bias records each bank's implied path once a day (its repricing over a week and a month)
-    Job { name: "bias", method: "bias.monetary", args: |_| Value::Null, every: 60 * 60, limit: 120 },
+    Job { name: "bias", calls: |_| one("bias.monetary", Value::Null), every: 60 * 60, limit: 120, phone: true },
+    // Geo: crop health of every site's region, the chokepoints' traffic, Russia's exports (each store refreshes itself
+    // every 6–12 h: most passes ask nothing); Economy › Activity's NO2 (nothing without its key)
+    Job { name: "geo", calls: |_| vec![("geo.crops", json!({ "regions": [] })), ("geo.history", json!({ "from": "" })), ("geo.exports", json!({ "from": "" }))], every: 60 * 60, limit: 900, phone: false },
+    Job { name: "activity", calls: |_| one("activity.no2", json!({ "from": "" })), every: 60 * 60, limit: 600, phone: false },
 ];
 
 async fn run_job(j: &Job, budget: Duration) -> bool {
     let t = Instant::now();
     let budget = budget.min(Duration::from_secs(j.limit));
-    let ok = matches!(tokio::time::timeout(budget, rpc::call(j.method, (j.args)(budget))).await, Ok(Ok(_)));
+    // one after the other: two calls of a job often ask the same host (PortWatch refuses two queries at once)
+    let calls = async {
+        let mut all = true;
+        for (m, a) in (j.calls)(budget) {
+            if let Err(e) = rpc::call(m, a).await {
+                log::info!("[daemon] {}: {m}: {e}", j.name);
+                all = false;
+            }
+        }
+        all
+    };
+    let ok = matches!(tokio::time::timeout(budget, calls).await, Ok(true));
     status::job(j.name, ok, t.elapsed());
     if !ok {
         log::info!("[daemon] {} did not complete ({} ms)", j.name, t.elapsed().as_millis());
@@ -113,7 +184,7 @@ pub async fn refresh_pass(budget: Duration) -> bool {
         status::job("wire", ok, t.elapsed());
         ok
     };
-    let jobs = futures::future::join_all(JOBS.iter().map(|j| run_job(j, budget)));
+    let jobs = futures::future::join_all(JOBS.iter().filter(|j| j.phone || !cfg!(any(target_os = "ios", target_os = "android"))).map(|j| run_job(j, budget)));
     let (a, b, c) = tokio::join!(cal, wire, jobs);
     let ok = a && b && c.iter().all(|x| *x);
     status::pass(ok, t.elapsed());
@@ -154,7 +225,15 @@ fn init_log() {
     let _ = b.try_init();
 }
 
-/// `Deepwater --daemon`: runs until the app opens (or the user turned it off); the process's exit code.
+/// `Deepwater --daemon`: refreshes while the app is closed, waits while it is open (standby: no runtime, no data, one
+/// blocked file lock), and so on until the user turns it off; the process's exit code.
+///
+/// It never ends on its own: an app opened, quit, force-quit or crashed, a sleep, an update all find it there.
+/// - the app opens: it stops its work and starts afresh in standby (on Unix the same process re-executed: launchd keeps
+///   it; elsewhere a new one), its memory given back;
+/// - in standby it waits on the app's instance lock: the app gone, however it went, it starts afresh (this executable
+///   again, so an update installed meanwhile runs, and the settings the app changed are read) and refreshes at once;
+/// - a crash: launchd starts it again (KeepAlive on a failure; service.rs).
 pub fn run_desktop() -> i32 {
     init_log();
     dw_core::lifecycle::set_daemon();
@@ -163,18 +242,21 @@ pub fn run_desktop() -> i32 {
         log::info!("[daemon] turned off in Options › Data: not running");
         return 0;
     }
-    if app_running() {
-        // launched at login with the app, or by the OS while it is open: the app does the work
-        log::info!("[daemon] Deepwater is open: not running");
-        return 0;
-    }
-    // one daemon per data folder
+    // one daemon per data folder, in standby or at work
     let Ok(lock) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dw_core::paths::data("").join("daemon.lock")) else {
         return 1;
     };
     if let Err(std::fs::TryLockError::WouldBlock) = lock.try_lock() {
         log::info!("[daemon] already running");
         return 0;
+    }
+    if app_running() {
+        status::standby();
+        log::info!("[daemon] Deepwater is open: waiting for it to close (pid {})", std::process::id());
+        wait_for_app();
+        log::info!("[daemon] Deepwater closed: starting afresh");
+        drop(lock);
+        respawn();
     }
     // two workers are plenty for a few requests now and then (blocking work has its own threads, made on demand)
     let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("dw-daemon").enable_all().build() {
@@ -184,50 +266,112 @@ pub fn run_desktop() -> i32 {
             return 1;
         }
     };
-    let reason = rt.block_on(async {
-        rpc::install(registry());
-        status::started();
-        log::info!("[daemon] running (pid {})", std::process::id());
-        let mut last: Vec<Option<Instant>> = vec![None; JOBS.len()];
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        // the system ending it (logout, shutdown, launchctl): stopped cleanly, its status written
-        let stop = async {
-            #[cfg(unix)]
-            if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-                tokio::select! {
-                    _ = term.recv() => {}
-                    _ = tokio::signal::ctrl_c() => {}
-                }
-                return;
-            }
-            let _ = tokio::signal::ctrl_c().await;
-        };
-        tokio::pin!(stop);
-        loop {
-            tokio::select! {
-                _ = tick.tick() => {}
-                _ = &mut stop => break "ended by the system",
-            }
-            if app_running() {
-                break "Deepwater opened";
-            }
-            for (i, j) in JOBS.iter().enumerate() {
-                if last[i].map(|t| t.elapsed() >= Duration::from_secs(j.every)).unwrap_or(true) {
-                    last[i] = Some(Instant::now());
-                    tokio::spawn(async move {
-                        run_job(j, Duration::from_secs(j.limit)).await;
-                    });
-                }
-            }
-        }
-    });
+    let reason = rt.block_on(work());
     status::stopped(reason);
     log::info!("[daemon] stopped: {reason}");
     drop(lock);
     dw_core::procs::quit();
-    // not waiting for the services' tasks: whatever they write is written atomically, the app takes over now
+    if reason == OPENED {
+        // not waiting for the services' tasks: whatever they write is written atomically, the app takes over now
+        respawn();
+    }
     std::process::exit(0)
+}
+
+const OPENED: &str = "Deepwater opened";
+
+/// The refreshing, until the app opens or the system ends it: the reason.
+async fn work() -> &'static str {
+    rpc::install(registry());
+    status::started();
+    log::info!("[daemon] running (pid {})", std::process::id());
+    // the wall clock, not Instant: Instant stands still while the Mac sleeps, so a job due every 15 min would wait 15
+    // min more after a night's sleep; on the wall clock everything due runs within a second of the wake
+    let mut last: Vec<Option<i64>> = vec![None; JOBS.len()];
+    let running: &'static [std::sync::atomic::AtomicBool] = Box::leak((0..JOBS.len()).map(|_| std::sync::atomic::AtomicBool::new(false)).collect());
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut prev = chrono::Utc::now().timestamp();
+    // the system ending it (logout, shutdown, launchctl): stopped cleanly, its status written
+    let stop = async {
+        #[cfg(unix)]
+        if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = tokio::signal::ctrl_c() => {}
+            }
+            return;
+        }
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    tokio::pin!(stop);
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {}
+            _ = &mut stop => return "ended by the system",
+        }
+        if app_running() {
+            return OPENED;
+        }
+        let now = chrono::Utc::now().timestamp();
+        if now - prev > 60 {
+            log::info!("[daemon] awake after {} min: refreshing what is due", (now - prev) / 60);
+        }
+        prev = now;
+        for (i, j) in JOBS.iter().enumerate() {
+            // due: never ran, its time has come, or the clock went back
+            let due = last[i].map(|t| now - t >= j.every as i64 || now < t).unwrap_or(true);
+            if due && !running[i].swap(true, std::sync::atomic::Ordering::SeqCst) {
+                last[i] = Some(now);
+                let flag = &running[i];
+                tokio::spawn(async move {
+                    run_job(j, Duration::from_secs(j.limit)).await;
+                    flag.store(false, std::sync::atomic::Ordering::SeqCst);
+                });
+            }
+        }
+    }
+}
+
+/// Blocks until the app lets its instance lock go (quit, crash, force quit): the kernel wakes this thread, nothing is
+/// polled. The lock is let go at once (an app starting again meanwhile waits up to 1.5 s for it).
+fn wait_for_app() {
+    let Ok(f) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dw_core::paths::instance_lock()) else {
+        return;
+    };
+    match f.lock() {
+        Ok(()) => {
+            let _ = f.unlock();
+        }
+        // a file system without locks: looked at every 5 s instead
+        Err(_) => {
+            while app_running() {
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        }
+    }
+}
+
+/// This daemon again, from scratch: this executable as it is on disk now (an update installed meanwhile), the
+/// settings read again, the memory given back. Unix: the same process re-executed (launchd keeps watching it);
+/// elsewhere a new process, this one ending.
+fn respawn() -> ! {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        if let Some(exe) = service::program() {
+            // files opened by Rust close on exec (O_CLOEXEC): the daemon lock is free for the new image
+            let e = std::process::Command::new(exe).arg("--daemon").exec();
+            log::warn!("[daemon] cannot start afresh: {e}");
+        }
+        // launchd starts it again after a failure (service.rs: KeepAlive)
+        std::process::exit(1)
+    }
+    #[cfg(not(unix))]
+    {
+        service::spawn_detached();
+        std::process::exit(0)
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ the app's side

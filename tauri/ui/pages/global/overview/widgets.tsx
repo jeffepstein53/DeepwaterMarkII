@@ -381,8 +381,11 @@ export function StrengthWidget({ w, h }: WidgetProps) {
     }).catch((e) => { if (gen === fxGen.current) { sv.current.error = String(e?.message ?? e); bump() } })
   }
   useEffect(() => { sv.current.setTimeframe(tf); bump(); loadFx(false) }, [tf])
-  useEvent<{ timeframe: string; loaded: number; total: number }>('fxStrength', (p) => {
-    if (p.timeframe !== TIMEFRAMES[tf] || sv.current.size() > 0) return
+  useEvent<{ timeframe: string; loaded: number; total: number; done?: boolean }>('fxStrength', (p) => {
+    if (p.timeframe !== TIMEFRAMES[tf]) return
+    // newer data than the one shown (the last run's or the daemon's, shown at once) is ready
+    if (p.done) { loadFx(false); return }
+    if (sv.current.size() > 0) return
     sv.current.loaded = p.loaded; sv.current.total = p.total; bump()
   })
   // live refresh while visible; coming back after longer than one refresh period reloads at once

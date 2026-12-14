@@ -15,6 +15,7 @@ import { askNotifications, notify } from './notify'
 import { apply as applyZoom, step as zoomStep } from './zoom'
 import { schedulePreloads } from './PageHost'
 import { mobileOs } from '../core/touch'
+import { loadSpaces } from './spaces'
 import { inTauri } from '../core/ipc'
 import { alertsGet } from '../api/app'
 import { runSelfTest } from './selftest'
@@ -52,7 +53,12 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
   // launch: zoom, preloads, the window asked for by a flag
   useEffect(() => {
     applyZoom()
-    if (!hook('DW_NO_PRELOAD') && !meteredPhone()) schedulePreloads(4000)
+    // a computer: from 1.5 s, one page every 0.8 s, the other spaces' pages first (their data is ready on disk: the
+    // background daemon's snapshots and cache); a phone: the first list, as before
+    if (!hook('DW_NO_PRELOAD') && !meteredPhone()) {
+      if (mobileOs()) schedulePreloads(4000)
+      else schedulePreloads(1500, 800, loadSpaces().list.flatMap((sp) => sp.panes))
+    }
     if (launchHandled) return
     launchHandled = true
     if (hook('DW_SELFTEST')) setTimeout(() => { runSelfTest().catch((e) => console.error('[selftest]', e)) }, 3000)

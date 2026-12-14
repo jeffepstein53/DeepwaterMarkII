@@ -548,6 +548,23 @@ pub async fn load(w: NaiveDate) {
     }
 }
 
+/// A week for a page: at once from its file when it has one (the last run's or the background daemon's), its refresh
+/// running on (event `calendar` {week} when it lands, the pages then read it again); loaded now when the week has
+/// nothing yet.
+pub async fn load_shown(w: NaiveDate) {
+    let w = week_start(w);
+    let has = {
+        let mut s = st().lock();
+        s.read_week(w);
+        s.has_data(w)
+    };
+    if has {
+        dw_core::snapshot::refresh_once(&format!("calendar-{w}"), load(w));
+    } else {
+        load(w).await;
+    }
+}
+
 pub async fn refresh() {
     tokio::join!(fetch_forexfactory("thisweek"), fetch_myfxbook());
 }

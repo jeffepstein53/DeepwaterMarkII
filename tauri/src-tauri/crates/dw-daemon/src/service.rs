@@ -90,7 +90,7 @@ pub fn start() {
     spawn_detached();
 }
 
-fn spawn_detached() {
+pub(crate) fn spawn_detached() {
     let Some(exe) = program() else { return };
     let mut c = std::process::Command::new(exe);
     c.arg("--daemon").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());

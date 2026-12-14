@@ -1,15 +1,12 @@
 //! The full registry: every domain crate's methods, sources and start hooks.
 //!
 //! In two parts: the data domains (the background daemon's own registry, crates/dw-daemon: core, market, news,
-//! economy, positioning) and the rest. The Android app opening in a process where its background run already installed
+//! economy, positioning, global, market tab, geo) and the rest. The Android app opening in a process where its background run already installed
 //! the first part adds the rest only ([`install_rest`]).
 use dw_core::Registry;
 
 /// Every domain but the data ones (crates/dw-daemon's `add_data`).
 fn add_rest(r: &mut Registry) {
-    dw_global::register(r);
-    dw_geo::register(r);
-    dw_market_tab::register(r);
     dw_charts::register(r);
     dw_account::register(r);
     dw_data::register(r);

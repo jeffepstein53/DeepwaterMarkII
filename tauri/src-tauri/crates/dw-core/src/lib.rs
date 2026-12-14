@@ -16,6 +16,7 @@ pub mod paths;
 pub mod procs;
 pub mod rpc;
 pub mod settings;
+pub mod snapshot;
 pub mod sources;
 pub mod startup;
 pub mod tools;

@@ -280,8 +280,62 @@ fn changed() {
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         *a.lock() = false;
+        dw_core::snapshot::save(SNAPSHOT, &shown());
         events::emit("centralbanks", json!({}));
     });
+}
+
+// ------------------------------------------------------------------------------------------------ kept views
+// The banks as the pages last saw them (the last run's, or the background daemon's), kept on disk: until this run has
+// read a bank's rate, its pricing, its meetings or its decisions, the page shows the kept ones (each with its own date:
+// rateFetched, pricedAt), so the Rates page and the Overview open full at launch instead of on placeholders.
+const SNAPSHOT: &str = "centralbanks";
+const RATE: &[&str] = &["rate", "rateText", "rateAsOf", "rateNote", "rateSource", "rateSourceEn", "rateFetched", "rateSince"];
+const PRICING: &[&str] = &["priced", "pricingSource", "pricingSourceEn", "pricingNote", "pricedAt", "pricedDay", "overnight", "path",
+    "impliedBp", "impliedBpWeekAgo", "history", "historySource", "nextOdds", "action", "bias", "biasPct", "otherOdds"];
+const MEETINGS: &[&str] = &["meetings", "nextMeeting", "daysToNext", "upcoming"];
+
+fn kept() -> &'static HashMap<String, serde_json::Value> {
+    static K: OnceLock<HashMap<String, serde_json::Value>> = OnceLock::new();
+    K.get_or_init(|| {
+        let Some((at, v)) = dw_core::snapshot::load(SNAPSHOT) else { return HashMap::new() };
+        if (Utc::now() - at).num_days() > 7 {
+            return HashMap::new(); // too old to stand in for anything
+        }
+        v.as_array().into_iter().flatten().filter_map(|b| Some((b["id"].as_str()?.to_string(), b.clone()))).collect()
+    })
+}
+
+/// One bank's view, its parts this run has not read yet taken from the kept view.
+fn merged(live: serde_json::Value) -> serde_json::Value {
+    let Some(k) = live["id"].as_str().and_then(|id| kept().get(id)) else { return live };
+    let empty = |x: &serde_json::Value| x.is_null() || x.as_array().map(|a| a.is_empty()).unwrap_or(false);
+    let groups: [(&[&str], bool); 4] = [
+        (RATE, live["rateFetched"].is_null() && !k["rateFetched"].is_null()),
+        (PRICING, live["pricedAt"].is_null() && !k["pricedAt"].is_null()),
+        (MEETINGS, empty(&live["meetings"]) && !empty(&k["meetings"])),
+        (&["decisions"], empty(&live["decisions"]) && !empty(&k["decisions"])),
+    ];
+    let mut v = live;
+    for (fields, missing) in groups {
+        if missing {
+            for f in fields {
+                if let Some(x) = k.get(*f) {
+                    v[*f] = x.clone();
+                }
+            }
+        }
+    }
+    v
+}
+
+/// Every bank as a page shows it.
+pub fn shown() -> Vec<serde_json::Value> {
+    banks().iter().map(|b| merged(serde_json::to_value(view(b)).unwrap_or_default())).collect()
+}
+/// One bank as a page shows it.
+pub fn shown_one(key: &str) -> Option<serde_json::Value> {
+    bank(key).map(|b| merged(serde_json::to_value(view(&b)).unwrap_or_default()))
 }
 
 fn initial_banks() -> Vec<Bank> {
