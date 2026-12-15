@@ -3,7 +3,9 @@
 // skill boxes, WEB (the constellation), the state, the other lit environments, CLEAR. Transcript from Markdown (reasoning
 // folded, tool calls as TOOL lines, the figures check under each answer written from tool data). Enter sends, Shift+Enter
 // breaks the line, STOP ends an answer. Beside it the activity panel (its width drags, saved in ai.activityWidth).
-// Phones: the header on two rows, the activity panel (or the WEB nodes) below the conversation.
+// Narrower than 1000 px (a split view's half, a small window): the header on two rows. Phones (< 700 px): the header on
+// two rows and the skills under it, the conversation and its input fill the visible page (`fit`, the page then scrolls)
+// and the activity panel (or the WEB nodes) comes below.
 // Test hooks: DW_AI_CONSTELLATION=0|1 (not saved), DW_AI_CONSTELLATION_FLIP=<ms> (WEB clicked after that long),
 // DW_AI_UNTICK_ON_CALL=1 (unticks every skill as soon as the model writes
 // a tool call: the call must then be refused).
@@ -18,7 +20,7 @@ import { compactWidth, tr, useSize } from '../common'
 import { drawVoxel, lightOf, voxel } from './voxel'
 import { SkillBox } from './AgentsPage'
 import Activity from './Activity'
-import Constellation, { phoneNodesHeight } from './Constellation'
+import Constellation, { phoneNodesHeight, stacked as webStacked } from './Constellation'
 import { argsText, figures, foundIn, markdownHtml, splitThinking, withoutCalls } from './chatText'
 
 function MiniCube({ on, state }: { on: boolean; state: ai.EngineState }) {
@@ -30,6 +32,11 @@ function MiniCube({ on, state }: { on: boolean; state: ai.EngineState }) {
   useAnimationFrame(() => ref.repaint(), 15, on && frozen == null && (state === 'Ready' || state === 'Busy' || state === 'Starting'))
   return <canvas ref={ref} style={{ width: 52, height: 52, flex: 'none' }} />
 }
+
+/** Below this width the header's buttons go on a second row (one row needs about 1000 px: the skill boxes alone ~470). */
+const TWO_ROWS = 1000
+/** The conversation keeps at least this width beside the activity panel. */
+const CHAT_MIN = 420
 
 const hhmm = (ms: number) => new Date(ms).toTimeString().slice(0, 5)
 
@@ -103,14 +110,22 @@ function Message({ m, i, msgs, streaming, open, toggle }: { m: ai.ChatMessage; i
   </>
 }
 
-export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: number; slots: ai.SlotsView | null; skills: ai.Skill[]; onBack: () => void; onEnv: (k: number) => void }) {
+export default function ChatView({ env, slots, skills, fit = 480, onBack, onEnv, onStacked }: {
+  env: number; slots: ai.SlotsView | null; skills: ai.Skill[]; fit?: number; onBack: () => void; onEnv: (k: number) => void
+  /** the page must scroll: the layout is stacked (a phone, or the WEB nodes under the conversation) */
+  onStacked?: (on: boolean) => void
+}) {
   const [root, W] = useSize<HTMLDivElement>()
   const phone = compactWidth(W)
+  const twoRows = phone || (W > 0 && W < TWO_ROWS)
   const [view, setView] = useState<ai.ChatView | null>(null)
   const [input, setInput] = useState('')
   const [open, setOpen] = useState<Set<number>>(new Set())
   const [web, setWeb] = useState(() => { const h = hook('DW_AI_CONSTELLATION'); return h != null ? h !== '0' : get<boolean>('ai.constellation', false) })
   const toggleWeb = () => setWeb((w) => { if (hook('DW_AI_CONSTELLATION') == null) set('ai.constellation', !w); return !w })
+  // the WEB nodes go under the conversation when they do not fit beside it (the constellation is 28 px narrower)
+  const stacked = phone || (web && webStacked(W - 28))
+  useEffect(() => { onStacked?.(stacked) }, [stacked])
   // test hook DW_AI_CONSTELLATION_FLIP=<ms>: the WEB box clicked after that long (the conversation goes back beside the panel)
   useEffect(() => {
     const ms = hook('DW_AI_CONSTELLATION_FLIP')
@@ -230,7 +245,7 @@ export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: n
   // the line between the conversation and the activity panel drags
   const drag = (e: React.MouseEvent) => {
     const x0 = e.clientX, w0 = actW
-    const move = (ev: MouseEvent) => setActW(Math.max(240, Math.min(W - 14 * 2 - 360 - 12, w0 - (ev.clientX - x0))))
+    const move = (ev: MouseEvent) => setActW(Math.max(240, Math.min(W - 14 * 2 - CHAT_MIN - 12, w0 - (ev.clientX - x0))))
     const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); setActW((w) => { set('ai.activityWidth', w); return w }) }
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', up)
   }
@@ -247,33 +262,52 @@ export default function ChatView({ env, slots, skills, onBack, onEnv }: { env: n
   const stateEl = <span className="ch-state" style={{ color: sc, background: alpha(sc, 30), borderColor: alpha(sc, 130) }}>{'● ' + (view?.stateLabel ?? '')}</span>
   const clearBtn = <Tip text={tr("Empty this environment's conversation")}><button className="ai-btn" style={phone ? { minHeight: 34, padding: '4px 12px' } : { padding: '4px 12px' }} disabled={st === 'Busy' || !msgs.length} onClick={() => ai.clear(env)}>{tr('CLEAR')}</button></Tip>
   const skillRow = <div className="ch-skills" style={phone ? { flexDirection: 'column', gap: 4 } : undefined}>{skills.map((sk) => <SkillBox key={sk.id} env={env} skill={sk} on={slot?.skills.includes(sk.id) ?? false} />)}</div>
+  const hasMl = slot?.skills.includes('ml') ?? false
+  const head = <>
+    <div className="ch-head" style={twoRows ? undefined : { padding: '6px 0 9px' }}>
+      {/* phones: the arrow alone, the title beside it keeps its room */}
+      <button className="ai-btn" style={phone ? { minHeight: 34, minWidth: 44, padding: '4px 12px', fontSize: 14 } : { padding: '4px 12px' }} title={phone ? tr('← ENVIRONMENTS') : undefined}
+        aria-label={tr('← ENVIRONMENTS')} onClick={onBack}>{phone ? '←' : tr('← ENVIRONMENTS')}</button>
+      <MiniCube on={!!slot && !slot.empty} state={st} />
+      <div className="ch-titles">
+        <span className="t">{tr('ENVIRONMENT %1', env + 1)}</span>
+        <span className="m" title={slot?.displayName}>{(slot?.displayName ?? '') + (slot && slot.repo && !slot.integration ? '   ·   ' + slot.repo : '')}</span>
+        <span className="i">{info.join('  ·  ')}</span>
+        {!phone ? skillRow : null}
+      </div>
+      {!twoRows ? <>{webBox}<span style={{ width: 6 }} />{stateEl}{envButtons}{clearBtn}</> : null}
+    </div>
+    {twoRows ? <div className="ch-head" style={{ gap: phone ? 6 : 8 }}>{webBox}{stateEl}<span className="ai-stretch" />{envButtons}{clearBtn}</div> : null}
+    {phone ? skillRow : null}
+    {st === 'Failed' ? (
+      <div className="ch-error"><p>{view?.error}</p><button className="ai-btn" style={{ color: 'var(--down)', borderColor: 'color-mix(in srgb, var(--down) 59%, transparent)', alignSelf: 'flex-start' }} onClick={() => ai.start(env)}>{tr('RETRY')}</button></div>
+    ) : null}
+  </>
+  const hintEl = <div className="ch-hint">{hint}</div>
+  // phones (and the WEB nodes stacked): the header, the conversation and its input take the visible page (and the WEB
+  // nodes below them), the activity panel follows; the page scrolls
+  if (stacked) return (
+    <div ref={root} className="ch-root phone">
+      <div className="ch-fit" style={{ height: fit + (web ? phoneNodesHeight() : 0) }}>
+        {head}
+        {web ? <Constellation env={env} view={view} hasMl={hasMl} chat={chatHost} /> : chatHost}
+        {hintEl}
+      </div>
+      {!web ? <Activity env={env} view={view} hasMl={hasMl} width={W - 28} /> : null}
+    </div>
+  )
   return (
     <div ref={root} className="ch-root">
-      <div className="ch-head" style={phone ? undefined : { padding: "6px 0 9px" }}>
-        <button className="ai-btn" style={phone ? { minHeight: 34, padding: '4px 12px' } : { padding: '4px 12px' }} onClick={onBack}>{tr('← ENVIRONMENTS')}</button>
-        <MiniCube on={!!slot && !slot.empty} state={st} />
-        <div className="ch-titles">
-          <span className="t">{tr('ENVIRONMENT %1', env + 1)}</span>
-          <span className="m" title={slot?.displayName}>{(slot?.displayName ?? '') + (slot && slot.repo && !slot.integration ? '   ·   ' + slot.repo : '')}</span>
-          <span className="i">{info.join('  ·  ')}</span>
-          {!phone ? skillRow : null}
-        </div>
-        {!phone ? <>{webBox}<span style={{ width: 6 }} />{stateEl}{envButtons}{clearBtn}</> : null}
-      </div>
-      {phone ? <><div className="ch-head" style={{ gap: 6 }}>{webBox}{stateEl}<span className="ai-stretch" />{envButtons}{clearBtn}</div>{skillRow}</> : null}
-      {st === 'Failed' ? (
-        <div className="ch-error"><p>{view?.error}</p><button className="ai-btn" style={{ color: 'var(--down)', borderColor: 'color-mix(in srgb, var(--down) 59%, transparent)', alignSelf: 'flex-start' }} onClick={() => ai.start(env)}>{tr('RETRY')}</button></div>
-      ) : null}
-      {web ? <Constellation env={env} view={view} hasMl={slot?.skills.includes('ml') ?? false} chat={chatHost} />
+      {head}
+      {web ? <Constellation env={env} view={view} hasMl={hasMl} chat={chatHost} />
         : (
-          <div className="ch-split" style={phone ? { flexDirection: 'column' } : undefined}>
+          <div className="ch-split">
             {chatHost}
-            {phone ? <div style={{ height: 12 }} /> : <div className="ch-handle" title={tr('Drag to widen or narrow the activity panel')} onMouseDown={drag} />}
-            <Activity env={env} view={view} hasMl={slot?.skills.includes('ml') ?? false} width={phone ? W : actW} />
+            <div className="ch-handle" title={tr('Drag to widen or narrow the activity panel')} onMouseDown={drag} />
+            <Activity env={env} view={view} hasMl={hasMl} width={Math.max(240, Math.min(actW, W - 14 * 2 - CHAT_MIN - 12))} />
           </div>
         )}
-      <div className="ch-hint">{hint}</div>
-      {phone ? <div style={{ height: web ? phoneNodesHeight() : 0 }} /> : null}
+      {hintEl}
     </div>
   )
 }

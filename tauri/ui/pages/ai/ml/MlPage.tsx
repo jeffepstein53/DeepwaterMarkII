@@ -678,7 +678,7 @@ export default function MlPage() {
           <RunList runs={runs} selected={selected} ticked={ticked} touchBox={narrow} onPick={(id) => showRun(id)}
             onTick={(id) => setTicked((t) => { const nt = new Set(t); if (!nt.delete(id)) nt.add(id); return nt })} />
         </div>
-        <div className="ml-result" ref={resultRef}>
+        <div className="ml-result" ref={resultRef} data-zone="ml.result">
           {view.kind === 'run' && shown ? (<>
             {report && reportRun === shown.id ? <div className="ml-row"><Btn text={T('‹ BACK TO THE COMPARISON')} onClick={() => showReport()} /></div> : null}
             <RunView r={shown} algo={algo} />

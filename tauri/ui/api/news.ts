@@ -38,6 +38,20 @@ export const feedSetActive = (owner: string, active: boolean) => call<void>('fee
 export const feedRefresh = () => call<FeedSnapshot>('feed.refresh')
 /** A story image (cached 7 days) as a data URL, null on failure. */
 export const feedImage = (url: string) => call<string | null>('feed.image', { url })
+/** The reader's article (dw-news article.rs): read from the story's page when the feed gives a summary only.
+ *  html is written by Deepwater from a whitelist (p, h3, ul/ol/li, blockquote, pre, figure/figcaption, img data-src, b, i,
+ *  a href, sub, sup, code); empty: show the feed's summary. status: full (from the page), partial (a subscribers'
+ *  article's opening, or a short page), failed (the reason says why; the feed's text shown), feed (the feed carries the
+ *  whole article). */
+export interface Article {
+  status: 'full' | 'partial' | 'failed' | 'feed'
+  reason: 'none' | 'robots' | 'blocked' | 'paywall' | 'short' | 'noText' | 'notFound' | 'network' | 'otherSite' | 'notHtml' | 'consent'
+  html: string; words: number; /** the page's og:image (or the feed's picture) */ image: string; site: string; author: string
+  /** the site, without www. */ host: string; fetched: string | null
+}
+export const feedArticle = (id: string) => call<Article | null>('feed.article', { id })
+/** A story's preview picture: the feed's, else its page's og:image (fetched behind the site's other requests); null: none. */
+export const feedCover = (id: string) => call<string | null>('feed.cover', { id })
 /** Topics and impact of any headline with the feed's rules. */
 export const classifyHeadline = (title: string, text = '') => call<Story>('feed.classify', { title, text })
 /** "AUTOMATED READ": rule-based reading of a news text (no language model). */

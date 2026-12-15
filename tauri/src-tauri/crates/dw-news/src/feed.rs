@@ -41,6 +41,13 @@ pub fn register_sources(r: &mut Registry) {
         "ECB website content may be reused with the source acknowledged", &["news/news-feed"]));
     r.source(s("boe-news", "Bank of England", &["www.bankofengland.co.uk"], 5000, "News and press releases (RSS)",
         "Bank of England website terms: reuse with attribution (Open Government Licence for most content)", &["news/news-feed"]));
+    // the article a reader opens and the stories' preview pictures (article.rs): the pages of the feeds' own sites, each
+    // under its feed's declaration above (its pace and switch); the sites the feeds link to that no feed declares here
+    r.source(s("news-articles", "Article pages (Yahoo Finance, MarketWatch)", &["finance.yahoo.com", "www.marketwatch.com"], 3000,
+        "The page of a story opened in the reader, and its preview picture (og:image) for the story's card",
+        "Fetched once per article (kept 7 days) when the story is opened or its card shown, like a browser would; the site's robots.txt obeyed \
+        (MarketWatch's closes its pages to programs: not fetched); the text is shown with the source's name and a link to the original",
+        &["news/news-feed"]));
     r.source(s("news-images", "Feed images (publishers' CDNs)",
         &["content-media.investing.com", "i-invdn-com.investing.com", "images.mktw.net", "s.yimg.com", "media.zenfs.com", "image.cnbcfm.com", "investinglive.com"],
         300, "Story images referenced by the RSS feeds (enclosure / media:content)",
@@ -201,7 +208,7 @@ pub fn classify(s: &mut Story) {
 }
 
 // ------------------------------------------------------------------------------------------------ parsing
-fn decode_entities(s: &str) -> String {
+pub(crate) fn decode_entities(s: &str) -> String {
     static NUM: OnceLock<Regex> = OnceLock::new();
     let num = NUM.get_or_init(|| re(r"&#(x?[0-9a-fA-F]+);"));
     let out = num.replace_all(s, |c: &regex::Captures| {
@@ -519,18 +526,41 @@ fn merge(list: Vec<Story>) {
         arm
     };
     if arm {
-        tokio::spawn(async {
-            tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-            let a = {
-                let mut s = st().lock();
-                s.save_armed = false;
-                J::Array(s.stories.iter().map(|x| json!({"id": x.id, "t": x.title, "s": x.summary, "c": x.content_html, "img": x.image, "src": x.source_id,
-                    "a": x.author, "time": x.time.as_ref().map(iso).unwrap_or_default(), "link": x.link})).collect())
-            };
-            let _ = paths::write_atomic(&archive_file(), &serde_json::to_vec(&a).unwrap_or_default());
-        });
+        save_soon();
     }
     events::emit("feed", json!({}));
+}
+/// The archive written 4 s from now (changes coming together are written once).
+fn save_soon() {
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        let a = {
+            let mut s = st().lock();
+            s.save_armed = false;
+            J::Array(s.stories.iter().map(|x| json!({"id": x.id, "t": x.title, "s": x.summary, "c": x.content_html, "img": x.image, "src": x.source_id,
+                "a": x.author, "time": x.time.as_ref().map(iso).unwrap_or_default(), "link": x.link})).collect())
+        };
+        let _ = paths::write_atomic(&archive_file(), &serde_json::to_vec(&a).unwrap_or_default());
+    });
+}
+
+/// A story's picture found on its article page (article.rs, og:image) when its feed gives none: kept with the story
+/// (and in the archive). No `feed` event: the page that asked shows it already, the next snapshot carries it.
+pub fn set_image(id: &str, url: &str) {
+    let arm = {
+        let mut s = st().lock();
+        let Some(&i) = s.index.get(id) else { return };
+        if !s.stories[i].image.is_empty() || url.is_empty() {
+            return;
+        }
+        s.stories[i].image = url.to_string();
+        let arm = !s.save_armed;
+        s.save_armed = true;
+        arm
+    };
+    if arm {
+        save_soon();
+    }
 }
 
 pub fn sources_off() -> Vec<String> {
@@ -944,7 +974,7 @@ pub fn prune_images() {
 
 /// The same picture asked twice at once (the split view, a page built again, the preload) is downloaded once: the
 /// second waits for the first and then finds it in a cache. Holds the URL's turn while alive.
-struct Flight {
+pub(crate) struct Flight {
     url: String,
     _turn: tokio::sync::OwnedMutexGuard<()>,
 }
@@ -953,7 +983,7 @@ fn flights() -> &'static Flights {
     static IN_FLIGHT: OnceLock<Flights> = OnceLock::new();
     IN_FLIGHT.get_or_init(Default::default)
 }
-async fn flight(url: &str) -> Flight {
+pub(crate) async fn flight(url: &str) -> Flight {
     let one = flights().lock().entry(url.to_string()).or_default().clone();
     Flight { url: url.to_string(), _turn: one.lock_owned().await }
 }

@@ -98,7 +98,7 @@ DW_PROFILE=$TMPDIR/dw-test-profile DW_CACHE_DIR=$TMPDIR/dw-test-cache cargo test
 cargo test -p dw-charts                                   # one crate
 cd .. && npx tsc --noEmit                                 # type check
 node scripts/i18n-check.mjs                               # French missing? (exit code 1)
-node --import ./src-tauri/crates/dw-charts/tests/ui/register.mjs --test 'src-tauri/crates/dw-charts/tests/ui/*.test.mjs'   # 12 interface unit tests
+node --import ./src-tauri/crates/dw-charts/tests/ui/register.mjs --test 'src-tauri/crates/dw-charts/tests/ui/*.test.mjs'   # 21 interface unit tests (Charts, custom tab grid)
 ```
 
 - A `cargo test` binary without `DW_PROFILE` runs in a temporary profile of its own. Never point `DW_PROFILE` at real

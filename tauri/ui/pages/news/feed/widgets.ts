@@ -4,7 +4,7 @@ import { isDark } from '../../../core/theme'
 import type { Story } from '../../../api/news'
 import { Painted, Smooth, compact } from '../kit/painted'
 import { M, rgba, mono, cond, sans, W, textIn, tw, fill, frame, dot, line, wrapMax, measureCtx, qdate, hit, type Rect } from '../kit/qt'
-import { FeedState, tn, sourceLabel, topicName, primaryTopic, timeOf, ageUpper, ageLower, ageCompact, drawStoryImage, TOPIC_BITS } from './state'
+import { FeedState, tn, sourceLabel, topicName, primaryTopic, timeOf, ageUpper, ageLower, ageCompact, drawStoryImage, impactOf, TOPIC_BITS, IMPACT_HALF_LIFE_H, type HeadSort } from './state'
 
 function brackets(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string, len: number, tl: boolean, tr: boolean, bl: boolean, br: boolean) {
   g.strokeStyle = c; g.lineWidth = 2; g.lineCap = 'square'
@@ -219,17 +219,43 @@ export class Ticker extends Painted {
 
 // ================================================================================================ headlines (core)
 interface HRow { y: number; h: number; lines: string[] }
+/** The tooltip of the LATEST / IMPACT switch. */
+export function sortTip(m: HeadSort) {
+  return m === 'latest' ? tn('Newest first')
+    : tn("By impact, computed by Deepwater: the headline's topic rules (central bank, policy decision, inflation, jobs, GDP: 2 each; PMI, retail sales, earnings: 1; figures against expectations, a major economy: +1) counted twice, its market words (up to 4), +3 for a central bank's own release; halved every %1 hours of age.", IMPACT_HALF_LIFE_H)
+}
 export class HeadlinesCore {
   s: Story[] = []
   rows: HRow[] = []
   maxRows = -1
   width = 0
   constructor(private st: FeedState) {}
+  /** The important headlines of the last 36 hours: newest first, or by impact score (newest first on a tie). */
   setStories(all: Story[]) {
-    const cut = Date.now() - 36 * 3600e3
-    this.s = all.filter((x) => x.impact !== 0 && timeOf(x) >= cut).map((s, i) => ({ s, i }))
-      .sort((a, b) => (a.s.impact !== b.s.impact ? b.s.impact - a.s.impact : timeOf(b.s) - timeOf(a.s) || a.i - b.i)).map((x) => x.s).slice(0, 60)
+    const now = Date.now(), cut = now - 36 * 3600e3
+    const impact = this.st.headSort === 'impact'
+    this.s = all.filter((x) => x.impact !== 0 && timeOf(x) >= cut).map((s, i) => ({ s, i, k: impact ? impactOf(s, now).total : 0 }))
+      .sort((a, b) => b.k - a.k || timeOf(b.s) - timeOf(a.s) || a.i - b.i).map((x) => x.s).slice(0, 60)
     this.relayout(this.width)
+  }
+  /** The LATEST / IMPACT switch at the right of the title bar (panel coordinates). */
+  sortRects(Wd: number): { r: Rect; m: HeadSort }[] {
+    const g = measureCtx(), f = mono(9, W.Bold, 0.8)
+    const out: { r: Rect; m: HeadSort }[] = []
+    let x = Wd - 8
+    for (const [m, label] of [['impact', tn('IMPACT')], ['latest', tn('LATEST')]] as [HeadSort, string][]) {
+      const w = tw(g, label, f) + 12
+      x -= w
+      out.unshift({ r: { x, y: 8, w, h: 19 }, m })
+      x -= 3
+    }
+    return out
+  }
+  sortAt(Wd: number, x: number, y: number): HeadSort | null { return this.sortRects(Wd).find((c) => hit(c.r, x, y))?.m ?? null }
+  /** What the impact score of a row is made of (its tooltip, sorted by impact). */
+  impactTip(i: number) {
+    const p = impactOf(this.s[i])
+    return tn('Impact %1 = (topic rules %2 + market words %3 + central bank release %4) × recency %5', p.total.toFixed(1), p.rules, p.market, p.official, p.recency.toFixed(2))
   }
   relayout(w: number) {
     this.width = w
@@ -280,7 +306,21 @@ export class HeadlinesCore {
     g.restore()
     fill(g, 1, 1, Wd - 2, 33, M('#040300'))
     dot(g, 14, 19, 2.5, M('#e1c35c'))
-    textIn(g, tn('LATEST HEADLINES'), 21, 8, Wd, 22, mono(14, W.Bold, 3.2), M('#f1e096'))
+    const sorts = this.sortRects(Wd)
+    // the title tightens before it meets the switch
+    const title = tn('LATEST HEADLINES'), room = sorts[0].r.x - 21 - 8
+    let tf = mono(14, W.Bold, 3.2)
+    if (tw(g, title, tf) > room) tf = mono(14, W.Bold, 1)
+    if (tw(g, title, tf) > room) tf = mono(12, W.Bold, 0.4)
+    textIn(g, title, 21, 8, room, 22, tf, M('#f1e096'))
+    const sf = mono(9, W.Bold, 0.8)
+    for (const { r, m } of sorts) {
+      const on = this.st.headSort === m
+      fill(g, r.x, r.y, r.w, r.h, on ? M('#39310f') : M('#0e0705'))
+      frame(g, r.x, r.y, r.w, r.h, on ? M('#4e4527') : M('#282317'))
+      if (on) fill(g, r.x, r.y + r.h - 2, r.w, 2, M('#e0d07c'))
+      textIn(g, m === 'latest' ? tn('LATEST') : tn('IMPACT'), r.x, r.y, r.w, r.h, sf, on ? M('#f9e494') : M('#8f8466'), 'center')
+    }
     brackets(g, 0, 0, Wd, Hh, M('#d2b44c'), 10, true, true, false, false)
     g.restore()
   }
@@ -301,14 +341,24 @@ export class HeadlinesPanel extends Painted {
     if (e.deltaMode === 0 && Math.abs(e.deltaY) < 50) this.scroll.set(this.scroll.pos + dy); else this.scroll.by(dy > 0 ? 110 : -110)
     return true
   }
-  mouseMove(_x: number, y: number) {
+  mouseMove(x: number, y: number) {
     let h = -1
     if (y > 34) h = this.core.rowAt(y + this.scroll.pos)
-    this.setCursor(h >= 0 ? 'pointer' : 'default')
-    if (h >= 0 && this.core.rows[h].lines[this.core.rows[h].lines.length - 1]?.endsWith('...')) this.showTip(this.st.tx(this.core.s[h].title)); else this.hideTip()
+    const sort = y <= 34 ? this.core.sortAt(this.w, x, y) : null
+    this.setCursor(h >= 0 || sort ? 'pointer' : 'default')
+    if (sort) this.showTip(sortTip(sort))
+    else if (h >= 0) {
+      const cut = this.core.rows[h].lines[this.core.rows[h].lines.length - 1]?.endsWith('...')
+      const tip = [cut ? this.st.tx(this.core.s[h].title) : '', this.st.headSort === 'impact' ? this.core.impactTip(h) : ''].filter(Boolean).join('\n')
+      if (tip) this.showTip(tip); else this.hideTip()
+    } else this.hideTip()
     if (h !== this.hover) { this.hover = h; this.update() }
   }
-  mousePress() { if (this.hover >= 0 && this.hover < this.core.s.length) this.st.onOpen(this.core.s[this.hover].id) }
+  mousePress(x: number, y: number) {
+    const sort = y <= 34 ? this.core.sortAt(this.w, x, y) : null
+    if (sort) { this.st.setHeadSort(sort); this.scroll.set(0); return }
+    if (this.hover >= 0 && this.hover < this.core.s.length) this.st.onOpen(this.core.s[this.hover].id)
+  }
   leave() { this.hover = -1; this.update() }
 }
 
@@ -344,6 +394,7 @@ export class Column extends Painted {
   hoverCard = -1
   hoverPlus = false
   hoverHl = -1
+  hoverSort: HeadSort | null = null
   pinCard = false
   headlines: HeadlinesCore
   onScroll: () => void = () => {}
@@ -576,8 +627,11 @@ export class Column extends Painted {
     this.laid.forEach((c, i) => { if (hit(c, lx, y - this.cardsY)) { card = i; plus = this.cw >= 520 && hit(this.plusRect(c), lx, y - this.cardsY) } })
     let hl = -1
     if (this.hlY >= 0 && y >= this.hlY + 34 && y < this.hlY + this.hlH) hl = this.headlines.rowAt(y - this.hlY)
-    this.setCursor(lead && this.lead ? 'pointer' : chip >= 0 || card >= 0 || hl >= 0 ? 'pointer' : 'default')
-    if (lead && this.lead) this.showTip(this.st.tx(this.lead.title) + '\n' + sourceLabel(this.lead.source))
+    this.hoverSort = this.hlY >= 0 && y >= this.hlY && y < this.hlY + 34 ? this.headlines.sortAt(this.cw, lx, y - this.hlY) : null
+    this.setCursor(lead && this.lead ? 'pointer' : chip >= 0 || card >= 0 || hl >= 0 || this.hoverSort ? 'pointer' : 'default')
+    if (this.hoverSort) this.showTip(sortTip(this.hoverSort))
+    else if (hl >= 0 && this.st.headSort === 'impact') this.showTip(this.headlines.impactTip(hl))
+    else if (lead && this.lead) this.showTip(this.st.tx(this.lead.title) + '\n' + sourceLabel(this.lead.source))
     else if (card >= 0 && plus) this.showTip(this.st.queue.includes(this.cards[card].id) ? tn('In the reading queue') : tn('Add to the reading queue'))
     else if (card >= 0 && this.laid[card].lines.length >= 2 && this.laid[card].lines[this.laid[card].lines.length - 1].endsWith('...')) this.showTip(this.st.tx(this.cards[card].title))
     else this.hideTip()
@@ -589,6 +643,7 @@ export class Column extends Painted {
     this.track(x, y)
     if (this.hoverLead && this.lead) { this.st.onOpen(this.lead.id); return }
     if (this.hoverChip >= 0) { const h = this.filterHits(this.cw)[this.hoverChip]; this.st.setTopic(this.st.topic === h.topic ? -1 : h.topic); return }
+    if (this.hoverSort) { this.st.setHeadSort(this.hoverSort); return }
     if (this.hoverHl >= 0) { this.st.onOpen(this.headlines.s[this.hoverHl].id); return }
     if (this.hoverCard >= 0) {
       const id = this.cards[this.hoverCard].id

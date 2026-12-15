@@ -62,7 +62,7 @@ function withAlpha(hex: string, a: number) {
 }
 
 /** Widget sections whose widgets read sources of their own (page ids "widgets/<id>" in the sources' `pages`). */
-const WIDGET_SECTIONS: [string, string][] = [['equities', 'Equities'], ['investors', 'Investors'], ['useconomy', 'US economy']]
+const WIDGET_SECTIONS: [string, string][] = [['equities', 'Equities'], ['investors', 'Investors'], ['useconomy', 'US economy'], ['rail-freight', 'Rail Freight']]
 
 export default function DataMapPage() {
   useThemeRevision()

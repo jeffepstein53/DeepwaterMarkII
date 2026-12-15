@@ -1,0 +1,32 @@
+/* Notes › Notes: locked notes (LockView.tsx): the lock screen in place of the editor, the password dialogs. */
+.ntl-view { display: flex; flex-direction: column; }
+.ntl-center { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; }
+.ntl-icon { font-size: 40px; line-height: 1; margin-bottom: 6px; filter: grayscale(1); opacity: .8; }
+.ntl-title { max-width: 100%; font: 600 17px var(--sans); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ntl-text { max-width: 420px; font: 13px var(--sans); color: var(--text); }
+.ntl-text.dim { color: var(--text-mute); font-size: 12.5px; }
+.ntl-form { display: flex; flex-direction: column; gap: 8px; width: min(320px, 100%); margin-top: 8px; text-align: left; }
+.ntl-row { display: flex; gap: 6px; }
+.ntl-input { flex: 1; min-width: 0; width: 100%; box-sizing: border-box; height: 30px; padding: 0 9px; font: 13px var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 5px; outline: 0; }
+.ntl-input:focus { border-color: var(--accent); }
+.ntl-input.bad { border-color: var(--down); }
+.ntl-label { display: flex; flex-direction: column; gap: 4px; font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-mute); }
+.ntl-ok, .ntl-cancel { flex: none; font: 600 10px var(--mono); letter-spacing: .08em; border-radius: 3px; padding: 0 12px; height: 30px; cursor: pointer; background: transparent; }
+.ntl-ok { color: var(--accent); border: 1px solid var(--accent); }
+.ntl-ok:hover:not(:disabled) { background: var(--accent-dim); }
+.ntl-ok:disabled { opacity: .45; cursor: default; }
+.ntl-cancel { color: var(--text-dim); border: 1px solid var(--border); }
+.ntl-cancel:hover { color: var(--text); border-color: var(--border-hi); }
+.ntl-err { font: 12px var(--sans); color: var(--down); }
+.ntl-warn { padding: 8px 10px; font: 12px/1.4 var(--sans); color: var(--text); background: color-mix(in srgb, var(--down) 10%, transparent); border: 1px solid color-mix(in srgb, var(--down) 45%, transparent); border-radius: 4px; }
+.ntl-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.ntl-back { position: fixed; inset: 0; z-index: 250; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .45); }
+.ntl-dialog { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: min(380px, 100%); max-height: 100%; overflow-y: auto; box-sizing: border-box; padding: 16px 18px;
+  background: var(--menu-bg); border: 1px solid var(--border-hi); border-radius: 8px; box-shadow: 0 14px 36px rgba(0, 0, 0, .5); }
+.ntl-dialog .ntl-form { width: 100%; margin-top: 2px; }
+.ntl-dhead { font: 600 14px var(--sans); color: var(--text); }
+/* the list: a locked note's lock, its preview */
+.ntl-lock { flex: none; margin-right: 4px; font-size: 11px; filter: grayscale(1); opacity: .75; }
+.ntl-locked { font-style: italic; }
+/* an unlocked locked note: the bar over it */
+.ntl-banner { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }

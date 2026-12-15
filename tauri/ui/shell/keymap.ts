@@ -19,6 +19,8 @@ export const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 // iOS / iPadOS (an iPad's webview says Mac but has a touch screen): no menu bar there
 export const isIOS = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)
 const macMenu = inTauri && isMac && !isIOS
+/** iOS, iPadOS or Android: no screen capture shortcuts there. */
+export const phone = isIOS || /Android/.test(navigator.userAgent)
 
 export interface Action { id: string; label: () => string; defaults: string[]; menu?: string }
 const kt = (s: string, ...a: unknown[]) => t('keymap', s, ...a)
@@ -44,6 +46,11 @@ export const ACTIONS: Action[] = [
   { id: 'space.prev', label: () => kt('Previous space'), defaults: ['Mod+Left'] },
   { id: 'widgets', label: () => kt('Widget panel of your own tab (edit mode)'), defaults: ['Mod+W'] },
   { id: 'claude', label: () => kt('Claude window (chat)'), defaults: ['Mod+M'], menu: 'claude' },
+  // the screen capture into the last note (shell/capture.ts): computers only
+  ...(phone ? [] : [
+    { id: 'capture', label: () => kt('Capture the zone of the page into the last note'), defaults: ['Shift+Mod+S'] },
+    { id: 'capture.zone', label: () => kt('Choose the zone to capture'), defaults: ['Shift+Mod+A'] },
+  ]),
   { id: 'options', label: () => kt('Options'), defaults: ['Mod+,'], menu: 'settings' },
   { id: 'help', label: () => kt('Documentation'), defaults: ['F1', 'Mod+?'], menu: 'help' },
   { id: 'zoom.in', label: () => kt('Zoom in'), defaults: isIOS ? [] : ['Mod+=', 'Mod++'], menu: 'zoom-in' },

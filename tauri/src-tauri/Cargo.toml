@@ -73,6 +73,22 @@ serde_json.workspace = true
 tokio.workspace = true
 log.workspace = true
 
+# the screen capture into a note (src/capture.rs): the webview's own snapshot, the versions Tauri's runtime uses; a note
+# printed to a PDF file (src/pdf.rs): the print features
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKWebView", "WKSnapshotConfiguration"] }
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_Globalization"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0"
+cairo-rs = { version = "0.18", features = ["png"] }
+gtk = "0.18"
+
 # Android: the rpc methods of Deepwater's Kotlin plugin (src/lib.rs `mod android`)
 [target.'cfg(target_os = "android")'.dependencies]
 anyhow.workspace = true

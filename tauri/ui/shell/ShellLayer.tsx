@@ -20,7 +20,7 @@ import { inTauri } from '../core/ipc'
 import { alertsGet } from '../api/app'
 import { runSelfTest } from './selftest'
 import { runAudits } from './audit'
-import { installKeymap, handle, isIOS } from './keymap'
+import { installKeymap, handle, isIOS, phone } from './keymap'
 
 /** A phone on mobile data or with data saver on (Android's webview says so; iOS's does not): the hidden pages are not
  *  preloaded at launch, each a few dozen requests for pages that may not be opened; they load on their first visit. */
@@ -65,6 +65,9 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
     if (hook('DW_LAYOUT_AUDIT') || hook('DW_PERF_AUDIT')) setTimeout(() => { runAudits() }, 500)
     const go = hook('DW_GOTO')   // --goto tab/sub --goto-at ms
     if (go) setTimeout(() => shellHooks.navigate(go), Number(hook('DW_GOTO_AT') ?? 5000))
+    // tests: the screen capture (⌘⇧S) that long after launch, with the zones kept in the profile's settings
+    const cap = hook('DW_CAPTURE_AT')
+    if (cap && !phone) setTimeout(() => { import('./capture').then((m) => m.captureKept()) }, Number(cap))
     const o = hook('DW_SHELL_OPEN')
     if (!o) return
     setTimeout(() => {
@@ -138,6 +141,11 @@ export function ShellLayer({ main, sub, onNavigate }: { main: number; sub: numbe
         else if (w.contains(document.activeElement)) setClaude(false)
         else setClaudeFocus((n) => n + 1)
       }),
+      // the screen capture into the last note (shell/capture.ts, loaded on first use): computers only
+      ...(phone ? [] : [
+        handle('capture', () => { import('./capture').then((m) => m.captureKept()) }),
+        handle('capture.zone', () => { import('./capture').then((m) => m.chooseZones()) }),
+      ]),
       handle('zoom.in', () => zoomStep(1)),
       handle('zoom.out', () => zoomStep(-1)),
       handle('zoom.reset', () => zoomStep(0)),

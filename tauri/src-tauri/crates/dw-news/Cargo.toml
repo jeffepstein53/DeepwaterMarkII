@@ -22,5 +22,11 @@ url.workspace = true
 regex = "1"
 fancy-regex = "0.14"
 quick-xml = "0.42"
+# the reader's articles (article.rs): an HTML5 parser (html5ever) to read the story's page as a browser would; the
+# version wry already builds into the app
+dom_query = "0.30"
 # the dw-translate helper (Apple Translation, macOS sidecar)
 dw-translate-helper = { path = "../dw-translate-helper" }
+
+[dev-dependencies]
+dw-core = { path = "../dw-core", features = ["test-net"] }

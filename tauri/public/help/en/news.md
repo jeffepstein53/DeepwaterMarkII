@@ -74,17 +74,17 @@ To narrow the cards, type in **Search headlines...**. It matches words of the ti
 - **TOP IMPACT**: keeps the important stories and ranks the last 48 hours by impact
 - **CENTRAL BANK**, **INFLATION**, **EMPLOYMENT**, **GDP**, **PMI**, **RETAIL SALES**, **EARNINGS**: one topic each
 
-Each card shows the image, the topic tag when a filter is on, the title, the source and the age. Click a card to open the story, or click the **+** on its right to add the story to the reading queue. Personal-finance and lifestyle pieces are kept out of the lead and the lists.
+Each card shows the story's picture, the topic tag when a filter is on, the title, the source and the age. When the feed carries no picture (CNBC, Yahoo Finance, investingLive, the central banks), Deepwater takes the one the story's own page names for previews, for the cards you have on screen only and at each site's pace, and keeps it with the story; a tile with the source's initials stands in until then, and for good when the page has none. Click a card to open the story, or click the **+** on its right to add the story to the reading queue. Personal-finance and lifestyle pieces are kept out of the lead and the lists.
 
-The **LATEST HEADLINES** column keeps the important and high-impact stories of the last 36 hours. High-impact stories come first, then the rest, newest first. Each one is labelled **HIGH IMPACT** or **IMPORTANT**, with its source and age. Click one to open it. The wheel scrolls the column.
+The **LATEST HEADLINES** column keeps the important and high-impact stories of the last 36 hours. The two chips in its title bar sort it: **LATEST**, newest first (the default), or **IMPACT**, by an impact score that Deepwater computes. The score adds the headline's topic rules counted twice (central bank, policy decision, inflation, jobs and GDP count 2 each; PMI, retail sales and earnings 1; figures against expectations and a major economy +1), its market words (stocks, yields, oil, the dollar …, up to 4) and 3 for a central bank's own release, then halves every 12 hours of age, so a fresh important story leads a day-old one. Hover a chip for this rule and, sorted by impact, a headline for its score. Each one is labelled **HIGH IMPACT** or **IMPORTANT**, with its source and age. Click one to open it. The wheel scrolls the column. Deepwater remembers the order you chose.
 
 ### Reader
 
 Opening a story replaces the feed with the reader and adds the story to the reading queue. The top bar starts with **BACK TO FEED**, followed by the **QUEUE** chips. Click a chip to open its story, click its ✕ to remove it, or use **+n** to reach the rest of the queue.
 
-The article shows the source and time, a language chip that switches between EN and FR, the title and the image. The text follows, as much as the feed carries: the full article or a summary. **READ ON** followed by the site's name and ↗ opens the original in your browser. Links inside the text open there too. **Find in this article...** highlights a word in the text.
+The article shows the source and time, a language chip that switches between EN and FR, the title and the image. When the feed carries only a summary, Deepwater reads the story's page and shows the article itself: its text, sub-heads, lists, quotes and pictures, without the site's menus, ads, cookie banners or related links. The feed's text shows at once and while the page loads (**Loading the full article from …**). A note under the text says where it comes from. Some pages cannot be read: a subscribers' article shows its opening only, and a site that closes its pages to programs (its robots.txt), refuses the request, or links to a site Deepwater does not read keeps the feed's summary, with a note saying why. A page is read once and kept for 7 days. **READ ON** followed by the site's name and ↗ opens the original in your browser. Links inside the text open there too.
 
-Beside the text, the **AUTOMATED READ** panel sums up the story using fixed rules, with no language model. It lists the **KEY POINTS** and the banks and markets **MENTIONED**, with **LIVE QUOTES** for the markets named. Its **TONE** reads hawkish / strong, dovish / weak or neutral. It also gives the reading time and the word count.
+The **AUTOMATED READ** panel sums up the story using fixed rules, with no language model. It is hidden until you press the small orb at the right end of the top bar (press it again to hide it); Deepwater remembers your choice. It lists the **KEY POINTS** and the banks and markets **MENTIONED**, with **LIVE QUOTES** for the markets named. Its **TONE** reads hawkish / strong, dovish / weak or neutral. It also gives the reading time and the word count. Its **Find in this article...** box highlights a word in the text.
 
 ### Where the data comes from
 
@@ -100,6 +100,8 @@ Beside the text, the **AUTOMATED READ** panel sums up the story using fixed rule
 | Investing.com | 5 min | off |
 
 Feeds are polled while the page is shown, and in the background when **Options › Data** keeps data fresh (on by default). Stories are kept for 4 days, up to 900 of them, and images are cached for 7 days. Many feeds carry no image, and a generated tile takes its place.
+
+The articles opened in the reader and the cards' pictures come from the stories' own pages, at each site's pace: CNBC, investingLive, Yahoo Finance and the central banks. MarketWatch's site closes its pages to programs, and Investing.com and Nasdaq refuse Deepwater's requests: their stories keep the feed's summary.
 
 ## Bank Research
 

@@ -8,6 +8,7 @@ import '../global.css'
 import { useSize } from '../Painted'
 import { PageScroll } from '../PageScroll'
 import { InView } from '../../../core/page'
+import { t } from '../../../core/i18n'
 import { rect, compact, pageBackgroundCss, type R } from '../look'
 import { TapeWidget, SquawkWidget, RiskWidget, StrengthWidget, BanksWidget, GlobeWidget, RegistryWidget } from './widgets'
 
@@ -71,9 +72,9 @@ function layout(W: number, VH: number): Layout {
 }
 
 // ------------------------------------------------------------------------------------------------ page
-/** A widget at its place on the page. */
-function Place({ r, children }: { r: R; children: ReactNode }) {
-  return <div style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h }}><InView>{children}</InView></div>
+/** A widget at its place on the page; `zone`: its name for the screen capture (shell/zones.ts), `label` its title. */
+function Place({ r, zone, label, children }: { r: R; zone?: string; label?: string; children: ReactNode }) {
+  return <div data-zone={zone} data-zone-label={label} style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h }}><InView>{children}</InView></div>
 }
 
 export default function OverviewPage() {
@@ -87,12 +88,12 @@ export default function OverviewPage() {
         {(w, vh) => {
           const Lo = layout(w, vh)
           return <>
-            <Place r={Lo.squawk}><SquawkWidget w={Lo.squawk.w} h={Lo.squawk.h} /></Place>
-            <Place r={Lo.risk}><RiskWidget w={Lo.risk.w} h={Lo.risk.h} /></Place>
-            <Place r={Lo.strength}><StrengthWidget w={Lo.strength.w} h={Lo.strength.h} /></Place>
-            <Place r={Lo.banks}><BanksWidget w={Lo.banks.w} h={Lo.banks.h} /></Place>
-            <Place r={Lo.globe}><GlobeWidget w={Lo.globe.w} h={Lo.globe.h} /></Place>
-            <Place r={Lo.registry}><RegistryWidget w={Lo.registry.w} h={Lo.registry.h} /></Place>
+            <Place r={Lo.squawk} zone="overview.squawk" label="SQUAWK"><SquawkWidget w={Lo.squawk.w} h={Lo.squawk.h} /></Place>
+            <Place r={Lo.risk} zone="overview.risk" label={t('global', 'RISK SENTIMENT')}><RiskWidget w={Lo.risk.w} h={Lo.risk.h} /></Place>
+            <Place r={Lo.strength} zone="overview.strength" label={t('global', 'CURRENCY STRENGTH')}><StrengthWidget w={Lo.strength.w} h={Lo.strength.h} /></Place>
+            <Place r={Lo.banks} zone="overview.banks" label={t('global', 'CENTRAL BANKS')}><BanksWidget w={Lo.banks.w} h={Lo.banks.h} /></Place>
+            <Place r={Lo.globe} zone="overview.globe" label={t('global', 'GLOBAL MAP')}><GlobeWidget w={Lo.globe.w} h={Lo.globe.h} /></Place>
+            <Place r={Lo.registry} zone="overview.registry" label={t('global', 'ASSET REGISTRY')}><RegistryWidget w={Lo.registry.w} h={Lo.registry.h} /></Place>
           </>
         }}
       </PageScroll>

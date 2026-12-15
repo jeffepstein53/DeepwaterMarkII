@@ -22,6 +22,14 @@ input.nw-search, input.nw-search:focus { position: absolute; background: transpa
 .nw-body ol > li::marker { font-size: 16px; }
 .nw-body a { color: var(--link); text-decoration: underline; cursor: pointer; }
 .nw-body mark { background: var(--mark-bg); color: var(--mark-fg); }
+/* the article read from its page (dw-news article.rs): quotes, code, pictures (data: URLs from feed.image) */
+.nw-body blockquote { margin: 0 0 26px 0; padding: 0 0 0 16px; border-left: 3px solid var(--quote); }
+.nw-body blockquote > :last-child { margin-bottom: 0; }
+.nw-body pre { margin: 0 0 26px 0; white-space: pre-wrap; font: 13px/20px var(--mono); }
+.nw-body figure { margin: 0 0 26px 0; }
+.nw-body figure img { display: block; width: 100%; max-height: 560px; object-fit: contain; background: var(--imgbg); }
+.nw-body figcaption { margin-top: 6px; font: 12px/18px var(--mono); color: var(--cap); }
+.nw-note { margin: 0 0 22px 0; padding: 8px 10px; border: 1px solid; line-height: 16px; }
 .nw-langchip { position: absolute; top: 15px; width: 59px; height: 33px; border: 1px solid; padding: 0; font: 700 13px var(--mono); text-align: left; cursor: pointer; border-radius: 0; }
 .nw-readon { white-space: pre; width: 260px; height: 36px; border: 1px solid; font: 700 11px var(--mono); letter-spacing: 1.2px; cursor: pointer; flex: none; border-radius: 0; }
 .nw-readon:hover { background: var(--hov) !important; }

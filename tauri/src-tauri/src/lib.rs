@@ -12,6 +12,10 @@
 //!   Deepwater › Quit (Cmd+Q) quits, except while the window is split in two panes or has several spaces (the interface
 //!   says so with the `split_view` command): it then closes the focused pane, else the space shown (`app.menu`
 //!   {id: "close-pane"}, ui/App.tsx).
+//! - the screen capture into a note (ui/shell/capture.ts): `capture_snapshot` gives a PNG of the webview's own pixels
+//!   (src/capture.rs; WKWebView, WebView2 or WebKitGTK snapshot), desktop only.
+//! - a note exported as PDF (ui/pages/notes/notes/export.ts): `print_pdf` prints the window's print layer to the file a
+//!   save dialog named, paginated, with no dialog (src/pdf.rs), desktop only.
 //! - a click on a system notification brings the window forward and opens the notification's page (event
 //!   `app.notification.clicked` {page}; the Qt app's Alerts::openRequested).
 //! - at quit: the children are killed, the quit hooks run, the MCP connection file is removed when it is this
@@ -28,6 +32,11 @@
 //!   [--audit-pages …]: <dir>/perf.tsv + report.txt. Use with DW_PROFILE. Services and preloads stay off.
 //!   --complete-ml-references: no window; references added to older ML runs (dw-ml), then quit (main.rs).
 use tauri::Manager;
+
+/// The screen capture into a note: the webview's own pixels (`capture_snapshot`, ui/shell/capture.ts).
+mod capture;
+/// A note exported as PDF: the window printed to a picked file (`print_pdf`, ui/pages/notes/notes/export.ts).
+mod pdf;
 
 /// `bg`: the page a hidden preload makes this call for (its requests wait behind the others until it is opened).
 #[tauri::command]
@@ -84,7 +93,7 @@ async fn open_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
             .ok()
             .and_then(|v| v.as_str().map(std::path::PathBuf::from));
         let folders = [Some(dw_core::paths::data("")), Some(dw_core::paths::cache("")), backups];
-        let open = opens(&real, &folders.into_iter().flatten().collect::<Vec<_>>(), &dw_core::paths::cache("banks/pdf"));
+        let open = opens(&real, &folders.into_iter().flatten().collect::<Vec<_>>(), &dw_core::paths::cache("banks/pdf"), &dw_core::paths::data("notes/files"));
         let mut shown = real.to_string_lossy().into_owned();
         // Windows: canonicalize gives `\\?\C:\…`, which Explorer does not take; the plain drive path (a UNC one stays)
         if cfg!(windows) && shown.starts_with(r"\\?\") && shown.as_bytes().get(5) == Some(&b':') {
@@ -103,7 +112,7 @@ async fn open_path(app: tauri::AppHandle, path: String) -> Result<(), String> {
     {
         let _ = app;
         let real = std::path::Path::new(&path).canonicalize().map_err(|e| format!("{path}: {e}"))?;
-        if !std::fs::metadata(&real).map(|m| m.is_file()).unwrap_or(false) || !opens(&real, &[], &dw_core::paths::cache("banks/pdf")) {
+        if !std::fs::metadata(&real).map(|m| m.is_file()).unwrap_or(false) || !opens(&real, &[], &dw_core::paths::cache("banks/pdf"), std::path::Path::new("")) {
             return Err("no folder to open on this device".into());
         }
         android::open_file(&real).await
@@ -169,15 +178,43 @@ async fn read_picked(app: tauri::AppHandle, target: String) -> Result<tauri::ipc
     .map_err(|e| e.to_string())?
 }
 
-/// The request's body written to the file a save dialog named; the target in the header `target`, URI-encoded.
+/// The file `name` in the folder a save dialog named (`target`, made if missing): an export of several files, a note as
+/// Markdown with its pictures (ui/pages/notes/notes/export.ts). A plain name only, never a path out of that folder.
+fn picked_folder_file(app: &tauri::AppHandle, target: &str, name: &str) -> Result<std::fs::File, String> {
+    use tauri_plugin_fs::FsExt;
+    let dir = std::path::Path::new(target);
+    if target.contains("://") || !dir.is_absolute() || !app.fs_scope().is_allowed(dir) {
+        return Err("not a file you picked".into());
+    }
+    let plain = !name.is_empty() && name.len() <= 200 && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0']);
+    if !plain {
+        return Err(format!("{name}: not a file name"));
+    }
+    if std::fs::symlink_metadata(dir).is_ok_and(|m| !m.is_dir()) {
+        return Err(format!("{target}: a file has that name"));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("{target}: {e}"))?;
+    let p = dir.join(name);
+    if std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(format!("{name}: a link"));
+    }
+    std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&p).map_err(|e| format!("{name}: {e}"))
+}
+
+/// The request's body written to the file a save dialog named; the target in the header `target`, URI-encoded. With
+/// the header `into` (a file name): written in the folder at that place instead (`picked_folder_file`).
 #[tauri::command]
 async fn write_picked(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("no file content".into()) };
     let target = request.headers().get("target").and_then(|v| v.to_str().ok()).map(percent_decoded).ok_or("no file named")?;
+    let into = request.headers().get("into").and_then(|v| v.to_str().ok()).map(percent_decoded);
     let data = data.clone();
     tauri::async_runtime::spawn_blocking(move || {
         use std::io::Write;
-        let mut f = picked_file(&app, &target, true)?;
+        let mut f = match &into {
+            Some(name) => picked_folder_file(&app, &target, name)?,
+            None => picked_file(&app, &target, true)?,
+        };
         f.write_all(&data).and_then(|_| f.flush()).map_err(|e| format!("{target}: {e}"))
     })
     .await
@@ -241,7 +278,9 @@ fn percent_decoded(s: &str) -> String {
 /// `open_path`'s rule for a canonical path: true to open it, false to only reveal it. A folder inside one of `folders`,
 /// or named "Deepwater bridge", and no package; or a `.pdf` file inside `pdfs`.
 #[cfg_attr(target_os = "ios", allow(dead_code))]
-fn opens(real: &std::path::Path, folders: &[std::path::PathBuf], pdfs: &std::path::Path) -> bool {
+/// What open_path opens rather than only reveals: Deepwater's own folders, a cached bank-research PDF, and a file
+/// attached to a note (an image or a PDF, in `notes_files`).
+fn opens(real: &std::path::Path, folders: &[std::path::PathBuf], pdfs: &std::path::Path, notes_files: &std::path::Path) -> bool {
     let Ok(meta) = std::fs::metadata(real) else { return false };
     let inside = |root: &std::path::Path| root.canonicalize().map(|r| real.starts_with(r)).unwrap_or(false);
     if meta.is_dir() {
@@ -249,8 +288,9 @@ fn opens(real: &std::path::Path, folders: &[std::path::PathBuf], pdfs: &std::pat
         let bridge = real.file_name().map(|n| n == "Deepwater bridge").unwrap_or(false);
         !package && (bridge || folders.iter().any(|f| inside(f)))
     } else {
-        let pdf = real.extension().map(|e| e.eq_ignore_ascii_case("pdf")).unwrap_or(false);
-        meta.is_file() && pdf && inside(pdfs)
+        let ext = real.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+        let attached = ["pdf", "png", "jpg", "gif", "webp"].contains(&ext.as_str()) && !notes_files.as_os_str().is_empty() && inside(notes_files);
+        meta.is_file() && ((ext == "pdf" && inside(pdfs)) || attached)
     }
 }
 
@@ -282,8 +322,8 @@ mod tests {
         std::fs::write(other.join("b.pdf"), "%PDF").unwrap();
         let c = |p: std::path::PathBuf| p.canonicalize().unwrap();
         let folders = [data.clone()];
-        let yes = |p: std::path::PathBuf| assert!(opens(&c(p.clone()), &folders, &pdfs), "{} should open", p.display());
-        let no = |p: std::path::PathBuf| assert!(!opens(&c(p.clone()), &folders, &pdfs), "{} should only be revealed", p.display());
+        let yes = |p: std::path::PathBuf| assert!(opens(&c(p.clone()), &folders, &pdfs, &data.join("notes").join("files")), "{} should open", p.display());
+        let no = |p: std::path::PathBuf| assert!(!opens(&c(p.clone()), &folders, &pdfs, &data.join("notes").join("files")), "{} should only be revealed", p.display());
         yes(data.clone());
         yes(data.join("ml").join("runs").join("r1"));
         yes(other.join("Deepwater bridge"));
@@ -301,6 +341,15 @@ mod tests {
             std::os::unix::fs::symlink(pdfs.join("a.command"), pdfs.join("link.pdf")).unwrap();
             no(pdfs.join("link.pdf"));
         }
+        // a note's attached image or PDF opens; anything else there is only revealed
+        let nf = data.join("notes").join("files").join("n1");
+        std::fs::create_dir_all(&nf).unwrap();
+        for f in ["a.png", "b.pdf", "c.command"] {
+            std::fs::write(nf.join(f), "x").unwrap();
+        }
+        yes(nf.join("a.png"));
+        yes(nf.join("b.pdf"));
+        no(nf.join("c.command"));
         let _ = std::fs::remove_dir_all(&t);
     }
 }
@@ -969,11 +1018,10 @@ pub fn run() {
                 .inner_size(wd, ht)
                 .min_inner_size(min.0, min.1)
                 .background_color(tauri::window::Color(6, 4, 2, 255));
-            // Windows: Tauri's file-drop handler replaces WebView2's own drop target, which stops the page's HTML5 drag and
-            // drop (AI › Agents: a model dragged into a cube or from one cube to another). Off: the page takes no file
-            // drops anyway (nor did the Qt app); the shell keeps a file dropped on the window from replacing the page.
-            #[cfg(windows)]
-            let window = window.disable_drag_drop_handler();
+            // Tauri's file-drop handler stays on, on every system: a file dropped on the window comes as the event
+            // `onDragDropEvent` with its path (Notes: an image or PDF dropped on a note), and never replaces the page. It
+            // swallows the page's HTML5 drag and drop (WKWebView never gets the drag back), so the pages drag with pointer
+            // events instead (AI › Agents' models, the Notes list).
             window.build()?;
             dw_core::startup::mark("window");
             #[cfg(target_os = "macos")]
@@ -1014,7 +1062,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![rpc, open_path, read_picked, write_picked, stage_picked_csv, split_view, menu_keys])
+        .invoke_handler(tauri::generate_handler![rpc, open_path, read_picked, write_picked, stage_picked_csv, split_view, menu_keys, capture::capture_snapshot, pdf::print_pdf])
         .build({
             let c = tauri::generate_context!();
             dw_core::startup::mark("context");

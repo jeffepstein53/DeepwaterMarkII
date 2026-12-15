@@ -48,7 +48,7 @@ This is where models are put to work. The left panel, **Models & integrations**,
 
 ### Loading and moving models
 
-Drag a model from the list onto a cube and it loads there; the cube lights up. While you drag, the cube reads **DROP A MODEL HERE**, then **RELEASE TO LOAD**. Dragging a lit cube onto another moves its model, and **EJECT** turns the cube off and stops its model.
+Drag a model from the list onto a cube and it loads there; the cube lights up. While you drag, the cube under the model is outlined and reads **RELEASE TO LOAD**; Esc cancels the drag. On a phone, hold a model a moment until it lifts, then drag it: the page scrolls when you reach its top or bottom edge. Dragging a lit cube onto another moves its model, and **EJECT** turns the cube off and stops its model.
 
 A cube's card shows the model name, then its quantisation, size and share of RAM (or "INTEGRATION · runs on Anthropic's servers" for Claude Code), and its state: **STANDBY**, **LOADING**, **READY**, **ANSWERING**, **FAILED** or **OFF**. The assignments are remembered: at launch the cubes come back on standby and load their model only when used. **CHAT**, or a double-click on the cube, opens its conversation and starts loading its model.
 
@@ -72,7 +72,7 @@ A local model can make up to 5 tool calls per round and 6 rounds per question. E
 
 ### The chat
 
-The chat header holds **← ENVIRONMENTS** to go back, then the cube, model, state, device (GPU or CPU), context size and speed. Next come **WEB**, the buttons **1** to **4** to switch environment, and **CLEAR**, which empties the conversation. Enter sends and Shift+Enter breaks the line; **SEND** becomes **STOP** while the model answers. If the engine fails, its error is shown with **RETRY**.
+The chat header holds **← ENVIRONMENTS** to go back, then the cube, model, state, device (GPU or CPU), context size and speed. Next come **WEB**, the buttons **1** to **4** to switch environment, and **CLEAR**, which empties the conversation. Enter sends and Shift+Enter breaks the line; **SEND** becomes **STOP** while the model answers. If the engine fails, its error is shown with **RETRY**. In a narrow window or a split view's half, **WEB**, the state, the buttons **1** to **4** and **CLEAR** go on a second row; on a phone **←** goes back, and the activity panel (or the WEB nodes) comes below the conversation.
 
 Reasoning blocks are dimmed under **REASONING**, which you can show in full or fold, and are not sent back to the model. Each tool call appears as a **TOOL** line with the number of characters read, or as **TOOL ✕** when it was refused or failed.
 

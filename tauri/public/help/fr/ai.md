@@ -48,7 +48,7 @@ C'est ici que les modèles se mettent au travail. Le panneau de gauche, **Modèl
 
 ### Charger et déplacer des modèles
 
-Glissez un modèle de la liste sur un cube : il s'y charge, et le cube s'allume. Pendant le glisser, le cube affiche **DÉPOSEZ UN MODÈLE ICI**, puis **RELÂCHEZ POUR CHARGER**. Glisser un cube allumé sur un autre y déplace son modèle, et **ÉJECTER** éteint le cube et arrête son modèle.
+Glissez un modèle de la liste sur un cube : il s'y charge, et le cube s'allume. Pendant le glisser, le cube sous le modèle est encadré et affiche **RELÂCHEZ POUR CHARGER** ; Échap annule le glisser. Sur un téléphone, gardez le doigt un instant sur un modèle jusqu'à ce qu'il se soulève, puis glissez-le : la page défile quand vous atteignez son bord haut ou bas. Glisser un cube allumé sur un autre y déplace son modèle, et **ÉJECTER** éteint le cube et arrête son modèle.
 
 La carte d'un cube montre le nom du modèle, puis sa quantification, sa taille et sa part de la RAM (ou « INTÉGRATION · tourne sur les serveurs d'Anthropic » pour Claude Code), et son état : **EN VEILLE**, **CHARGEMENT**, **PRÊT**, **RÉPOND**, **ÉCHEC** ou **ÉTEINT**. Les affectations sont retenues : au lancement, les cubes reviennent en veille et ne chargent leur modèle qu'à l'usage. **DISCUTER**, ou un double-clic sur le cube, ouvre sa conversation et lance le chargement de son modèle.
 
@@ -72,7 +72,7 @@ Un modèle local peut faire jusqu'à 5 appels d'outils par tour et 6 tours par q
 
 ### La discussion
 
-L'en-tête de la discussion porte **← ENVIRONNEMENTS** pour revenir aux cubes, puis le cube, le modèle, l'état, l'appareil (GPU ou CPU), la taille du contexte et la vitesse. Suivent **TOILE**, les boutons **1** à **4** pour changer d'environnement, et **EFFACER**, qui vide la conversation. Entrée envoie et Maj+Entrée va à la ligne ; **ENVOYER** devient **ARRÊTER** pendant la réponse. Si le moteur échoue, son erreur s'affiche avec **RÉESSAYER**.
+L'en-tête de la discussion porte **← ENVIRONNEMENTS** pour revenir aux cubes, puis le cube, le modèle, l'état, l'appareil (GPU ou CPU), la taille du contexte et la vitesse. Suivent **TOILE**, les boutons **1** à **4** pour changer d'environnement, et **EFFACER**, qui vide la conversation. Entrée envoie et Maj+Entrée va à la ligne ; **ENVOYER** devient **ARRÊTER** pendant la réponse. Si le moteur échoue, son erreur s'affiche avec **RÉESSAYER**. Dans une fenêtre étroite ou une moitié de vue partagée, **TOILE**, l'état, les boutons **1** à **4** et **EFFACER** passent sur une deuxième ligne ; sur un téléphone, **←** revient aux cubes, et le panneau d'activité (ou les nœuds de la TOILE) vient sous la conversation.
 
 Les blocs de réflexion sont atténués sous **RÉFLEXION**, que vous pouvez déplier en entier ou replier, et ne sont pas renvoyés au modèle. Chaque appel d'outil apparaît comme une ligne **OUTIL** avec le nombre de caractères lus, ou **OUTIL ✕** quand il a été refusé ou a échoué.
 

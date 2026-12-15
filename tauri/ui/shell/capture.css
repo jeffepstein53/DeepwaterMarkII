@@ -1,0 +1,35 @@
+/* The screen capture into a note (shell/capture.ts, ZonePicker.tsx): the zone picker, the flash, the message. */
+.dw-cap { position: fixed; inset: 0; z-index: 6000; cursor: crosshair; outline: none; user-select: none; -webkit-user-select: none; touch-action: none; }
+.dw-cap-veil { position: absolute; left: 0; top: 0; pointer-events: none; }
+.dw-cap-veil path { fill: rgba(0, 0, 0, .52); }
+.dw-cap-frame { position: absolute; pointer-events: none; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 0 18px color-mix(in srgb, var(--accent) 40%, transparent); }
+.dw-cap-frame.on { border-width: 3px; }
+.dw-cap-frame.drag { border-style: dashed; }
+.dw-cap-tag { position: absolute; pointer-events: none; display: flex; align-items: center; gap: 6px; max-width: 256px; height: 20px; padding: 0 7px;
+  background: var(--accent); color: var(--on-accent); font: 700 10px var(--mono); letter-spacing: .4px; border-radius: 2px; white-space: nowrap; overflow: hidden; }
+.dw-cap-tag span { overflow: hidden; text-overflow: ellipsis; }
+.dw-cap-tag b { display: inline-flex; align-items: center; justify-content: center; min-width: 14px; height: 14px; border-radius: 7px; background: var(--on-accent); color: var(--accent); font-size: 9px; }
+.dw-cap-none { position: absolute; transform: translate(-50%, -50%); pointer-events: none; padding: 10px 14px; background: var(--panel); border: 1px solid var(--border-hi);
+  color: var(--text); font: 12px var(--sans); border-radius: 3px; }
+.dw-cap-bar { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: calc(100% - 24px); box-sizing: border-box; cursor: default;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 16px 12px; background: var(--panel); border: 1px solid var(--border-hi);
+  border-radius: 4px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+.dw-cap-title { font: 700 11px var(--mono); letter-spacing: 1.5px; color: var(--accent); }
+.dw-cap-msg { font: 12px var(--sans); color: var(--warn); text-align: center; }
+.dw-cap-hint { font: 11px var(--sans); color: var(--text-dim); text-align: center; }
+.dw-cap-btns { display: flex; gap: 8px; margin-top: 2px; }
+.dw-cap-btn { height: 26px; padding: 0 14px; border: 1px solid var(--border-hi); background: transparent; color: var(--text); font: 700 10px var(--mono); letter-spacing: 1px;
+  border-radius: 2px; cursor: pointer; }
+.dw-cap-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dw-cap-btn:disabled { opacity: .4; cursor: default; }
+/* while choosing and capturing: the side drawer, the Claude window and the capture's own message are out of the picture */
+.dw-capturing .dw-drawer, .dw-capturing .cw-win, .dw-capturing .dw-cap-toast, .dw-capturing .dw-spaces { visibility: hidden !important; }
+.dw-cap-flash { position: fixed; z-index: 6001; pointer-events: none; background: #fff; opacity: 0; animation: dw-cap-flash .38s ease-out; }
+@keyframes dw-cap-flash { 0% { opacity: .75; } 100% { opacity: 0; } }
+.dw-cap-toast { position: fixed; left: 50%; bottom: 64px; z-index: 6002; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); padding: 9px 16px;
+  background: var(--panel); border: 1px solid var(--border-hi); border-left: 3px solid var(--accent); border-radius: 3px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+  color: var(--text); font: 12px var(--sans); pointer-events: none; animation: dw-cap-toast 2.8s ease forwards; }
+.dw-cap-toast.bad { border-left-color: var(--down); }
+@keyframes dw-cap-toast { 0% { opacity: 0; transform: translate(-50%, 8px); } 8% { opacity: 1; transform: translate(-50%, 0); } 85% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dw-cap-flash { animation-duration: .01s; } .dw-cap-toast { animation-name: none; } }

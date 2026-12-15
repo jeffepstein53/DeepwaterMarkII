@@ -11,7 +11,7 @@ import { hook, useInterval, usePageActive, useRpc, useShownEvent } from '../../.
 import { openWebLink } from '../../../core/ipc'
 import { useCanvas } from '../../../core/canvas'
 import { useFingerMouse } from '../../../core/touch'
-import { TipBox } from '../../../kit'
+import { TipBox, paintedZones } from '../../../kit'
 import { banksSetActive, type Bank, type Odds } from '../../../api/centralbanks'
 import type { Checks, CheckItem } from '../../../api/rates'
 import { eco } from '../eco'
@@ -161,6 +161,18 @@ export default function RatesPage() {
     paintPoly(g, G.panel(4), t('economy', 'NEXT MEETING PROBABILITY'), G)
     paintPoly(g, G.panel(5), t('economy', 'ODDS EVOLUTION (POLYMARKET)'), G)
     if (G.phone) paintCommitteesPhone(g, G, under); else paintCommittees(g, G, under)
+    // the screen capture's zones (shell/zones.ts): the table and the panels painted here
+    const ec = (s: string) => t('economy', s)
+    paintedZones(g.canvas, [
+      { name: 'rates.table', label: ec('Interest Rate Probability'), ...R(G.L, G.tableTop, G.W, G.headH + 8 * G.rowH) },
+      { name: 'rates.curve', label: ec('IMPLIED INTEREST RATE CURVE'), ...G.panel(0) },
+      { name: 'rates.points', label: ec('IMPLIED POINTS'), ...G.panel(1) },
+      { name: 'rates.next', label: ec('NEXT MEETING PROBABILITY'), ...G.panel(2) },
+      { name: 'rates.odds', label: ec('ODDS EVOLUTION (TERMINAL)'), ...G.panel(3) },
+      { name: 'rates.poly-next', label: `${ec('POLYMARKET')} · ${ec('NEXT MEETING PROBABILITY')}`, ...G.panel(4) },
+      { name: 'rates.poly-odds', label: ec('ODDS EVOLUTION (POLYMARKET)'), ...G.panel(5) },
+      { name: 'rates.committees', label: ec('COMMITTEES & VOTES'), ...R(G.L, G.commTop - 12, G.W, G.contentHeight - 18 - G.commTop) },
+    ])
   }, [geo, mouse, selected, chip, keyData, checks.data, poly.data])
   // the title's blinking dot: only its square is painted again (the page background and the dot, as paintTop draws
   // them there), not the whole page canvas

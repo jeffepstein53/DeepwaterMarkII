@@ -1,8 +1,9 @@
 // Shared state of News › News Feed (Qt FeedState): language, source chips, topic filter, search, reading queue, the
-// translations in hand, story images (cover-cropped, a generated tile when the feed has none).
+// LATEST HEADLINES order and the impact score, the translations in hand, story images (cover-cropped; the story page's
+// og:image when the feed gives none; a generated tile while there is none).
 import { t, lang } from '../../../core/i18n'
 import { get, set } from '../../../core/settings'
-import { feedImage, translateCached, translateTexts, type Story, type FeedSnapshot, type TranslateState } from '../../../api/news'
+import { feedCover, feedImage, translateCached, translateTexts, type Story, type FeedSnapshot, type TranslateState } from '../../../api/news'
 import { M, rgba, mono, W, textIn } from '../kit/qt'
 
 export const tn = (s: string, ...a: unknown[]) => t('news', s, ...a)
@@ -17,6 +18,21 @@ export function ageCompact(ms: number) { const s = secs(ms); return s < 3600 ? t
 export function ageUpper(ms: number) { const s = secs(ms); return s < 3600 ? tn('%1M AGO', Math.max(1, Math.floor(s / 60))) : s < 86400 ? tn('%1H AGO', Math.floor(s / 3600)) : tn('%1D AGO', Math.floor(s / 86400)) }
 export function ageLower(ms: number) { const s = secs(ms); return s < 3600 ? tn('%1m ago', Math.max(1, Math.floor(s / 60))) : s < 86400 ? tn('%1h ago', Math.floor(s / 3600)) : tn('%1d ago', Math.floor(s / 86400)) }
 
+/** Impact score of a headline, computed by Deepwater (LATEST HEADLINES sorted by impact; its tooltip explains it):
+ *  the feed's keyword rules (dw-news feed.rs classify: central bank 2, a policy decision +2, inflation / jobs / GDP 2,
+ *  PMI / retail sales 1, earnings 1, figures against expectations +1, a major economy named +1) counted twice, the
+ *  market words of the headline (stocks, yields, oil, dollar …, up to 4), 3 more for a central bank's own release; the
+ *  sum halved every IMPACT_HALF_LIFE_H hours of age, so a fresh important story leads a day-old one. */
+export const IMPACT_HALF_LIFE_H = 12
+export function impactOf(s: Story, now = Date.now()) {
+  const rules = s.score * 2
+  const market = Math.min(s.market, 4)
+  const official = s.sourceId === 'centralbanks' ? 3 : 0
+  const recency = Math.pow(0.5, Math.max(0, (now - timeOf(s)) / 3600e3) / IMPACT_HALF_LIFE_H)
+  return { rules, market, official, recency, total: (rules + market + official) * recency }
+}
+export type HeadSort = 'latest' | 'impact'
+
 type Fn = () => void
 export class FeedState {
   fr = get<string>('news.feed.lang', lang()) === 'fr'
@@ -24,16 +40,19 @@ export class FeedState {
   topic = -1
   search = ''
   queue: string[] = get<string[]>('news.feed.queue', [])
+  /** LATEST HEADLINES: newest first, or by impact score (impactOf) */
+  headSort: HeadSort = get<string>('news.feed.headlinesSort', 'latest') === 'impact' ? 'impact' : 'latest'
   snap: FeedSnapshot | null = null
   tr: TranslateState | null = null
   trans = new Map<string, string>()
   pending = 0
   /** texts handed to the translator and not answered yet (pulled from its cache as translations arrive) */
   private asked = new Set<string>()
-  private subs = { changed: new Set<Fn>(), text: new Set<Fn>(), queue: new Set<Fn>() }
+  private subs = { changed: new Set<Fn>(), text: new Set<Fn>(), queue: new Set<Fn>(), headlines: new Set<Fn>() }
   onOpen: (id: string) => void = () => {}
-  on(k: 'changed' | 'text' | 'queue', f: Fn) { this.subs[k].add(f); return () => { this.subs[k].delete(f) } }
-  emit(k: 'changed' | 'text' | 'queue') { this.subs[k].forEach((f) => f()) }
+  on(k: 'changed' | 'text' | 'queue' | 'headlines', f: Fn) { this.subs[k].add(f); return () => { this.subs[k].delete(f) } }
+  emit(k: 'changed' | 'text' | 'queue' | 'headlines') { this.subs[k].forEach((f) => f()) }
+  setHeadSort(m: HeadSort) { if (m === this.headSort) return; this.headSort = m; set('news.feed.headlinesSort', m); this.emit('headlines') }
   setSnapshot(s: FeedSnapshot) {
     const first = !this.snap
     this.snap = s
@@ -113,6 +132,40 @@ export class FeedState {
   }
 }
 
+// ------------------------------------------------------------------------------------------------ covers
+// A story whose feed gives no picture gets its page's og:image (feed.cover): asked only for the stories painted on
+// screen (cards, lead), the one painted last first, COVER_ASKS at a time; one left behind by a scroll for over 4 s is
+// dropped until painted again. Rust fetches the page behind the site's other requests, at the site's pace, and keeps
+// the result (the page 7 days on disk, the picture's address with the story).
+const COVER_ASKS = 3
+const covers = new Map<string, string>()
+const wanted = new Map<string, { at: number; subs: Set<Fn> }>()
+let asking = 0
+function pumpCovers() {
+  while (asking < COVER_ASKS && wanted.size) {
+    let id = '', at = -1
+    for (const [k, w] of wanted) if (w.at > at) { at = w.at; id = k }
+    const w = wanted.get(id)!
+    wanted.delete(id)
+    if (Date.now() - at > 4000) continue
+    asking++
+    feedCover(id).then((u) => covers.set(id, u ?? '')).catch(() => covers.set(id, ''))
+      .finally(() => { asking--; w.subs.forEach((f) => f()); pumpCovers() })
+  }
+}
+/** The picture of a story: the feed's, else its page's once known ('' meanwhile, and when it has none). */
+function coverOf(s: Story, onLoad: Fn): string {
+  if (s.image) return s.image
+  const c = covers.get(s.id)
+  if (c !== undefined) return c
+  // a headline wire: its pages hold no article and no picture of their own
+  if (s.sourceId === 'financialjuice') return ''
+  const w = wanted.get(s.id)
+  if (w) { w.at = Date.now(); w.subs.add(onLoad) } else wanted.set(s.id, { at: Date.now(), subs: new Set([onLoad]) })
+  pumpCovers()
+  return ''
+}
+
 // ------------------------------------------------------------------------------------------------ images
 interface Img { img: HTMLImageElement | null; failedAt: number; loading: boolean; subs: Set<Fn> }
 const images = new Map<string, Img>()
@@ -143,9 +196,11 @@ function initials(src: string) {
   if (src.startsWith('FINANCIAL')) return 'FJ'
   return src.slice(0, 2)
 }
-/** storyPixmap: the story's image cover-cropped into (x, y, w, h), or the generated tile. */
+/** storyPixmap: the story's image cover-cropped into (x, y, w, h), or the generated tile (also while it loads: the
+ *  box keeps its size, nothing moves). */
 export function drawStoryImage(g: CanvasRenderingContext2D, s: Story, x: number, y: number, w: number, h: number, onLoad: Fn) {
-  const img = s.image ? want(s.image, onLoad) : null
+  const url = coverOf(s, onLoad)
+  const img = url ? want(url, onLoad) : null
   if (img && img.naturalWidth) {
     const k = Math.max(w / img.naturalWidth, h / img.naturalHeight)
     const sw = w / k, sh = h / k

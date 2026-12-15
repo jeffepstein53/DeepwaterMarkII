@@ -71,6 +71,14 @@
 .ag-right { flex: 7; min-width: 0; position: relative; }
 .ag-grid { position: absolute; inset: 0; display: grid; gap: 12px; }
 .ag-model { position: relative; height: 54px; margin: 2px 0 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 3px; cursor: grab; flex: none; }
+/* a model (or a lit cube) is picked up by the pointer (AgentsPage useCarry): no text selection, no long-press callout */
+.ag-model, .ag-lift { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ag-lift { position: absolute; cursor: grab; }
+.ag-carrying, .ag-carrying * { cursor: grabbing !important; }
+.ag-chip { position: fixed; z-index: 10000; pointer-events: none; display: flex; align-items: center; gap: 6px; height: 30px; box-sizing: border-box;
+  padding: 0 12px 0 10px; border: 1px solid var(--accent); border-radius: 3px; background: color-mix(in srgb, var(--panel-alt) 92%, transparent);
+  font: 700 12px var(--mono); color: var(--text); white-space: nowrap; max-width: 80vw; overflow: hidden; text-overflow: ellipsis; }
+.ag-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--up); flex: none; }
 .ag-model:hover { background: var(--panel-alt); border-color: var(--border-hi); }
 .ag-model .grip { position: absolute; left: 9.5px; top: 18px; width: 10px; height: 18px;
   background-image: radial-gradient(circle, var(--text-mute) 1.3px, transparent 1.5px); background-size: 5px 6px; }
@@ -99,12 +107,15 @@
 
 /* chat */
 .ch-root { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 12px; background: var(--bg); }
+/* phones: as tall as its content (the page scrolls), the conversation block as tall as the visible page */
+.ch-root.phone { position: relative; inset: auto; padding-bottom: 16px; }
+.ch-fit { flex: none; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .ch-head { display: flex; align-items: center; gap: 12px; flex: none; }
 .ch-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ch-titles .t { font: 700 11px var(--mono); letter-spacing: 2.4px; color: var(--accent-text); }
+.ch-titles .t { font: 700 11px var(--mono); letter-spacing: 2.4px; color: var(--accent-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-titles .m { font: 700 12px var(--mono); color: var(--text); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .ch-titles .i { font: 10px var(--mono); color: var(--text-dim); white-space: pre; overflow: hidden; text-overflow: ellipsis; min-height: 13px; }
-.ch-skills { display: flex; gap: 14px; }
+.ch-skills { display: flex; flex-wrap: wrap; gap: 2px 14px; flex: none; }
 .ch-skills .ag-skill { font-size: 11px; }
 .ch-state { font: 700 9px var(--mono); letter-spacing: 1.4px; border: 1px solid; border-radius: 3px; padding: 2px 8px; white-space: nowrap; }
 .ch-env { width: 30px; padding: 4px 0; text-align: center; }
@@ -121,8 +132,9 @@
 .ch-view p { margin: 0 0 8px; }
 .ch-view h1, .ch-view h2, .ch-view h3, .ch-view h4 { font-family: var(--sans); margin: 10px 0 6px; }
 .ch-view h1 { font-size: 18px; } .ch-view h2 { font-size: 16px; } .ch-view h3 { font-size: 14px; } .ch-view h4 { font-size: 13px; }
-.ch-view table { border-collapse: collapse; margin: 6px 0 10px; }
-.ch-view th, .ch-view td { border: 1px solid var(--border); padding: 3px 8px; text-align: left; font-size: 12px; }
+/* a wide table scrolls sideways in its own box: the view's overflow-wrap: anywhere broke its cells letter by letter */
+.ch-view table { border-collapse: collapse; margin: 6px 0 10px; display: block; width: max-content; max-width: 100%; overflow-x: auto; }
+.ch-view th, .ch-view td { border: 1px solid var(--border); padding: 3px 8px; text-align: left; font-size: 12px; overflow-wrap: normal; min-width: 3em; }
 .ch-view pre { background: var(--panel-alt); padding: 8px 10px; border-radius: 3px; overflow-x: auto; font: 11.5px var(--mono); white-space: pre; }
 .ch-view code { font: 11.5px var(--mono); }
 .ch-view ul, .ch-view ol { margin: 0 0 8px; padding-left: 22px; }

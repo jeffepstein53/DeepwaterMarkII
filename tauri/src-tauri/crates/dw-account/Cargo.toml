@@ -22,3 +22,8 @@ sha1 = "0.10"
 # the live bridge folder's file events (the Qt app's QFileSystemWatcher)
 notify = "8"
 base64 = "0.22"
+# the Notes tab's locked notes (notes_lock.rs): Argon2id key derivation, XChaCha20-Poly1305, keys wiped from memory
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
+getrandom = "0.3"
+zeroize = "1"

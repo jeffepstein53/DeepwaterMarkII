@@ -1,5 +1,6 @@
 // Right panel of the Technical Heatmap (the Qt app's SignalFile): id line with a blinking cursor, name + price, trend
-// pill, six-axis radar (grows from the centre on a selection change), six read rows and the method footnote.
+// pill, six-axis radar (grows from the centre on a selection change: GROW_MS, each axis a little after the one before,
+// with a small overshoot that settles), six read rows and the method footnote.
 import { useEffect, useRef, useState } from 'react'
 import { useAnimationFrame, useInterval } from '../../../core/page'
 import { pal } from '../../../core/theme'
@@ -18,6 +19,10 @@ export const footnote = () => tt('Radar: each read on a 0–100 scale where 50 i
   '(ETF proxy where shown); structure = last two 5-bar swing highs and lows; liquidity = equal swing highs/lows ' +
   'clustered within max(0.06 %, ¼ ATR), untested until traded through, near = within 1 ATR, swept = pierced and ' +
   'closed back within the last 3 days.')
+/** The radar's growth on a selection change: each axis takes GROW_MS, starting STAGGER_MS after the one before. */
+const GROW_MS = 340, STAGGER_MS = 22
+/** Ease-out with a small overshoot (about 6 %) that settles back: quick and lively, not a slow start. */
+const outBack = (t: number) => { const c = 1.3; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2) }
 export const radius = (w: number) => Math.max(60, Math.min(110, (w - 170) / 2))
 export function filePreferredHeight(w: number) {
   const rowsY = 195 + 2 * radius(w) + 69
@@ -32,7 +37,7 @@ export function SignalFile({ id, name, price, read }: { id: string; name: string
   const [, bump] = useState(0)
   const prev = useRef(id)
   useEffect(() => { if (id && id !== prev.current) { grow.current = performance.now(); setGrowing(true) } prev.current = id }, [id])
-  useAnimationFrame(() => { if (performance.now() - grow.current > 620) setGrowing(false); bump((n) => n + 1) }, 30, growing)
+  useAnimationFrame(() => { if (performance.now() - grow.current > GROW_MS + 5 * STAGGER_MS + 20) setGrowing(false); bump((n) => n + 1) }, 60, growing)
   return (
     <Painted deps={[id, name, price, read, cursor, growing, growing ? performance.now() : 0]} tip={() => footnote()} paint={(g, W, H) => {
       if (!id || !read) return
@@ -69,9 +74,9 @@ export function SignalFile({ id, name, price, read }: { id: string; name: string
         else if (k < 3) { ax = vx + 20; ay = vy + (k === 1 ? -6 : 16) + 4 } else { ax = vx - 20 - tw; ay = vy + (k === 5 ? -6 : 16) + 4 }
         text(g, fl, M('#b6b5b0'), ax, ay, lab)
       })
-      let sc = 1
-      if (growing) { const t = Math.min(1, (performance.now() - grow.current) / 600); sc = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2 }
-      const pts = read.radar.slice(0, 6).map((v, k) => vtx(k, (Rr * Math.max(0, Math.min(100, v))) / 100 * sc))
+      // each axis grows a little after the one before (clockwise from the top), fast at first, then past its value and back
+      const sc = (k: number) => (growing ? outBack(Math.min(1, Math.max(0, (performance.now() - grow.current - k * STAGGER_MS) / GROW_MS))) : 1)
+      const pts = read.radar.slice(0, 6).map((v, k) => vtx(k, (Rr * Math.max(0, Math.min(100, v))) / 100 * sc(k)))
       g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath()
       g.fillStyle = M('rgba(250,204,21,0.18)'); g.fill()
       g.lineJoin = 'round'; g.lineCap = 'round'

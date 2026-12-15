@@ -15,6 +15,10 @@ import { toolLabel, Trainings, useAgentRuns } from './Activity'
 const CAPTION = 24
 const PHONE_NODE = [300, 340, 260]
 const PHONE_GUTTER = 26, PHONE_GAP = 12
+/** Narrower than this, the three nodes do not fit beside the conversation (180 + 380 + 220 px and the links): stacked
+ *  under it as on a phone (a split view's half, a small window). */
+export const WEB_MIN = 800
+export const stacked = (w: number) => compactWidth(w) || (w > 0 && w < WEB_MIN)
 export const phoneNodesHeight = () => PHONE_GAP + 3 * (CAPTION + PHONE_GAP) + PHONE_NODE[0] + PHONE_NODE[1] + PHONE_NODE[2]
 
 const isCollect = (n: string) => n.startsWith('get_') || n.startsWith('read_') || ['ml_datasets', 'ml_load_dataset', 'ml_read_dataset', 'golden_series', 'bt_indicators'].includes(n)
@@ -40,7 +44,7 @@ const agoText = (ms: number) => {
 type R = { x: number; y: number; w: number; h: number }
 function place(W: number, H: number): { chat: R; collect: R; train: R; compare: R } {
   const m = 6, gapMin = 44
-  if (compactWidth(W)) {
+  if (stacked(W)) {
     const chat = { x: m, y: m, w: W - 2 * m, h: Math.max(120, H - 2 * m - phoneNodesHeight()) }
     let y = chat.y + chat.h + PHONE_GAP
     const nodes: R[] = []
@@ -126,7 +130,7 @@ export default function Constellation({ env, view, hasMl, chat }: { env: number;
   const [runs] = useAgentRuns(env)
   const tool = view?.activeTool?.name ?? ''
   const active = [isCollect(tool), tool === 'ml_train' || runs.some((r) => r.state === 'running'), tool === 'ml_compare']
-  const phone = compactWidth(W)
+  const phone = stacked(W)
   const lines = (): [number, number, number, number][] => {
     const { chat: c, collect, train, compare } = L
     if (phone) return [collect, train, compare].map((r, k) => [6 + [16, 10, 4][k], c.y + c.h + 1, r.x, r.y + 16])

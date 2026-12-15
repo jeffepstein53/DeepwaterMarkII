@@ -1,5 +1,7 @@
 // News › News Feed ("MARKET WIRE", port of the Qt app's src/pages/news/feed): source chips, headline ticker, lead story,
-// topic filters, cards, LATEST HEADLINES ranked by impact; a story opens the reader (feed content + automated read).
+// topic filters, cards (each with its story's picture: the feed's, else its page's og:image), LATEST HEADLINES newest
+// first or by impact (setting news.feed.headlinesSort); a story opens the reader (the article read from its page, the
+// automated read on demand).
 // Page hooks (URL ?K=V or env): DW_FEED_TOPIC=<top-impact|central-bank|inflation|employment|gdp|pmi|retail-sales|earnings>,
 // DW_FEED_LANG=<en|fr>, DW_FEED_HOVER=<card index>, DW_FEED_OPEN=<card index|lead|src:<id>>, DW_FEED_READER_SCROLL=<px>,
 // DW_FEED_FIND=<word>.
@@ -109,13 +111,15 @@ export default function FeedPage() {
     })
     const b = st.on('text', () => { header.update(); ticker.rebuild(); headlines.relayout(); headlines.update(); column.retext() })
     const c = st.on('queue', () => column.update())
+    // LATEST / IMPACT: the headlines sorted again (the panel, and the column's on a phone)
+    const d = st.on('headlines', () => { const all = st.visibleSources(); headlines.setStories(all); column.headlines.setStories(all); column.layout() })
     st.onOpen = (id) => {
       const s = st.find(id)
       if (!s) return
       st.addToQueue(id)
       setReading(s)
     }
-    return () => { a(); b(); c() }
+    return () => { a(); b(); c(); d() }
   }, [st, refresh, header, ticker, headlines, column])
 
   header.onMore = (x, y, ids) => {
@@ -145,7 +149,13 @@ export default function FeedPage() {
         const list = st.filtered()
         if (!list.length) return
         let i = op === 'lead' ? 0 : Math.min(+op + 1, list.length - 1)
-        if (op.startsWith('src:')) { const k = list.findIndex((s) => s.sourceId === op.slice(4) && s.contentHtml); if (k >= 0) i = k }
+        if (op.startsWith('src:')) {
+          // the source's first story with its text in the feed, else its first (read from its page)
+          const of = (s: { sourceId: string }) => s.sourceId === op.slice(4)
+          const k = list.findIndex((s) => of(s) && s.contentHtml)
+          i = k >= 0 ? k : list.findIndex(of)
+          if (i < 0) i = 0
+        }
         const sc = hook('DW_FEED_READER_SCROLL'), fd = hook('DW_FEED_FIND')
         readerHooks.current = { scroll: sc ? +sc : undefined, find: fd ?? undefined }
         st.onOpen(list[Number.isFinite(i) ? i : 0].id)

@@ -20,6 +20,8 @@ A hidden tab no longer appears in the header or the phone menu, ⌘1 … ⌘9 an
 
 A tab of your own holds widgets taken from every tab, placed as you like on a grid. In the pencil's edit mode, the tab under the pencil opens the widget list, and the **+** after the sub-tabs adds a sub-tab. The widget list has a sidebar of categories: **All**, or one section at a time, each with its number of widgets; the search works within the category chosen, and the numbers follow it. ⌘W opens or closes the list. A click previews a widget, and you drag it onto the grid. A widget's corner resizes it, and its **ⓘ** explains what it shows and where the data comes from. A widget that asks for a ticker or a period keeps its own choice.
 
+Where a widget lands depends on the pointer, and the grid shows it while you drag. Over another widget, it goes against that widget's nearest edge: dropped near its left or right edge, the two sit side by side, in the free columns on that side if they are wide enough, otherwise sharing the row's width (each keeps its minimum width; a row with no room left takes it underneath instead); near its top or bottom edge, it makes a new row above or under it. Over an empty space, it fills the free space of that row, beside its neighbours. Dropped back over its own place, it stays put. Dragging a widget's corner moves the shared edge with its neighbour, until the neighbour reaches its minimum width.
+
 Some widgets can be linked, so that what one shows the others show too. In the edit mode, a widget that can be linked has a node under its name: **Stock**, **Index** or **Instrument**. Drag the node onto another widget: the widgets that can take the link are framed, the others dimmed. A wire then joins the two widgets, and the **✕** in its middle unlinks them. Linked widgets form a group, marked outside the edit mode by a line of the group's colour along their top.
 
 - **Stock**: Company profile, Financial statements, Ownership & insiders, Analyst ratings, Ticker news and Beta & risk show the same stock. The lists (Market movers, Stock heatmap, Industry explorer, Corporate calendar, Signal scanner, Performance compare, Pairs trading, Fundamentals compared, 13F funds, Congress trades) have a node marked **→**: a click on one of their tickers shows that stock in the group.
@@ -65,6 +67,8 @@ A few shortcuts work everywhere in the application; the pages that have their ow
 | ⌘Q | While the window is split, closes the framed half; otherwise quits Deepwater |
 | ⌘W | On a tab of your own, opens the widget panel (in the edit mode) or closes it |
 | ⌘M | Opens the Claude window, to talk with Claude about the markets and the page shown (see [Claude](help:claude)); closes it when it has the focus |
+| ⌘⇧S | Captures the zones chosen for the page shown into the last note you opened (the first time on a page, the zone picker opens first; see [Notes › Screen captures](help:notes#screen%20captures)). Computers only |
+| ⌘⇧A | Opens the zone picker: chooses what ⌘⇧S captures on this page |
 | ⌘, | Options |
 | F1 or ⌘? | This documentation, open at the chapter of the current tab |
 

@@ -74,17 +74,17 @@ Pour resserrer les cartes, tapez dans **Rechercher un titre...**. La recherche p
 - **FORT IMPACT** : garde les articles importants et classe les 48 dernières heures par impact
 - **BANQUE CENTRALE**, **INFLATION**, **EMPLOI**, **PIB**, **PMI**, **VENTES AU DÉTAIL**, **RÉSULTATS** : un thème chacune
 
-Chaque carte montre l'image, le thème quand un filtre est actif, le titre, la source et l'ancienneté. Un clic sur la carte ouvre l'article. Le **+** à sa droite l'ajoute à la file de lecture. Les articles de finances personnelles et de style de vie sont écartés de la une et des listes.
+Chaque carte montre l'image de l'article, l'étiquette de thème quand un filtre est actif, le titre, la source et l'ancienneté. Quand le flux ne fournit pas d'image (CNBC, Yahoo Finance, investingLive, les banques centrales), Deepwater prend celle que la page de l'article désigne pour les aperçus, pour les cartes affichées à l'écran seulement et au rythme de chaque site, et la garde avec l'article ; une vignette aux initiales de la source la remplace d'ici là, et pour de bon quand la page n'en a pas. Un clic sur la carte ouvre l'article. Le **+** à sa droite l'ajoute à la file de lecture. Les articles de finances personnelles et de style de vie sont écartés de la une et des listes.
 
-La colonne **DERNIERS TITRES** retient les articles importants et à fort impact des 36 dernières heures. Les articles à fort impact viennent d'abord, puis les autres, du plus récent au plus ancien. Chacun est marqué **FORT IMPACT** ou **IMPORTANT**, avec sa source et son ancienneté. Un clic ouvre l'article. La molette fait défiler la colonne.
+La colonne **DERNIERS TITRES** retient les articles importants et à fort impact des 36 dernières heures. Les deux pastilles de sa barre de titre la trient : **RÉCENTS**, du plus récent au plus ancien (par défaut), ou **IMPACT**, selon un score d'impact calculé par Deepwater. Le score additionne les règles de sujet du titre comptées deux fois (banque centrale, décision de politique monétaire, inflation, emploi et PIB comptent 2 chacune ; PMI, ventes au détail et résultats 1 ; chiffres face aux attentes et grande économie +1), ses mots de marché (actions, rendements, pétrole, dollar…, 4 au plus) et 3 pour un communiqué d'une banque centrale, puis se divise par deux toutes les 12 heures d'ancienneté : un article important et frais passe devant un article de la veille. Survolez une pastille pour cette règle et, trié par impact, un titre pour son score. Chacun est marqué **FORT IMPACT** ou **IMPORTANT**, avec sa source et son ancienneté. Un clic ouvre l'article. La molette fait défiler la colonne. Deepwater retient l'ordre choisi.
 
 ### Lecteur
 
 Ouvrir un article remplace le fil par le lecteur et ajoute l'article à la file de lecture. La barre du haut commence par **RETOUR AU FIL**, suivi des pastilles de la **FILE**. Un clic sur une pastille ouvre son article, son ✕ la retire, et **+n** donne accès au reste de la file.
 
-L'article affiche la source et l'heure, une pastille de langue qui bascule entre EN et FR, le titre et l'image. Le texte suit, tel que le flux le fournit : l'article complet ou un résumé. **LIRE SUR**, suivi du nom du site et de ↗, ouvre l'original dans le navigateur. Les liens du texte s'y ouvrent aussi. **Chercher dans cet article...** surligne un mot dans le texte.
+L'article affiche la source et l'heure, une pastille de langue qui bascule entre EN et FR, le titre et l'image. Quand le flux ne fournit qu'un résumé, Deepwater lit la page de l'article et affiche l'article lui-même : son texte, ses intertitres, listes, citations et images, sans les menus du site, les publicités, les bandeaux de cookies ni les liens connexes. Le texte du flux s'affiche aussitôt et pendant le chargement de la page (**Chargement de l'article complet depuis …**). Une note sous le texte dit d'où il vient. Certaines pages ne peuvent pas être lues : un article réservé aux abonnés n'en montre que le début, et un site qui ferme ses pages aux programmes (son robots.txt), refuse la requête ou renvoie vers un site que Deepwater ne lit pas garde le résumé du flux, avec une note qui dit pourquoi. Une page est lue une fois et gardée 7 jours. **LIRE SUR**, suivi du nom du site et de ↗, ouvre l'original dans le navigateur. Les liens du texte s'y ouvrent aussi.
 
-À côté du texte, le panneau **LECTURE AUTOMATIQUE** résume l'article à l'aide de règles fixes, sans modèle de langage. Il donne les **POINTS CLÉS** et les banques et marchés **CITÉS**, avec les **COURS EN DIRECT** des marchés nommés. Son **TON** est hawkish / fort, dovish / faible ou neutre. Il indique aussi le temps de lecture et le nombre de mots.
+Le panneau **LECTURE AUTOMATIQUE** résume l'article à l'aide de règles fixes, sans modèle de langage. Il reste caché tant que vous n'appuyez pas sur le petit orbe au bout à droite de la barre du haut (un nouvel appui le cache) ; Deepwater retient votre choix. Il donne les **POINTS CLÉS** et les banques et marchés **CITÉS**, avec les **COURS EN DIRECT** des marchés nommés. Son **TON** est hawkish / fort, dovish / faible ou neutre. Il indique aussi le temps de lecture et le nombre de mots. Sa case **Chercher dans cet article...** surligne un mot dans le texte.
 
 ### D'où viennent les données
 
@@ -100,6 +100,8 @@ L'article affiche la source et l'heure, une pastille de langue qui bascule entre
 | Investing.com | 5 min | masquée |
 
 Les flux sont consultés tant que la page est affichée, et en arrière-plan quand **Options › Données** garde les données fraîches (activé par défaut). Les articles sont gardés 4 jours, 900 au plus, et les images restent 7 jours en cache. Beaucoup de flux n'ont pas d'image : une vignette générée la remplace.
+
+Les articles ouverts dans le lecteur et les images des cartes viennent des pages des articles, au rythme de chaque site : CNBC, investingLive, Yahoo Finance et les banques centrales. Le site de MarketWatch ferme ses pages aux programmes, et Investing.com et Nasdaq refusent les requêtes de Deepwater : leurs articles gardent le résumé du flux.
 
 ## Recherche bancaire
 

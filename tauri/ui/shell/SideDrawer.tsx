@@ -25,6 +25,11 @@ const TOOLS: Tool[] = [
   },
 ]
 
+/** Slides a tool in, even with the drawer turned off in Options (until it is closed): the screen capture shows the
+ *  note it added a picture to (shell/capture.ts). `fresh`: the tool is built again, to open on that note. */
+export function showDrawerTool(id: string, fresh = false) { showTool?.(id, fresh) }
+let showTool: ((id: string, fresh: boolean) => void) | null = null
+
 const MIN_W = 320
 const maxW = () => Math.max(MIN_W, Math.min(900, window.innerWidth - 80))
 /** A narrow window (a phone): the panel takes the width, but for the handles' strip. */
@@ -40,14 +45,27 @@ export function SideDrawer() {
   const [dragX, setDragX] = useState<number | null>(null)
   const [liveW, setLiveW] = useState<number | null>(null)
   const [narrow, setNarrow] = useState(narrowNow)
+  const [forced, setForced] = useState(false)        // shown by showDrawerTool while the drawer is off
+  const [gen, setGen] = useState(0)                  // showDrawerTool(…, fresh): the tools built again
   const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const f = (id: string, fresh: boolean) => {
+      setForced(true)
+      if (fresh) setGen((g) => g + 1)
+      setMade((m) => (m.includes(id) ? m : [...m, id]))
+      setOpen(id)
+    }
+    showTool = f
+    return () => { if (showTool === f) showTool = null }
+  }, [])
+  useEffect(() => { if (!open) setForced(false) }, [open])
   useEffect(() => {
     const r = () => setNarrow(narrowNow())
     window.addEventListener('resize', r)
     return () => window.removeEventListener('resize', r)
   }, [])
-  useEffect(() => { if (!on) setOpen('') }, [on])
-  if (!on) return null
+  useEffect(() => { if (!on && !forced) setOpen('') }, [on])
+  if (!on && !forced) return null
 
   const width = narrow ? window.innerWidth - 34 : Math.max(MIN_W, Math.min(maxW(), liveW ?? savedW))
   const toggle = (id: string) => {
@@ -131,7 +149,7 @@ export function SideDrawer() {
             if (!tl) return null
             const shown = open === id
             return (
-              <div key={id} className="dw-drawer-tool" data-tool={id} hidden={!shown}>
+              <div key={`${id}-${gen}`} className="dw-drawer-tool" data-tool={id} hidden={!shown}>
                 <PageContext.Provider value={{ id: `drawer/${id}`, active: shown, focused: shown }}>
                   <Suspense fallback={null}><tl.Comp drawer /></Suspense>
                 </PageContext.Provider>

@@ -140,6 +140,9 @@ const JOBS: &[Job] = &[
     // every 6–12 h: most passes ask nothing); Economy › Activity's NO2 (nothing without its key)
     Job { name: "geo", calls: |_| vec![("geo.crops", json!({ "regions": [] })), ("geo.history", json!({ "from": "" })), ("geo.exports", json!({ "from": "" }))], every: 60 * 60, limit: 900, phone: false },
     Job { name: "activity", calls: |_| one("activity.no2", json!({ "from": "" })), every: 60 * 60, limit: 600, phone: false },
+    // the Rail Freight widget's sources, each asked once a day inside (most passes ask nothing; the STB's 8 MB workbook
+    // once a week): the widget opens on fresh data
+    Job { name: "rail", calls: |_| one("rail.freight", json!({ "wait": true })), every: 60 * 60, limit: 300, phone: false },
 ];
 
 async fn run_job(j: &Job, budget: Duration) -> bool {

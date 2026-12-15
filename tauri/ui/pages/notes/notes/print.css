@@ -1,0 +1,32 @@
+/* Notes › Notes printed (export.ts printNote): the note alone, black on white, in a print-only layer of the window. */
+#nt-print { display: none; }
+@media print {
+  html.nt-printing, html.nt-printing body { background: #fff !important; height: auto !important; overflow: visible !important; }
+  html.nt-printing body > *:not(#nt-print) { display: none !important; }
+  html.nt-printing #nt-print { display: block; color: #111; background: #fff; font: 11pt/1.45 Inter, -apple-system, 'Segoe UI', sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #nt-print h1, #nt-print h2, #nt-print h3 { margin: .9em 0 .35em; line-height: 1.2; break-after: avoid; page-break-after: avoid; }
+  #nt-print h1 { font-size: 20pt; }
+  #nt-print h1.ntp-title { margin-top: 0; font-size: 22pt; }
+  #nt-print h2 { font-size: 15pt; }
+  #nt-print h3 { font-size: 12.5pt; }
+  #nt-print p { margin: 0 0 .35em; }
+  #nt-print pre { margin: 0 0 .35em; padding: 6px 8px; font: 9.5pt/1.4 'JetBrains Mono', Menlo, Consolas, monospace; white-space: pre-wrap; background: #f3f3f3; border-radius: 3px; }
+  #nt-print blockquote { margin: 0 0 .35em; padding-left: 10px; border-left: 3px solid #bbb; color: #333; }
+  #nt-print .ntp-li { display: flex; gap: .5em; margin: 0 0 .2em; }
+  #nt-print .ntp-li.done > span:last-child { color: #777; text-decoration: line-through; }
+  #nt-print .ntp-mark { flex: none; min-width: 1em; text-align: right; }
+  #nt-print a { color: #1a55c4; }
+  #nt-print mark { color: inherit; background: #fff3a6; }
+  #nt-print mark.hl-g { background: #d3f5d6; }
+  #nt-print mark.hl-b { background: #d6e6ff; }
+  #nt-print mark.hl-p { background: #ffd9ec; }
+  #nt-print mark.hl-v { background: #e9dcff; }
+  #nt-print table { border-collapse: collapse; margin: .4em 0 .8em; break-inside: auto; }
+  #nt-print th, #nt-print td { padding: 4px 8px; border: 1px solid #999; text-align: left; vertical-align: top; }
+  #nt-print th { background: #eee; }
+  #nt-print tr { break-inside: avoid; page-break-inside: avoid; }
+  #nt-print .ntp-img, #nt-print .ntp-draw { display: block; margin: .4em 0 .8em; break-inside: avoid; page-break-inside: avoid; }
+  #nt-print .ntp-draw svg { display: block; width: 100%; height: auto; border: 1px solid #ddd; }
+  #nt-print .ntp-file { color: #444; }
+}

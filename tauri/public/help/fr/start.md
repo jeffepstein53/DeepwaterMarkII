@@ -20,6 +20,8 @@ Un onglet masqué n'apparaît plus dans l'en-tête ni dans le menu du téléphon
 
 Un onglet à vous rassemble des widgets pris dans tous les onglets, placés à votre guise sur une grille. En mode édition (le crayon), la languette sous le crayon ouvre la liste des widgets, et le **+** après les sous-onglets ajoute un sous-onglet. La liste des widgets a une barre latérale de catégories : **Tous**, ou une section à la fois, chacune avec son nombre de widgets ; la recherche porte sur la catégorie choisie, et les nombres la suivent. ⌘W ouvre ou ferme la liste. Un clic montre un aperçu du widget, que vous glissez sur la grille. Le coin d'un widget le redimensionne, et son **ⓘ** explique ce qu'il montre et d'où viennent les données. Un widget qui demande un titre ou une période garde son propre choix.
 
+L'endroit où un widget se pose dépend du pointeur, et la grille le montre pendant que vous le glissez. Au-dessus d'un autre widget, il se met contre le bord de celui-ci le plus proche : lâché près de son bord gauche ou droit, les deux se placent côte à côte, dans les colonnes libres de ce côté si elles sont assez larges, sinon en se partageant la largeur de la rangée (chacun garde sa largeur minimale ; une rangée sans place le reçoit en dessous) ; près de son bord haut ou bas, il forme une nouvelle rangée au-dessus ou en dessous. Au-dessus d'un espace vide, il remplit l'espace libre de cette rangée, à côté de ses voisins. Lâché de nouveau sur sa propre place, il ne bouge pas. Tirer le coin d'un widget déplace le bord qu'il partage avec son voisin, jusqu'à ce que ce voisin atteigne sa largeur minimale.
+
 Certains widgets peuvent être connectés, pour que ce que l'un affiche, les autres l'affichent aussi. En mode édition, un widget connectable porte un nœud sous son nom : **Action**, **Indice** ou **Instrument**. Glissez le nœud sur un autre widget : ceux qui peuvent recevoir la connexion sont encadrés, les autres assombris. Un fil relie alors les deux widgets, et la **✕** en son milieu les déconnecte. Les widgets connectés forment un groupe, signalé hors du mode édition par un trait de la couleur du groupe en haut de chacun.
 
 - **Action** : Profil de la société, États financiers, Actionnariat et initiés, Avis des analystes, Actualités d’un titre et Bêta et risque affichent la même action. Les listes (Plus fortes variations, Carte thermique des actions, Explorateur d’industries, Calendrier des sociétés, Scanner de signaux, Comparaison de performances, Trading de paires, Fondamentaux comparés, Fonds 13F, Transactions du Congrès) ont un nœud marqué **→** : un clic sur l'un de leurs tickers affiche cette action dans le groupe.
@@ -65,6 +67,8 @@ Quelques raccourcis fonctionnent partout dans l'application ; les pages qui ont 
 | ⌘Q | Quand la fenêtre est divisée, ferme la moitié encadrée ; sinon, quitte Deepwater |
 | ⌘W | Sur un onglet à vous, ouvre le volet des widgets (en mode édition) ou le ferme |
 | ⌘M | Ouvre la fenêtre Claude, pour discuter avec Claude des marchés et de la page affichée (voir [Claude](help:claude)) ; la ferme quand elle a le focus |
+| ⌘⇧S | Capture les zones choisies pour la page affichée dans la dernière note ouverte (la première fois sur une page, le sélecteur de zone s'ouvre d'abord ; voir [Notes › Captures d'écran](help:notes#captures%20d'ecran)). Ordinateurs seulement |
+| ⌘⇧A | Ouvre le sélecteur de zone : choisit ce que ⌘⇧S capture sur cette page |
 | ⌘, | Options |
 | F1 ou ⌘? | Cette documentation, ouverte au chapitre de l'onglet courant |
 

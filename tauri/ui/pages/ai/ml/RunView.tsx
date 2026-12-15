@@ -6,6 +6,7 @@ import { pal } from '../../../core/theme'
 import { mlChart, type Algo, type Chart, type Run } from '../../../api/ml'
 import { T, Micro, fixed, jnum, pct, ret, roundInt, stateName, transformLabel, groupColor, groupName } from './common'
 import { EquityChart, ImportanceBars, KScan, LossChart, PredChart, RegimeStrip, RlCurve, ScatterMap, ScoreLine } from './charts'
+import { Zone } from '../../../kit'
 
 const L = ({ children, f = 'mono10', c, b, style }: { children: ReactNode; f?: 'mono10' | 'mono11' | 'mono12' | 'sans10' | 'sans11' | 'sans12'; c?: string; b?: boolean; style?: CSSProperties }) =>
   <div className={'ml-t ' + f + (b ? ' b' : '')} style={{ color: c, ...style }}>{children}</div>
@@ -54,6 +55,7 @@ function Trading({ trd }: { trd: any }) {
   const pv = jnum(vc.p), pw = jnum(vc.p_worse)
   return (<>
     <Gap h={6} />
+    <Zone name="ml.trading">
     <Micro>{T('TRADED AFTER COSTS (TEST ROWS)')}</Micro>
     <Grid heads={['', T('NET'), T('SHARPE'), T('MAX DRAWDOWN'), T('TRADES')]} rows={lines.map(([label, o], i) => {
       const net = jnum(o.total_return)
@@ -61,6 +63,7 @@ function Trading({ trd }: { trd: any }) {
       return { cells: [cell(label, i === 0 ? p.text : p.textDim, false, true), cell((net >= 0 ? '+' : '') + pct(net, 2), nc, i === 0), cell(fixed(jnum(o.sharpe), 2), p.textDim),
         cell(pct(-jnum(o.max_drawdown)), p.textDim), cell(String(o.trades ?? 0), p.textDim)] }
     })} />
+    </Zone>
     <L f="sans11" c={p.textMute}>{T('%1, %2 bp a side; in the market %3 of the time. Constant exposure: that share held all along. Against it: %4 bp a row after costs, p %5: %6',
       trd.side === 'long_short' ? T('Long when the model says up, short otherwise') : T('Long when the model says up, flat otherwise'),
       jnum(trd.cost_bp).toFixed(1), pct(jnum(mo.x1?.exposure), 0), fixed(jnum(vc.mean_diff_bp), 2), fixed(pv, 3),
@@ -139,6 +142,7 @@ function Supervised({ r, algo }: { r: Run; algo: (id: string) => Algo | undefine
       : T('%1 · trained on %2 rows (%3 → %4), tested on the next %5 rows (%6 → %7) · %8 s',
         cls ? T('classification') : T('regression'), res.train_rows ?? 0, d10(trp[0]), d10(trp[1]), res.test_rows ?? 0, d10(tp[0]), d10(tp[1]), jnum(res.seconds).toFixed(1)))}</L>
     {res.family === 'semi_supervised' ? <SemiBlock res={res} /> : null}
+    <Zone name="ml.metrics" label={T('METRIC')}>
     <Grid heads={heads} rows={metricRows.filter(([k]) => te[k] != null).map(([k, label]) => {
       const asPct = cls || k === 'direction_accuracy'
       const f = (o: any) => (o[k] != null ? (asPct ? pct(jnum(o[k])) : fixed(jnum(o[k]))) : '—')
@@ -146,6 +150,7 @@ function Supervised({ r, algo }: { r: Run; algo: (id: string) => Algo | undefine
       if (hasPers) cells.push(cell(f(pers), p.textMute))
       return { cells }
     })} />
+    </Zone>
     <L f="sans11" c={p.textMute}>{T('No skill: %1. A model is only useful where TEST beats it; TRAINING far above TEST means it learned the past by heart.', ruleText)}</L>
     {hasPers ? <L f="sans11" c={p.textMute}>{T("Persistence: what was last seen happens again (the last change over the same horizon, the last direction, today's level). A second naive rule; on noisy returns the training mean is often the harder one.")}</L> : null}
     {Object.keys(refs).length ? (<>
@@ -169,15 +174,20 @@ function Supervised({ r, algo }: { r: Run; algo: (id: string) => Algo | undefine
       <L f="sans10" c={p.textMute}>{T("A model's output, not advice: check how it did on the test rows above before giving it any weight.")}</L>
     </>) : null}
     <Gap h={6} />
+    <Zone name="ml.predictions">
     <Micro>{cls ? T('TEST PERIOD: HIT RATE') : T('TEST PERIOD: ACTUAL AND PREDICTED')}</Micro>
     <PredChart lines={chart?.pred ?? null} cls={cls} base={cls ? jnum(base.accuracy) : NaN} />
+    </Zone>
     {imp.length ? (<>
       <Gap h={6} />
+      <Zone name="ml.importance">
       <Micro>{T('WHAT IT RELIES ON (%1)', howText.toUpperCase())}</Micro>
       <ImportanceBars items={imp} />
+      </Zone>
     </>) : null}
     {labels.length ? (<>
       <Gap h={6} />
+      <Zone name="ml.confusion">
       <Micro>{T('CONFUSION ON THE TEST ROWS (ROWS: ACTUAL, COLUMNS: PREDICTED)')}</Micro>
       <div className="ml-grid" style={{ gridTemplateColumns: `auto repeat(${labels.length}, auto) 1fr`, columnGap: 18, rowGap: 2, justifyItems: 'end' }}>
         <div />{labels.map((l, k) => <span key={'c' + k} className="ml-t mono10 b" style={{ color: p.textMute }}>{String(l)}</span>)}<div />
@@ -187,6 +197,7 @@ function Supervised({ r, algo }: { r: Run; algo: (id: string) => Algo | undefine
           <div key={'e' + k} />,
         ])}
       </div>
+      </Zone>
     </>) : null}
   </>)
 }
@@ -231,10 +242,13 @@ function Unsupervised({ r, algo }: { r: Run; algo: (id: string) => Algo | undefi
         return <L f="mono11" b c={kind === 'anomaly' ? (lab ? p.down : p.accentText) : groupColor(lab)}>{t}</L>
       })() : null}
       <Gap h={4} />
+      <Zone name="ml.timeline">
       <Micro>{kind === 'anomaly' ? T('UNUSUAL ROWS ALONG TIME') : T('GROUPS ALONG TIME')}</Micro>
       {as ? <RegimeStrip a={as} anomaly={kind === 'anomaly'} /> : <div style={{ height: 46 }} />}
       {kind === 'anomaly' && as ? <ScoreLine a={as} /> : null}
+      </Zone>
       <Gap h={4} />
+      <Zone name="ml.groups">
       <Micro>{T('THE GROUPS')}</Micro>
       <div className="ml-grid groups" style={{ gridTemplateColumns: outcome ? 'auto auto auto auto minmax(0,1fr)' : 'auto auto auto minmax(0,1fr)', columnGap: 14, rowGap: 4 }}>
         <div className="ml-micro" />
@@ -255,12 +269,15 @@ function Unsupervised({ r, algo }: { r: Run; algo: (id: string) => Algo | undefi
           ]
         })}
       </div>
+      </Zone>
       <L f="sans11" c={p.textMute}>{T('LASTS: how many rows in a row the group holds on average. WHAT SETS IT APART: the features furthest from their usual level in this group, in standard deviations (σ).%1',
         outcome ? ' ' + T('WHAT FOLLOWED: the outcome\'s average after the group\'s rows, in the past; groups that differ here are worth a closer look, not a rule.') : '')}</L>
       {(res.k_scan ?? []).length ? (<>
         <Gap h={4} />
+        <Zone name="ml.k-scan">
         <Micro>{T('HOW MANY GROUPS? SILHOUETTE FOR EACH k (HIGHER = BETTER SEPARATED)')}</Micro>
         <KScan scan={res.k_scan} chosen={Number(job.params?.n_clusters ?? 0)} />
+        </Zone>
       </>) : null}
       {kind === 'anomaly' ? (<>
         <Gap h={4} />
@@ -270,8 +287,10 @@ function Unsupervised({ r, algo }: { r: Run; algo: (id: string) => Algo | undefi
         ))}
       </>) : null}
       <Gap h={4} />
+      <Zone name="ml.map">
       <Micro>{T('MAP OF THE ROWS (FIRST TWO PRINCIPAL AXES)')}</Micro>
       {as ? <ScatterMap a={as} mode={kind === 'anomaly' ? 'anomaly' : 'groups'} /> : <div style={{ height: 280 }} />}
+      </Zone>
     </>) : (<>
       {(res.components ?? []).length ? (() => {
         const comps = res.components as any[]
@@ -279,15 +298,19 @@ function Unsupervised({ r, algo }: { r: Run; algo: (id: string) => Algo | undefi
         const sum = ex.reduce((s, x) => s + x[1], 0)
         return (<>
           <L f="mono11" b c={p.accentText}>{T('%1 axes keep %2 of the information (variance) of %3 features.', comps.length, pct(sum), (res.features ?? []).length)}</L>
+          <Zone name="ml.variance">
           <Micro>{T('SHARE OF THE VARIANCE PER AXIS')}</Micro>
           <ImportanceBars items={ex} />
+          </Zone>
           <Micro>{T('WHAT EACH AXIS IS MADE OF (LOADINGS)')}</Micro>
           {comps.map((c, i) => <L key={i} c={p.textDim}>{`PC${i + 1}   ` + (c.top ?? []).map((t: any) => `${t.feature} ${Number(t.loading) >= 0 ? '+' : '−'}${Math.abs(Number(t.loading)).toFixed(2)}`).join('  ')}</L>)}
         </>)
       })() : null}
       <Gap h={4} />
+      <Zone name="ml.map">
       <Micro>{job.algorithm === 'tsne' ? T('t-SNE MAP: NEARBY DOTS ARE SIMILAR ROWS (DISTANCES BETWEEN FAR GROUPS MEAN LITTLE)') : T('MAP OF THE ROWS (FIRST TWO AXES)')}</Micro>
       {as ? <ScatterMap a={as} mode="time" /> : <div style={{ height: 280 }} />}
+      </Zone>
     </>)}
   </>)
 }
@@ -328,6 +351,7 @@ function Reinforcement({ r, algo }: { r: Run; algo: (id: string) => Algo | undef
     {head}
     <L c={p.textMute}>{T('Learned on %1 → %2, judged on %3 → %4 (never seen while learning) · simulation, no order sent · %5 s', d10(trp[0]), d10(trp[1]), d10(tep[0]), d10(tep[1]), jnum(res.seconds).toFixed(1))}</L>
     <L f="mono11" b c={beaten >= 0.95 && beatsHold ? p.up : p.warn}>{verdict}</L>
+    <Zone name="ml.results" label={T('RETURN')}>
     <div className="ml-grid" style={{ gridTemplateColumns: 'minmax(0,1fr) repeat(6, auto)', columnGap: 12 }}>
       {['', T('RETURN'), T('PER YEAR'), 'SHARPE', T('MAX DRAWDOWN'), T('TRADES'), T('IN MARKET')].map((h, k) => <div key={'h' + k} className="ml-micro" style={{ textAlign: k ? 'right' : 'left' }}>{h}</div>)}
       {rows.map(([label, o], i) => {
@@ -344,17 +368,22 @@ function Reinforcement({ r, algo }: { r: Run; algo: (id: string) => Algo | undef
       <div>{cell(T('Random agents, test period'), p.textDim, false, true)}</div>
       <div style={{ gridColumn: '2 / span 6' }}><span className="ml-t mono10" style={{ color: p.textDim }}>{T('mean %1 · 5–95%: %2 to %3', pct(jnum(rnd.mean)), pct(jnum(rnd.p05)), pct(jnum(rnd.p95)))}</span></div>
     </div>
+    </Zone>
     <L f="sans11" c={p.textMute}>{T('A training result far above the test result means the agent learned the past by heart. Costs are paid on every position change; no slippage, no financing, no gaps: real trading would do worse.')}</L>
     {Object.keys(lt).length ? (<>
       <L f="mono11" b c={p.accentText}>{T('Its choice on the latest row (%1): %2', d10(lt.date), act === 'long' ? T('LONG') : act === 'short' ? T('SHORT') : T('FLAT'))}</L>
       <L f="sans10" c={p.textMute}>{T("A simulated agent's output, not advice: check the test period above first.")}</L>
     </>) : null}
     <Gap h={4} />
+    <Zone name="ml.equity">
     <Micro>{T('TEST PERIOD: SIMULATED EQUITY')}</Micro>
     {chart?.equity ? <EquityChart e={chart.equity} /> : <div style={{ height: 200 }} />}
+    </Zone>
     <Gap h={4} />
+    <Zone name="ml.episodes">
     <Micro>{T('LEARNING: RESULT PER EPISODE')}</Micro>
     <RlCurve history={res.history ?? []} />
+    </Zone>
   </>)
 }
 
@@ -373,10 +402,13 @@ function SelfSupervised({ r, algo }: { r: Run; algo: (id: string) => Algo | unde
     {head}
     <L c={p.textMute}>{T('%1 windows (%2 → %3); learned on the windows up to %4 only, no target used · %5 s', res.windows ?? 0, String(per[0] ?? '').slice(0, 10), String(per[1] ?? '').slice(0, 10), String(pre[1] ?? '').slice(0, 10), jnum(res.seconds).toFixed(1))}</L>
     <Gap h={4} />
+    <Zone name="ml.loss">
     <Micro>{T('LEARNING: PRETEXT LOSS PER EPOCH (LOWER = BETTER)')}</Micro>
     <LossChart history={res.history ?? []} />
+    </Zone>
     {Object.keys(pr).length ? (<>
       <Gap h={4} />
+      <Zone name="ml.probe">
       <Micro>{T('PROBE: %1 OF %2 OVER %3 ROW(S), LINEAR MODEL, %4 LATER WINDOWS', transformLabel(pr.transform ?? '').toUpperCase(), String(pr.target ?? '').toUpperCase(), pr.horizon ?? 0, pr.test_windows ?? 0)}</Micro>
       <Grid heads={cls ? ['', T('BALANCED ACC.'), 'ROC AUC'] : ['', T('MEAN ABS. ERROR'), T('RIGHT DIRECTION')]} rows={([
         [T('On what it learned (embeddings)'), 'embeddings'], [T('On the raw features of the last row'), 'raw_now'],
@@ -386,6 +418,7 @@ function SelfSupervised({ r, algo }: { r: Run; algo: (id: string) => Algo | unde
         const v2 = cls ? (o.roc_auc != null ? pct(jnum(o.roc_auc)) : '—') : (o.direction_accuracy != null ? pct(jnum(o.direction_accuracy)) : '—')
         return { cells: [cell(label, i === 0 ? p.text : p.textDim, false, true), cell(v1, i === 0 ? p.text : p.textDim, i === 0), cell(v2, p.textDim)] }
       })} />
+      </Zone>
       <L f="sans11" c={p.textMute}>{T('What it learned is useful for this target when the first row beats the raw features; all of them must beat "no skill" to mean anything.')}</L>
       <Trading trd={pr.trading} />
     </>) : null}
@@ -395,8 +428,10 @@ function SelfSupervised({ r, algo }: { r: Run; algo: (id: string) => Algo | unde
       <L c={p.textDim}>{un.slice(0, 12).map((x: any) => String(x.date ?? '').slice(0, 10) + '  ' + Number(x.error ?? 0).toFixed(2)).join('   ·   ')}</L>
     </>) : null}
     <Gap h={4} />
+    <Zone name="ml.map">
     <Micro>{T('MAP OF THE EMBEDDINGS (FIRST TWO AXES)')}</Micro>
     {chart?.assign ? <ScatterMap a={chart.assign} mode="time" /> : <div style={{ height: 280 }} />}
+    </Zone>
     <L f="sans11" c={p.textMute}>{T('Every window\'s embedding is in assignments.csv (emb_0, emb_1…), the encoder in encoder.pt: FOLDER, top right.')}</L>
   </>)
 }

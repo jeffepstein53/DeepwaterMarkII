@@ -2,9 +2,10 @@
 // and GRID_ROW px rows. In the header's edit mode (the pencil) a tab hangs from the page's top edge right under the
 // pencil: it opens the widget panel, a window floating over the grid (moved by its title row; the grid keeps its
 // width). In that mode a widget moves by dragging it, resizes by its corner and leaves by its ✕; every change snaps to
-// the grid. Dropped on another widget, a widget docks to its nearest edge: left or right, one more column in its row;
-// top or bottom, a new row above or under it; elsewhere the empty spaces adjust by themselves (layout.ts). The
-// layout it would leave is shown live while dragging. The panel lists the widgets by category (a sidebar: all, or one
+// the grid. Dropped on another widget, a widget docks to its nearest edge: left or right, beside it (in the free
+// columns there, else one more column in its row); top or bottom, a new row above or under it; elsewhere the empty
+// spaces adjust by themselves (layout.ts, which decides on the layout as it was when the drag began). The layout it
+// would leave is shown live while dragging, and is what the drop saves. The panel lists the widgets by category (a sidebar: all, or one
 // category; a row of chips on a phone), with a search:
 // drag one onto the grid (the panel fades meanwhile), click one for a small preview beside the panel (dragged from
 // there too, or added by its button). Phones (width < 700): one column, the widgets one under another; the panel
@@ -169,10 +170,12 @@ export default function CustomPage() {
       into = mode === 'move' ? deckAt(ev.clientX, ev.clientY, p.type, p.uid) : null
       setDeckTarget(into)
       if (into) { key = ''; last = null; setPreview(null); return }
-      // moved: docked to the widget under the pointer, else its top-left cell follows the pointer; resized: its corner
+      // moved: docked to the widget under the pointer, else in the free space under the pointer, its top-left cell
+      // following the pointer (off the grid: where the preview last showed it); resized: its corner
       const at = cellsAt(ev.clientX, ev.clientY)
+      if (mode === 'move' && !at) return
       const next = mode === 'move'
-        ? drop(items, p, at?.px ?? -1, at?.py ?? -1, { x: p.x + dx, y: p.y + dy }).layout
+        ? drop(items, p, at!.px, at!.py, { x: p.x + dx, y: p.y + dy }).layout
         : resize(items, p, clampTo({ ...p, w: p.w + dx, h: p.h + dy }))
       const k = JSON.stringify(next)
       if (k !== key) { key = k; last = next; setPreview(next) }
@@ -322,7 +325,7 @@ export default function CustomPage() {
             const sender = !editing && d?.links?.stock === 'send' && ch?.stock
             const linkCls = wire ? (wire.uid === p.uid ? ' link-from' : wire.target === p.uid ? ' link-to' : canLink(wire.uid, wire.kind, p.uid) ? ' link-ok' : ' link-off') : ''
             return (
-              <div key={p.uid} data-uid={p.uid} className={`dw-wg${moving === p.uid ? (deckTarget ? ' moving into-deck' : ' moving') : ''}${sender ? ' link-send' : ''}${linkCls}`} style={r}
+              <div key={p.uid} data-uid={p.uid} data-zone={`wg.${p.uid}`} data-zone-label={d ? t('widgets', d.title) : p.type} className={`dw-wg${moving === p.uid ? (deckTarget ? ' moving into-deck' : ' moving') : ''}${sender ? ' link-send' : ''}${linkCls}`} style={r}
                 onClickCapture={sender ? (e) => sendSym(e, p.uid, ch?.stock) : undefined}>
                 <WidgetContext.Provider value={{ uid: p.uid, links: ch }}>
                   <Boundary>

@@ -48,7 +48,7 @@ export const TABS: MainTab[] = [
       { id: 'risk-calculator', label: 'Risk Calculator', description: "Position size, risk in currency and risk / reward computed before you enter." },
   ] },
   { id: 'notes', label: 'Notes', subs: [
-      { id: 'notes', label: 'Notes', description: "Your notes, written block by block: paragraphs of text and drawings made with the mouse, a pen or a finger." },
+      { id: 'notes', label: 'Notes', description: "Your notes, as in Apple Notes: headings, lists, checklists, bold, highlights and links, and drawings made with the mouse, a pen or a finger." },
   ] },
   { id: 'data', label: 'Data', subs: [
       { id: 'macro-data', label: 'Macro data', description: "Every economic fact Deepwater records, real or forecast, linked in chains per indicator." },

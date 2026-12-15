@@ -2,15 +2,17 @@
 // on the left; four isolated environments drawn as cubes on the right. Drag a model onto a cube to load it there: the cube
 // lights up from its core. Drag a loaded cube onto another to move its model; EJECT turns the cube off. Each lit cube runs
 // its model in its own sandboxed process; CHAT (or a double-click on the cube) opens the conversation of that environment.
+// The drag is made with Pointer Events, not HTML drag and drop: in the macOS app the window's file-drop handler (Tauri's,
+// on for the files dropped into Notes) answers every drag that enters the webview itself, so an HTML drag started on the
+// page never got its dragover or drop; and a phone's webview starts no HTML drag from a finger.
 // Test hooks: DW_AI_HOVER=<slot> (drop-target highlight), DW_AI_LIGHT=<0..1> (freeze every lit cube at that intensity),
 // DW_AI_CHAT=<slot> (open its chat), DW_AI_ASK=<question> (with DW_AI_CHAT), DW_AI_EVALDLG=<slot> (its EVALUATION dialog);
 // DW_AI_SLOTS / DW_AI_SKILLS / DW_AI_ASOF / DW_AI_BLIND / DW_AI_EVAL / DW_AI_TOOLTEST act in Rust at launch (dw-ai).
 // Phones (< 1040 px): one column — the models, then the four cubes one under the other — and the page scrolls.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import '../ai.css'
 import { drawBrackets, useCanvas } from '../../../core/canvas'
 import { hook, useAnimationFrame, useEvent } from '../../../core/page'
-import { useFingerDragDrop } from '../../../core/touch'
 import { alpha, font, mix, pal } from '../../../core/theme'
 import { Panel } from '../../../kit'
 import * as ai from '../../../api/ai'
@@ -20,7 +22,9 @@ import ChatView from './ChatView'
 import EvalDialog from './EvalDialog'
 
 export const DESKTOP = 1040
-const MIME = 'application/x-deepwater-model'
+const HOLD_MS = 350          // a finger held this long on a model picks it up (a quicker swipe scrolls the page)
+const SLOP = 10              // px a held finger may wander
+const MOUSE_SLOP = 4         // px the mouse moves with the button down before the model is picked up
 
 /** Words wrapped to a width (canvas text): the lines. */
 export function wrapLines(g: CanvasRenderingContext2D, text: string, width: number): string[] {
@@ -47,30 +51,9 @@ export function elide(g: CanvasRenderingContext2D, text: string, width: number, 
   return text.slice(0, n) + '…'
 }
 
-function chip(text: string): HTMLCanvasElement {
-  const p = pal(), dpr = window.devicePixelRatio || 1
-  const c = document.createElement('canvas')
-  const g0 = c.getContext('2d')!
-  g0.font = font.mono(12, 700)
-  const w = Math.ceil(g0.measureText(text).width) + 34
-  c.width = w * dpr; c.height = 30 * dpr; c.style.width = `${w}px`; c.style.height = '30px'
-  const g = c.getContext('2d')!
-  g.scale(dpr, dpr)
-  g.strokeStyle = p.accent; g.fillStyle = alpha(p.panelAlt, 235)
-  g.beginPath(); g.roundRect(0.5, 0.5, w - 1, 29, 3); g.fill(); g.stroke()
-  g.fillStyle = p.up; g.beginPath(); g.arc(14, 15, 4, 0, Math.PI * 2); g.fill()
-  g.font = font.mono(12, 700); g.fillStyle = p.text; g.textBaseline = 'middle'; g.fillText(text, 24, 15)
-  c.style.position = 'fixed'; c.style.left = '-1000px'
-  return c
-}
-function startDrag(e: React.DragEvent, repo: string, file: string, from: number, name: string) {
-  e.dataTransfer.setData(MIME, `${repo}\n${file}\n${from}`)
-  e.dataTransfer.effectAllowed = from >= 0 ? 'move' : 'copy'
-  const c = chip(name)
-  document.body.appendChild(c)
-  e.dataTransfer.setDragImage(c, 14, 15)
-  setTimeout(() => c.remove(), 0)
-}
+/** What is being dragged: a downloaded model (from = -1) or the model of a lit cube (from = its slot). */
+interface Carried { repo: string; file: string; from: number; name: string }
+type Grab = (item: Carried) => (e: React.PointerEvent) => void
 
 export function SkillBox({ env, skill, on, px = 11 }: { env: number; skill: ai.Skill; on: boolean; px?: number }) {
   return (
@@ -80,14 +63,14 @@ export function SkillBox({ env, skill, on, px = 11 }: { env: number; skill: ai.S
   )
 }
 
-function ModelList({ installed }: { installed: ai.LocalModel[] }) {
+function ModelList({ installed, grab }: { installed: ai.LocalModel[]; grab: Grab }) {
   const items = [...installed.map((m) => ({ ...m, integ: false })), { repo: ai.INTEGRATION.repo, file: ai.INTEGRATION.file, size: 0, quant: '', integ: true } as any]
   return (
     <div className="ai-scroll" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
       {items.map((m) => {
         const name = m.integ ? 'Claude Code' : (m.file.split('/').pop() ?? m.file).replace(/\.[^.]*$/, '')
         return (
-          <div key={m.repo + '/' + m.file} className={'ag-model' + (m.integ ? ' integ' : '')} draggable onDragStart={(e) => startDrag(e, m.repo, m.file, -1, name)}>
+          <div key={m.repo + '/' + m.file} className={'ag-model' + (m.integ ? ' integ' : '')} onPointerDown={grab({ repo: m.repo, file: m.file, from: -1, name })}>
             <i className="grip" />
             <div className="n">{name}</div>
             <div className="r">{m.integ ? tr("integration · Anthropic's servers") : m.repo}</div>
@@ -101,11 +84,11 @@ function ModelList({ installed }: { installed: ai.LocalModel[] }) {
 
 const EMPTY_NOTE = () => tr('Isolated environment, empty. Drag a downloaded model onto the cube.')
 
-function CubeCard({ s, skills, memTotal, phone, evalBadge, onChat, onEval }: {
-  s: ai.SlotView; skills: ai.Skill[]; memTotal: number; phone: boolean; evalBadge: string; onChat: () => void; onEval: () => void
+function CubeCard({ s, skills, memTotal, phone, evalBadge, over, grab, onChat, onEval }: {
+  s: ai.SlotView; skills: ai.Skill[]; memTotal: number; phone: boolean; evalBadge: string; over: boolean; grab: Grab; onChat: () => void; onEval: () => void
 }) {
   const [box, W, H] = useSize<HTMLDivElement>()
-  const [drop, setDrop] = useState(() => hook('DW_AI_HOVER') === String(s.index))
+  const drop = over || hook('DW_AI_HOVER') === String(s.index)
   const loaded = !s.empty
   const frozen = hook('DW_AI_LIGHT')
   // the light: 1.4 s up when a model lands, 0.6 s down when it leaves
@@ -230,20 +213,12 @@ function CubeCard({ s, skills, memTotal, phone, evalBadge, onChat, onEval }: {
     return () => clearTimeout(h)
   }, [animating, anim.current.t0])
 
-  const onDrop = (e: React.DragEvent) => {
-    e.preventDefault(); setDrop(false)
-    const d = e.dataTransfer.getData(MIME)
-    if (!d) return
-    const [repo, file, from] = d.split('\n')
-    if (Number(from) >= 0) { if (Number(from) !== s.index) ai.move(Number(from), s.index) } else ai.load(s.index, repo, file)
-  }
   const [cx, cy, side] = m.cr
   return (
-    <div ref={box} className="ag-card" onDragOver={(e) => { if (e.dataTransfer.types.includes(MIME)) { e.preventDefault(); if (!drop) setDrop(true) } }}
-      onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDrop(false) }} onDrop={onDrop}>
+    <div ref={box} className="ag-card" data-slot={s.index}>
       <canvas ref={cv} />
-      {loaded ? <div draggable style={{ position: 'absolute', left: cx, top: cy, width: side, height: side, cursor: 'grab' }}
-        onDragStart={(e) => startDrag(e, s.repo, s.file, s.index, s.displayName)} onDoubleClick={onChat} /> : null}
+      {loaded ? <div className="ag-lift" style={{ left: cx, top: cy, width: side, height: side }}
+        onPointerDown={grab({ repo: s.repo, file: s.file, from: s.index, name: s.displayName })} onDoubleClick={onChat} /> : null}
       <div className="skills" style={{ top: m.firstBoxY }}>
         {skills.map((sk) => <SkillBox key={sk.id} env={s.index} skill={sk} on={s.skills.includes(sk.id)} />)}
       </div>
@@ -259,20 +234,96 @@ function CubeCard({ s, skills, memTotal, phone, evalBadge, onChat, onEval }: {
   )
 }
 
+/** Dragging a model onto a cube with the mouse or a finger: what is carried and where (null: nothing), and the press
+ *  handler that picks a model up. The mouse picks it up once it moves a few px; a finger once held still, so a swipe on
+ *  the list still scrolls the page. While carried, the page scrolls when it nears the top or bottom of `scroller`. */
+function useCarry(page: React.RefObject<HTMLDivElement | null>, scroller: React.RefObject<HTMLElement | null>):
+  [{ item: Carried; x: number; y: number; over: number | null } | null, Grab] {
+  const [carry, setCarry] = useState<{ item: Carried; x: number; y: number; over: number | null } | null>(null)
+  const busy = useRef<(() => void) | null>(null)     // a press under way: ends it
+  const lifted = useRef(false)
+  useEffect(() => {
+    // on the page from the start: a webview decides at the touch's start whether its moves may be cancelled
+    const el = page.current
+    const noScroll = (ev: TouchEvent) => { if (lifted.current && ev.cancelable) ev.preventDefault() }   // the finger carries, the page stays
+    const noMenu = (ev: Event) => { if (busy.current) ev.preventDefault() }                            // Android's long-press menu
+    el?.addEventListener('touchmove', noScroll, { passive: false }); el?.addEventListener('contextmenu', noMenu)
+    return () => { busy.current?.(); el?.removeEventListener('touchmove', noScroll); el?.removeEventListener('contextmenu', noMenu) }
+  }, [page])
+  const grab: Grab = (item) => (e) => {
+    if (e.button !== 0 || busy.current) return
+    const finger = e.pointerType === 'touch', id = e.pointerId
+    const x0 = e.clientX, y0 = e.clientY
+    let at = { x: x0, y: y0 }, on = false, timer = 0, raf = 0
+    // the cube under the pointer (not the one the model is taken from)
+    const target = () => {
+      const el = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>('[data-slot]')
+      const k = el && page.current?.contains(el) ? Number(el.dataset.slot) : null
+      return k === item.from ? null : k
+    }
+    const show = () => setCarry({ item, x: at.x, y: at.y, over: target() })
+    const edge = () => {
+      raf = requestAnimationFrame(edge)
+      const sc = scroller.current
+      if (!sc || sc.scrollHeight <= sc.clientHeight) return
+      const r = sc.getBoundingClientRect(), zone = 48
+      const v = at.y < r.top + zone ? -(r.top + zone - at.y) / 3 : at.y > r.bottom - zone ? (at.y - (r.bottom - zone)) / 3 : 0
+      if (v) { sc.scrollTop += v; show() }
+    }
+    const start = () => {
+      on = true; lifted.current = true; timer = 0
+      if (finger) try { (navigator as Navigator & { vibrate?: (ms: number) => boolean }).vibrate?.(12) } catch { /* no haptics */ }
+      show()
+      raf = requestAnimationFrame(edge)
+    }
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      at = { x: ev.clientX, y: ev.clientY }
+      if (on) { show(); return }
+      const d = Math.hypot(at.x - x0, at.y - y0)
+      if (finger && d > SLOP) end()            // a swipe: the page scrolls
+      else if (!finger && d >= MOUSE_SLOP) start()
+    }
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return
+      at = { x: ev.clientX, y: ev.clientY }
+      const to = on && ev.type === 'pointerup' ? target() : null
+      end()
+      if (to == null) return
+      if (item.from >= 0) ai.move(item.from, to); else ai.load(to, item.repo, item.file)
+    }
+    const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && on) { ev.preventDefault(); end() } }
+    function end() {
+      clearTimeout(timer); cancelAnimationFrame(raf)
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up); window.removeEventListener('keydown', key, true)
+      busy.current = null; lifted.current = false
+      if (on) setCarry(null)
+      on = false
+    }
+    busy.current = end
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up); window.addEventListener('keydown', key, true)
+    if (finger) timer = window.setTimeout(start, HOLD_MS)
+  }
+  return [carry, grab]
+}
+
 export default function AgentsPage() {
   const [root, W, H] = useSize<HTMLDivElement>()
   const phone = compactWidth(W, DESKTOP)
-  // a finger held on a model (or a lit cube) picks it up and drops it on a cube (Qt: the QDrag the touch's mouse events
-  // start; a webview starts no HTML drag from a finger)
   const page = useRef<HTMLDivElement>(null)
-  useFingerDragDrop(page)
-  const scroll = phone || (H > 0 && H < 420)
+  const scroller = useRef<HTMLElement | null>(null)
+  const setRoot = useCallback((el: HTMLDivElement | null) => { root(el); scroller.current = el }, [root])
+  const [carry, grab] = useCarry(page, scroller)
   const [view, setView] = useState<ai.SlotsView | null>(null)
   const [skills, setSkills] = useState<ai.Skill[]>([])
   const [chatEnv, setChatEnv] = useState<number | null>(null)
+  const [chatStacked, setChatStacked] = useState(false)
   const [evalEnv, setEvalEnv] = useState<number | null>(null)
   const [evalSt, setEvalSt] = useState<ai.EvalStatus | null>(null)
   const [grid, gw, gh] = useSize<HTMLDivElement>()
+  const body = useRef<HTMLDivElement>(null)
   const refresh = () => ai.slots().then(setView).catch(() => {})
   const refreshEval = () => ai.evalStatus(0).then(setEvalSt).catch(() => {})
   useEffect(() => {
@@ -315,12 +366,19 @@ export default function AgentsPage() {
     return ''
   }
   const chatOpen = chatEnv != null
+  // the conversation's own phone layout (ChatView: below 700 px, or its WEB nodes too narrow) stacks it over the activity
+  // panel and the page scrolls; wider, the conversation fits the page (the page scrolls only when it is too short)
+  const chatPhone = compactWidth(W - 32) || chatStacked
+  const short = H > 0 && H < 420
+  const scroll = chatOpen ? chatPhone || short : phone || short
+  // phones: the conversation and its input take the visible page below the title, the activity panel comes after
+  const fit = Math.max(320, H - (body.current?.offsetTop ?? 70) - 12)
   const memEl = <span className="ai-mono10" title={over ? tr('The loaded models together need more than 3/4 of this computer\'s memory.') : undefined}
     style={{ color: over ? 'var(--warn)' : 'var(--text-dim)', whiteSpace: phone ? 'pre-wrap' : 'pre' }}>{mem}</span>
   const cardH = 270
   return (
-    <div className="ai-page" ref={page}>
-      <div ref={root} className="ai-root" style={scroll ? { overflowY: 'auto' } : undefined}>
+    <div className={'ai-page' + (carry ? ' ag-carrying' : '')} ref={page}>
+      <div ref={setRoot} className="ai-root" style={scroll ? { overflowY: 'auto' } : undefined}>
         <div className="ai-head">
           <span className="ai-title">{tr('AGENTS')}</span>
           <span className="ai-sub">{tr('four isolated environments')}</span>
@@ -328,26 +386,28 @@ export default function AgentsPage() {
           {!phone ? memEl : null}
         </div>
         {phone ? memEl : null}
-        <div className="ag-body" style={{ flexDirection: phone ? 'column' : 'row', flex: scroll ? 'none' : 1, ...(scroll && !phone && !chatOpen ? { height: cardH * 2 + 12 } : {}) }}>
+        <div ref={body} className="ag-body" style={{ flexDirection: phone ? 'column' : 'row', flex: scroll ? 'none' : 1, ...(scroll && !phone && !chatOpen ? { height: cardH * 2 + 12 } : {}) }}>
           {!chatOpen ? (
             <Panel title={tr('Models & integrations')} className="ag-left" style={phone ? { flex: 'none' } : undefined}>
-              <ModelList installed={view?.installed ?? []} />
+              <ModelList installed={view?.installed ?? []} grab={grab} />
               {!view?.installed.length ? <div className="ai-text12" style={{ color: 'var(--text-mute)' }}>{tr('No model downloaded yet: get one in AI › LLM › Local models, then drag it onto a cube.')}</div> : null}
               <div className="ai-note">{tr('Drag a model onto a cube to load it. Drag a lit cube onto another to move its model.')}</div>
             </Panel>
           ) : null}
-          <div className="ag-right" style={phone && !chatOpen ? { height: cardH * 4 + 36, flex: 'none' } : chatOpen && scroll ? { height: Math.max(phone ? 320 : 460, H - 70) + (phone ? 440 : 0), flex: 'none' } : undefined}>
-            {chatOpen ? <ChatView env={chatEnv!} slots={view} skills={skills} onBack={() => setChatEnv(null)} onEnv={(k) => openChat(k)} />
+          <div className="ag-right" style={phone && !chatOpen ? { height: cardH * 4 + 36, flex: 'none' } : chatOpen && chatPhone ? { flex: 'none' }
+            : chatOpen && scroll ? { height: Math.max(460, H - 70), flex: 'none' } : undefined}>
+            {chatOpen ? <ChatView env={chatEnv!} slots={view} skills={skills} fit={fit} onStacked={setChatStacked} onBack={() => setChatEnv(null)} onEnv={(k) => openChat(k)} />
               : (
                 <div ref={grid} className="ag-grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${4 / cols}, minmax(0, 1fr))` }}>
                   {slots.map((s) => <CubeCard key={s.index} s={s} skills={skills} memTotal={view?.memoryTotal ?? 0} phone={phone} evalBadge={badge(s)}
-                    onChat={() => openChat(s.index)} onEval={() => setEvalEnv(s.index)} />)}
+                    over={carry?.over === s.index} grab={grab} onChat={() => openChat(s.index)} onEval={() => setEvalEnv(s.index)} />)}
                 </div>
               )}
           </div>
         </div>
         {!chatOpen ? <div className="ag-foot">{tr("Each cube is an isolated environment: its own folder and its own sandboxed process, with no internet, no access to your files, nothing shared with the other cubes. It reads Deepwater's data only when its box is ticked. A cube holding Claude Code runs it on Anthropic's servers: what it reads through its ticked boxes is sent there.")}</div> : null}
       </div>
+      {carry ? <div className="ag-chip" style={{ left: carry.x - 14, top: carry.y - 15, maxWidth: `calc(100vw - ${carry.x - 10}px)` }}><i />{carry.item.name}</div> : null}
       {evalEnv != null ? <EvalDialog env={evalEnv} slot={slots[evalEnv]} phone={phone} onClose={() => setEvalEnv(null)} onChat={() => { const k = evalEnv; setEvalEnv(null); openChat(k) }} /> : null}
     </div>
   )

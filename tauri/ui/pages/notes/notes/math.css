@@ -1,0 +1,8 @@
+/* Math Notes (RichText.tsx): the results shown after the lines ending with "=", in a layer over the paragraph's line
+   (.nt-line, or a table cell, is positioned), never in the editable text. */
+.nt-math { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.nt-math-res { position: absolute; white-space: pre; overflow: hidden; text-overflow: ellipsis; color: var(--text-mute); pointer-events: auto;
+  cursor: pointer; user-select: none; -webkit-user-select: none; border-radius: 3px; }
+.nt-math-res:hover { color: var(--text-dim); background: var(--row-hover); }
+.nt-math-res.ro { pointer-events: none; cursor: default; }
+@media print { .nt-math { display: none; } }

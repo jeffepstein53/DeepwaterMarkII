@@ -1,7 +1,8 @@
 //! Services of the "news" domain, ported from the Qt app's src/wire and src/news: the real-time wire and its archive,
 //! the economic calendar and its actuals (Myfxbook, wire headlines, statistics offices), release histories, the news
-//! feed, the automated read, the translation hooks, the trading sessions. Typed wrappers: ui/api/{wire,news,calendar}.ts.
+//! feed and its articles, the automated read, the translation hooks, the trading sessions. Typed wrappers: ui/api/{wire,news,calendar}.ts.
 pub mod actualspace;
+pub mod article;
 pub mod autoread;
 pub mod calendar;
 pub mod feed;
@@ -9,6 +10,7 @@ pub mod headline;
 pub mod history;
 pub mod official;
 pub mod preload;
+pub mod robots;
 pub mod rss;
 pub mod sessions;
 pub mod translate;
@@ -252,6 +254,10 @@ pub fn register(r: &mut Registry) {
         Ok(feed::snapshot(None))
     });
     r.method("feed.image", |a: Url| async move { Ok(feed::image(&a.url).await) });
+    // the reader's article: read from the story's page when the feed gives a summary only (article.rs)
+    r.method("feed.article", |a: Id| async move { Ok(article::read(&a.id).await) });
+    // a story's preview picture: the feed's, else its page's og:image (fetched behind the page's other requests)
+    r.method("feed.cover", |a: Id| async move { Ok(article::cover(&a.id).await) });
     // the daemon, every 15 min: the feed refreshed, then its images and translations prepared (preload.rs), within
     // `budget` seconds
     r.method("feed.preload", |a: J| async move {

@@ -1,21 +1,28 @@
-// The News Feed reader (Qt Reader.cpp): top bar (BACK TO FEED, the reading queue), the article as the feed gives it
-// (meta, EN/FR chip, title, image, body, "Read on <site>") and the AUTOMATED READ panel (rule-based key points,
-// mentions, live quotes, tone; animated orb; find box).
+// The News Feed reader (Qt Reader.cpp): top bar (BACK TO FEED, the reading queue, the AUTOMATED READ switch), the
+// article (meta, EN/FR chip, title, image, body, a note on where the text comes from, "Read on <site>") and the
+// AUTOMATED READ panel (rule-based key points, mentions, live quotes, tone; animated orb; find box), hidden until its
+// switch is pressed (setting news.feed.autoRead).
+// The article: the story's page read by Deepwater (feed.article, dw-news article.rs) when the feed gives a summary only;
+// the feed's text is shown at once and while the page loads, and stays when the page cannot be read (the note says why).
+// Its pictures come through feed.image as data: URLs (the window's CSP takes no remote picture), when scrolled near.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { openWebLink } from '../../../core/ipc'
 import { useInterval, usePageActive } from '../../../core/page'
+import { get, set } from '../../../core/settings'
 import { useQuotes, instruments, type Instrument, type Quote } from '../../../core/quotes'
 import { isDefault, onAccent, isDark, map, useThemeRevision, alpha } from '../../../core/theme'
 import { pct, price } from '../../../core/format'
-import { autoRead, type AutoRead, type Story } from '../../../api/news'
+import { autoRead, feedArticle, feedImage, type Article as PageArticle, type AutoRead, type Story } from '../../../api/news'
 import { PopupMenu, type MenuItem } from '../../positioning/kit/kit'
 import { Canvas, Painted, useWidget, useSize, compact } from '../kit/painted'
 import { M, rgba, mono, cond, disp, W, textIn, tw, fill, frame, line, elide, wrapLines, measureCtx, hit, type Rect } from '../kit/qt'
 import { FeedState, tn, sourceLabel, timeOf, ageUpper, drawStoryImage } from './state'
 
 // ================================================================================================ article helpers
-const ALLOWED = new Set(['P', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI', 'B', 'STRONG', 'I', 'EM', 'A', 'BR', 'BLOCKQUOTE'])
-/** The feed's HTML (sanitised again here): only text, paragraphs, sub-heads, lists, emphasis and http(s) links. */
+const ALLOWED = new Set(['P', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI', 'B', 'STRONG', 'I', 'EM', 'A', 'BR', 'BLOCKQUOTE', 'FIGURE', 'FIGCAPTION', 'IMG', 'PRE', 'CODE', 'SUB', 'SUP'])
+/** The feed's or the article's HTML (sanitised again here, whatever Rust sent): text, paragraphs, sub-heads, lists,
+ *  quotes, emphasis, http(s) links kept as data-href, pictures as an http(s) data-src only (never a src: feed.image
+ *  hands back the data: URL to show). Nothing else, no attribute else. */
 function cleanHtml(html: string): DocumentFragment {
   const src = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').body
   const out = document.createDocumentFragment()
@@ -26,9 +33,16 @@ function cleanHtml(html: string): DocumentFragment {
       const el = n as Element
       if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'NOSCRIPT', 'FORM'].includes(el.tagName)) return
       if (!ALLOWED.has(el.tagName)) { walk(el, to); return }
-      const tag = el.tagName === 'H2' || el.tagName === 'H4' ? 'H3' : el.tagName === 'BLOCKQUOTE' ? 'P' : el.tagName
+      const tag = el.tagName === 'H2' || el.tagName === 'H4' ? 'H3' : el.tagName
       const c = document.createElement(tag)
       if (tag === 'A') { const h = el.getAttribute('href') ?? ''; c.setAttribute('data-href', h) }
+      if (tag === 'IMG') {
+        const u = el.getAttribute('data-src') ?? ''
+        if (!/^https?:\/\//i.test(u)) return
+        c.setAttribute('data-src', u)
+        c.setAttribute('alt', el.getAttribute('alt') ?? '')
+        for (const k of ['data-w', 'data-h']) { const v = el.getAttribute(k) ?? ''; if (/^\d{1,5}$/.test(v)) c.setAttribute(k, v) }
+      }
       walk(el, c)
       to.appendChild(c)
     })
@@ -36,9 +50,11 @@ function cleanHtml(html: string): DocumentFragment {
   walk(src, out)
   return out
 }
+/** The HTML the reader shows: the article read from the page, else the feed's text (its summary when it has none). */
+function bodyHtml(s: Story, art: PageArticle | null) { return art?.html || s.contentHtml }
 /** English paragraphs of the story (plain), and which are sub-heads (Qt ArticleWidget::setStory) */
-function paragraphs(s: Story): { paras: string[]; heads: boolean[] } {
-  const frag = cleanHtml(s.contentHtml || `<p>${s.summary.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</p>`)
+function paragraphs(s: Story, html = s.contentHtml): { paras: string[]; heads: boolean[] } {
+  const frag = cleanHtml(html || `<p>${s.summary.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</p>`)
   const paras: string[] = [], heads: boolean[] = []
   const box = document.createElement('div'); box.appendChild(frag)
   // block texts as QTextDocument makes them: paragraphs, sub-heads, list items, and loose text between them
@@ -49,15 +65,15 @@ function paragraphs(s: Story): { paras: string[]; heads: boolean[] } {
     if (c.nodeType !== Node.ELEMENT_NODE) return
     const el = c as Element
     if (el.tagName === 'BR') { flush(); return }
-    if (['UL', 'OL'].includes(el.tagName)) { flush(); walk(el); return }
-    if (['P', 'H3', 'LI'].includes(el.tagName)) {
+    if (['UL', 'OL', 'BLOCKQUOTE', 'FIGURE'].includes(el.tagName)) { flush(); walk(el); return }
+    if (['P', 'H3', 'LI', 'FIGCAPTION', 'PRE'].includes(el.tagName)) {
       flush()
       const tx = (el.textContent ?? '').replace(/\s+/g, ' ').trim()
       if (tx) {
         paras.push(tx)
         const first = el.firstElementChild
         const bold = !!first && /^(B|STRONG)$/.test(first.tagName) && first.textContent?.trim() === el.textContent?.trim()
-        heads.push(el.tagName === 'H3' || bold || (tx.length < 70 && !tx.endsWith('.') && !tx.endsWith(':')))
+        heads.push(el.tagName === 'H3' || bold || (el.tagName !== 'FIGCAPTION' && tx.length < 70 && !tx.endsWith('.') && !tx.endsWith(':')))
       }
       return
     }
@@ -77,14 +93,66 @@ class StoryImage extends Painted {
   }
 }
 
-function Article({ st, story, find, scrollRef, width }: { st: FeedState; story: Story; find: string; scrollRef: React.RefObject<HTMLDivElement | null>; width: number }) {
+/** Why the page could not be read, as the note says it. */
+function reasonText(r: PageArticle['reason']) {
+  switch (r) {
+    case 'robots': return tn("the site's robots.txt closes its pages to programs")
+    case 'blocked': return tn('the site refused the request')
+    case 'paywall': return tn("a subscribers' article")
+    case 'notFound': return tn('page not found')
+    case 'network': return tn('network error; tried again in a few minutes')
+    case 'otherSite': return tn('the link leads to a site Deepwater does not read')
+    case 'notHtml': return tn('not a web page')
+    case 'consent': return tn('the site asks for cookie consent first')
+    default: return tn('no article text found on the page')
+  }
+}
+/** Where the text shown comes from: [note, is it a warning]. */
+function sourceNote(story: Story, art: PageArticle | null, loading: boolean, site: string): [string, boolean] {
+  if (loading) return [tn('Loading the full article from %1…', site), false]
+  if (!art) return [story.contentHtml ? tn("Text as published in the source's feed.") : tn('The feed carries a summary only; the full article opens in your browser.'), false]
+  switch (art.status) {
+    case 'feed': return [tn("Text as published in the source's feed."), false]
+    case 'full': return [tn('Article read from %1 by Deepwater; pictures, charts and later updates are on the original page.', site), false]
+    case 'partial': return [art.reason === 'paywall' ? tn("Subscribers' article: its opening only. The rest is on %1.", site) : tn('Part of the article only: the page gave less text than expected.'), true]
+    default: return [story.contentHtml ? tn("The full article could not be read here (%1): the feed's text is shown.", reasonText(art.reason)) : tn("The full article could not be read here (%1): the feed's summary is shown.", reasonText(art.reason)), true]
+  }
+}
+
+/** Loads the article's pictures (data-src) through feed.image when scrolled near; a picture that cannot be had goes. */
+function loadPictures(el: HTMLElement, root: HTMLElement | null) {
+  const imgs = [...el.querySelectorAll<HTMLImageElement>('img[data-src]')]
+  if (!imgs.length) return () => {}
+  let alive = true
+  const load = (im: HTMLImageElement) => {
+    feedImage(im.dataset.src ?? '').then((d) => {
+      if (!alive) return
+      // only a picture Rust checked and encoded: never a remote address
+      if (d && d.startsWith('data:image/')) { im.onload = () => { if (!im.dataset.w) im.style.aspectRatio = 'auto'; im.classList.add('loaded') }; im.src = d }
+      else (im.closest('figure') ?? im).remove()
+    }).catch(() => { if (alive) (im.closest('figure') ?? im).remove() })
+  }
+  const io = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); load(e.target as HTMLImageElement) } }), { root, rootMargin: '600px 0px' })
+  for (const im of imgs) {
+    const w = +(im.dataset.w ?? 0), h = +(im.dataset.h ?? 0)
+    // the picture's own proportions when the page gives them, else 16:9 until it is in (no jump of the text below)
+    im.style.aspectRatio = w > 0 && h > 0 ? `${w} / ${h}` : '16 / 9'
+    io.observe(im)
+  }
+  return () => { alive = false; io.disconnect() }
+}
+
+function Article({ st, story, art, loading, find, scrollRef, width }: { st: FeedState; story: Story; art: PageArticle | null; loading: boolean; find: string; scrollRef: React.RefObject<HTMLDivElement | null>; width: number }) {
   useThemeRevision()
   const [, bump] = useState(0)
   useEffect(() => st.on('text', () => bump((n) => n + 1)), [st])
   const img = useWidget(() => new StoryImage())
-  img.s = story
+  // the feed's picture, else the page's (og:image)
+  const shown = useMemo(() => (story.image || !art?.image ? story : { ...story, image: art.image }), [story, art])
+  img.s = shown
   const body = useRef<HTMLDivElement>(null)
-  const { paras, heads } = useMemo(() => paragraphs(story), [story])
+  const html = bodyHtml(story, art)
+  const { paras, heads } = useMemo(() => paragraphs(story, html), [story, html])
   const fr = st.fr && st.usable()
   const pending = fr && ([story.title, ...paras].some((x) => !st.trans.has(x)))
   useEffect(() => { if (st.fr) st.request([story.title, ...paras]) }, [st, story, paras, st.fr])
@@ -92,15 +160,15 @@ function Article({ st, story, find, scrollRef, width }: { st: FeedState; story: 
   const titlePx = colW < 480 ? 28 : colW < 700 ? 38 : 46
   const title = st.fr ? st.tx(story.title) : story.title
   const titleLines = wrapLines(measureCtx(), title, { css: `700 ${titlePx}px Inter, system-ui, sans-serif`, ls: 0, px: titlePx }, colW)
-  const imgH = story.image ? Math.round((colW * 451) / 860) : 0
-  // body: the feed's HTML (EN) or the paragraphs (FR translations where in hand)
+  const imgH = shown.image ? Math.round((colW * 451) / 860) : 0
+  // body: the article's HTML (EN) or the paragraphs (FR translations where in hand)
   useLayoutEffect(() => {
     const el = body.current
     if (!el) return
     el.textContent = ''
-    if (!fr && story.contentHtml) el.appendChild(cleanHtml(story.contentHtml))
+    if (!fr && html) el.appendChild(cleanHtml(html))
     else paras.forEach((p, i) => { const b = document.createElement(heads[i] ? 'h3' : 'p'); b.textContent = fr ? st.trans.get(p) || p : p; el.appendChild(b) })
-    if (!story.contentHtml && !fr && !paras.length) { const b = document.createElement('p'); b.textContent = story.summary; el.appendChild(b) }
+    if (!html && !fr && !paras.length) { const b = document.createElement('p'); b.textContent = story.summary; el.appendChild(b) }
     // find: highlight every match, the first one scrolled into view (120 px from the top)
     const w = find.trim()
     if (w.length >= 2) {
@@ -129,7 +197,8 @@ function Article({ st, story, find, scrollRef, width }: { st: FeedState; story: 
         sc.scrollTop = (first.closest('p,h3,li') as HTMLElement ?? first).getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 120
       }
     }
-  }, [story, fr, paras, heads, find, st.trans.size, scrollRef])
+    return loadPictures(el, scrollRef.current)
+  }, [story, html, fr, paras, heads, find, st.trans.size, scrollRef])
   const [hoverChip, setHoverChip] = useState(false)
   const lang = fr ? (pending ? 'FR...' : 'FR') : 'EN'
   const cap = st.fr && !st.usable() ? tn('FR UNAVAILABLE') : st.fr ? tn('AUTO-TRANSLATED') : tn('ORIGINAL')
@@ -138,9 +207,13 @@ function Article({ st, story, find, scrollRef, width }: { st: FeedState; story: 
     const a = (e.target as HTMLElement).closest('a')
     if (a) { e.preventDefault(); openWebLink(a.getAttribute('data-href') ?? '', story.link) }
   }
-  const meta = '·  ' + (story.author ? story.author.toUpperCase() : ageUpper(timeOf(story)))
+  const author = story.author || art?.author || ''
+  const meta = '·  ' + (author ? author.toUpperCase() : ageUpper(timeOf(story)))
+  const site = art?.host || host(story.link)
+  const [note, warn] = sourceNote(story, art, loading, site)
+  const noteStyle = { font: '10px var(--mono)', color: warn ? map('#c9a06a') : map('#5b5750') }
   return (
-    <div className="nw-article" style={{ width: colW, marginLeft: (width - colW) / 2, '--body': map('#e4e3e0'), '--link': map('#e8c998'), '--head': map('#ffffff'), '--mark-bg': map('#6b5a10'), '--mark-fg': map('#fff4c2') } as React.CSSProperties}>
+    <div className="nw-article" style={{ width: colW, marginLeft: (width - colW) / 2, '--body': map('#e4e3e0'), '--link': map('#e8c998'), '--head': map('#ffffff'), '--mark-bg': map('#6b5a10'), '--mark-fg': map('#fff4c2'), '--quote': map('#5a4a12'), '--cap': map('#8a867c'), '--imgbg': map('#0c0a06') } as React.CSSProperties}>
       <div style={{ position: 'relative', height: 54 }}>
         <span style={{ position: 'absolute', top: 17, height: 18, font: '700 11px var(--mono)', lineHeight: '18px', letterSpacing: 0.8, color: map('#e8c998'), whiteSpace: 'pre' }}>{sourceLabel(story.source)}
           <span style={{ marginLeft: 8, fontWeight: 400, color: map('#727169') }}>{meta}</span></span>
@@ -155,12 +228,14 @@ function Article({ st, story, find, scrollRef, width }: { st: FeedState; story: 
       <div style={{ width: 55, height: 3, marginTop: 8, background: map('#f1d699') }} />
       <div style={{ height: 18 }} />
       {imgH ? <Canvas widget={img} style={{ width: colW, height: imgH, marginBottom: 28 }} /> : <div style={{ height: 6 }} />}
+      {warn || loading ? <div className="nw-note" style={{ ...noteStyle, borderColor: warn ? map('#5a4220') : map('#2a2418'), background: warn ? map('#1a1206') : 'transparent' }}>{note}</div> : null}
       <div ref={body} className="nw-body" onClick={onBody} style={{ marginTop: 3 }} />
       <div style={{ height: 3 }} />
       <div style={{ display: 'flex', flexDirection: width < 520 ? 'column' : 'row', alignItems: width < 520 ? 'flex-start' : 'center', gap: width < 520 ? 8 : 14 }}>
         <button className="nw-readon" style={{ background: map('#120e03'), borderColor: map('#6b5d1a'), color: map('#f3e4a5'), '--hov': map('#2e2604') } as React.CSSProperties}
-          onClick={() => openWebLink(story.link)}>{tn('READ ON %1  ↗', host(story.link).toUpperCase())}</button>
-        <span style={{ font: '10px var(--mono)', color: map('#5b5750') }}>{story.contentHtml ? tn("Text as published in the source's feed.") : tn('The feed carries a summary only; the full article opens in your browser.')}</span>
+          onClick={() => openWebLink(story.link)}>{tn('READ ON %1  ↗', site.toUpperCase())}</button>
+        {/* a warning or the loading note already shows above the text: said once */}
+        <span style={noteStyle}>{warn || loading ? '' : note}{art?.status === 'full' || art?.status === 'partial' ? (warn ? '' : '  ') + tn('Source: %1', [sourceLabel(story.source), art.site].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ')) : ''}</span>
       </div>
       <div style={{ height: 58 }} />
     </div>
@@ -294,13 +369,17 @@ export class AutoReadPanel extends Painted {
 interface Chip { r: Rect; x: Rect | null; id: string }
 class ReaderBar extends Painted {
   current = ''
-  hover = -1; hoverX = false; hoverBack = false
+  hover = -1; hoverX = false; hoverBack = false; hoverPanel = false
+  /** the AUTOMATED READ panel shown (its switch at the bar's right end) */
+  panelOn = false
+  onPanel: () => void = () => {}
   onBack: () => void = () => {}
   onOpen: (id: string) => void = () => {}
   onMore: (x: number, y: number, shown: string[]) => void = () => {}
   constructor(private st: FeedState) { super() }
   backRect(): Rect { const w = Math.max(119, tw(measureCtx(), tn('BACK TO FEED'), mono(11, W.Bold, 0.6)) + 40); return { x: 10, y: 8, w, h: 30 } }
   queueX() { const b = this.backRect(); return b.x + b.w + 8 + tw(measureCtx(), tn('QUEUE'), mono(9, W.Normal, 2)) + 8 }
+  panelRect(): Rect { return { x: this.w - 12 - 31, y: 8, w: 31, h: 31 } }
   chips(): Chip[] {
     const out: Chip[] = []
     let x = this.queueX()
@@ -312,7 +391,7 @@ class ReaderBar extends Painted {
       const tx = `${out.length + 1}. ${this.st.tx(s.title)}`
       const twd = Math.min(tw(g, tx, f), 245)
       const r = { x, y: 8, w: twd + 40, h: 31 }
-      if (r.x + r.w > this.w - 12 - 50) {
+      if (r.x + r.w > this.w - 12 - 50 - 41) {
         let rest = 0
         for (let k = i; k < q.length; k++) if (this.st.find(q[k])) rest++
         out.push({ r: { x, y: 8, w: 44, h: 31 }, x: null, id: '__more:' + rest })
@@ -354,20 +433,34 @@ class ReaderBar extends Painted {
       line(g, xc - 3, yc - 3, xc + 3, yc + 3); line(g, xc + 3, yc - 3, xc - 3, yc + 3)
     })
     if (!cs.length) {
-      const ew = Math.min(400, Wd - this.queueX() - 8)
+      const ew = Math.min(400, Wd - this.queueX() - 8 - 43)
       textIn(g, elide(g, tn('empty — add stories with + on the cards'), mono(10), ew), this.queueX(), 8, ew, 30, mono(10), M('#4f4b43'))
     }
+    // the AUTOMATED READ switch: a small orb, lit while the panel shows
+    const p = this.panelRect()
+    fill(g, p.x, p.y, p.w, p.h, this.panelOn ? M('#3f3706') : this.hoverPanel ? M('#2a2405') : M('#191403'))
+    frame(g, p.x, p.y, p.w, p.h, this.panelOn ? M('#7f733a') : M('#3a3418'))
+    const cx = p.x + p.w / 2, cy = p.y + p.h / 2
+    const orb = g.createRadialGradient(cx, cy, 0, cx, cy, 7)
+    orb.addColorStop(0, this.panelOn ? M('#f6e7cb') : M('#8f835a')); orb.addColorStop(0.55, this.panelOn ? M('#d08a30') : M('#5a4c1c')); orb.addColorStop(1, rgba(0, 0, 0, 0))
+    g.fillStyle = orb; g.beginPath(); g.arc(cx, cy, 7, 0, 7); g.fill()
+    g.strokeStyle = this.panelOn ? M('#f3e4a5') : M('#8f835a'); g.lineWidth = 1
+    g.beginPath(); g.arc(cx, cy, 9.5, -0.6, 0.6); g.stroke(); g.beginPath(); g.arc(cx, cy, 9.5, Math.PI - 0.6, Math.PI + 0.6); g.stroke()
   }
   mouseMove(x: number, y: number) {
     let h = -1, hx = false
     this.chips().forEach((c, i) => { if (hit(c.r, x, y)) { h = i; hx = !!c.x && hit(c.x, x, y) } })
     const hb = hit(this.backRect(), x, y)
-    this.setCursor(h >= 0 || hb ? 'pointer' : 'default')
-    if (h !== this.hover || hx !== this.hoverX || hb !== this.hoverBack) { this.hover = h; this.hoverX = hx; this.hoverBack = hb; this.update() }
+    const hp = hit(this.panelRect(), x, y)
+    this.setCursor(h >= 0 || hb || hp ? 'pointer' : 'default')
+    if (hp) this.showTip(this.panelOn ? tn('Hide the automated read') : tn('Show the automated read: key points, mentions, live quotes and tone, by rules (no LLM)')); else this.hideTip()
+    if (h !== this.hover || hx !== this.hoverX || hb !== this.hoverBack || hp !== this.hoverPanel) { this.hover = h; this.hoverX = hx; this.hoverBack = hb; this.hoverPanel = hp; this.update() }
   }
-  leave() { this.hover = -1; this.hoverX = this.hoverBack = false; this.update() }
+  leave() { this.hover = -1; this.hoverX = this.hoverBack = this.hoverPanel = false; this.hideTip(); this.update() }
   mousePress(x: number, y: number) {
     if (hit(this.backRect(), x, y)) { this.onBack(); return }
+    // the tip named the other state: gone until the mouse moves again
+    if (hit(this.panelRect(), x, y)) { this.hideTip(); this.onPanel(); return }
     const cs = this.chips()
     for (const c of cs) {
       if (!hit(c.r, x, y)) continue
@@ -390,7 +483,21 @@ export function ReaderView({ st, story, onBack, onOpen, hooks }: { st: FeedState
   const [find, setFind] = useState('')
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const [, bump] = useState(0)
+  // the AUTOMATED READ panel: off until its switch is pressed (it takes a column, or a third of a phone's height)
+  const [panelOn, setPanelOn] = useState(() => get<boolean>('news.feed.autoRead', false))
+  // the story's article read from its page (the feed's text meanwhile)
+  const [art, setArt] = useState<{ id: string; a: PageArticle | null; loading: boolean }>({ id: '', a: null, loading: false })
+  const cur = art.id === story.id ? art : { id: story.id, a: null, loading: true }
+  useEffect(() => {
+    let alive = true
+    setArt({ id: story.id, a: null, loading: true })
+    feedArticle(story.id).then((a) => { if (alive) setArt({ id: story.id, a, loading: false }) }).catch(() => { if (alive) setArt({ id: story.id, a: null, loading: false }) })
+    return () => { alive = false }
+  }, [story.id])
   bar.current = story.id
+  bar.panelOn = panelOn
+  bar.onPanel = () => { const on = !panelOn; set('news.feed.autoRead', on); setPanelOn(on); if (!on) setFind('') }
+  useEffect(() => bar.update(), [panelOn, bar])
   bar.onBack = onBack
   bar.onOpen = onOpen
   bar.onMore = (x, y, shown) => {
@@ -407,48 +514,53 @@ export function ReaderView({ st, story, onBack, onOpen, hooks }: { st: FeedState
     setMenu({ x: (r?.left ?? 0) + x, y: (r?.top ?? 0) + y, items })
   }
   useEffect(() => { const a = st.on('queue', () => bar.update()), b = st.on('text', () => { bar.update(); panel.french = st.fr; if (st.fr && panel.r) st.request(panel.r.points); panel.update(); bump((n) => n + 1) }); return () => { a(); b() } }, [st, bar, panel])
-  // the automated read of the article's own text (the body when it is longer than the summary)
+  useEffect(() => { setFind(''); if (scrollRef.current) scrollRef.current.scrollTop = 0 }, [story])
+  // the automated read of the article's own text (the body when it is longer than the summary), while the panel shows
+  const readHtml = cur.loading ? null : bodyHtml(story, cur.a)
   useEffect(() => {
-    const { paras } = paragraphs(story)
-    const body = paras.join('\n')
     panel.r = null; panel.loaded = false; panel.french = st.fr; panel.update()
+    if (!panelOn || readHtml == null) return
+    let alive = true
+    const { paras } = paragraphs(story, readHtml)
+    const body = paras.join('\n')
     autoRead(story.title, body.length > story.summary.length ? body : story.summary).then((r) => {
+      if (!alive) return
       panel.r = r; panel.loaded = true
       if (st.fr) st.request(r.points)
       panel.update(); bump((n) => n + 1)
     }).catch(() => {})
-    setFind('')
-    if (scrollRef.current) scrollRef.current.scrollTop = 0
-  }, [story, panel, st])
+    return () => { alive = false }
+  }, [story, readHtml, panelOn, panel, st])
   useEffect(() => { instruments().then((l) => { panel.inst = new Map(l.map((i) => [i.symbol.toUpperCase(), i])); panel.update() }).catch(() => {}) }, [panel])
   const syms = (panel.r?.symbols ?? []).filter((s) => panel.inst.size === 0 || panel.inst.has(s.toUpperCase()))
   const quotes = useQuotes(syms)
   panel.quotes = quotes
   useEffect(() => { panel.update() })
-  useInterval(() => { panel.phase += 0.05; panel.update() }, 83)
+  useInterval(() => { panel.phase += 0.05; panel.update() }, panelOn ? 83 : null)
   useEffect(() => {
     if (hooks.scroll != null) setTimeout(() => { if (scrollRef.current) scrollRef.current.scrollTop = hooks.scroll! }, 1500)
-    if (hooks.find) setTimeout(() => setFind(hooks.find!), 1500)
+    // the find box is the panel's: shown for this reading (not saved)
+    if (hooks.find) { setPanelOn(true); setTimeout(() => setFind(hooks.find!), 1500) }
   }, [hooks.scroll, hooks.find])
   const phone = compact(Wd)
   const pw = Math.max(300, Math.min(420, Math.round(Wd * 0.2025)))
-  const divider = Wd - pw - 17
-  const phH = Math.max(220, Math.min(340, Math.round(H * 0.36)))
+  const divider = panelOn ? Wd - pw - 17 : Wd
+  const phH = panelOn ? Math.max(220, Math.min(340, Math.round(H * 0.36))) : -8
   const artW = phone ? Wd : divider
   const pr = phone ? { x: 6, y: H - phH - 6, w: Wd - 12, h: phH } : { x: Wd - pw - 8, y: 55, w: pw, h: H - 55 - 8 }
   return (
     <div ref={root} className="nw-page" style={{ background: map('#000000') }}>
       {Wd > 0 ? <>
         <Canvas widget={bar} style={{ position: 'absolute', left: 0, top: 0, width: Wd, height: 47 }} />
-        {!phone ? <div style={{ position: 'absolute', left: divider, top: 47, width: 1, height: H - 47, background: map('#16140d') }} /> : null}
+        {!phone && panelOn ? <div style={{ position: 'absolute', left: divider, top: 47, width: 1, height: H - 47, background: map('#16140d') }} /> : null}
         <div ref={scrollRef} className="nw-scroll" style={{ position: 'absolute', left: 0, top: 47, width: artW, height: phone ? H - 47 - phH - 8 : H - 47, background: map('#000000') }}>
-          <Article st={st} story={story} find={find} scrollRef={scrollRef} width={artW} />
+          <Article st={st} story={story} art={cur.a} loading={cur.loading} find={find} scrollRef={scrollRef} width={artW} />
         </div>
-        <div style={{ position: 'absolute', left: pr.x, top: pr.y, width: pr.w, height: pr.h }}>
+        {panelOn ? <div style={{ position: 'absolute', left: pr.x, top: pr.y, width: pr.w, height: pr.h }}>
           <Canvas widget={panel} style={{ width: '100%', height: '100%' }} />
           <input className="nw-find" value={find} placeholder={tn('Find in this article...')} spellCheck={false} onChange={(e) => setFind(e.target.value)}
             style={{ left: 7, top: pr.h - 34, width: pr.w - 46, height: 27, background: map('#0a0805'), borderColor: map('#272215'), color: map('#e8e3d6'), '--ph': alpha(map('#e8e3d6'), 128), '--focus': map('#5e4f1c') } as React.CSSProperties} />
-        </div>
+        </div> : null}
       </> : null}
       {menu ? <PopupMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}
     </div>

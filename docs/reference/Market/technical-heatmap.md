@@ -220,7 +220,8 @@ letter-spacing ~3 px, `#6a6967`. Column header row still shown. Right panel blan
   Grid: 5 concentric hexagons + 6 spokes, 1 px, dim gold `#231f0a` (outer ring a bit brighter `#474235`).
   Polygon: stroke 2 px gold `#f5dd70` with glow, fill gold at ~20 % (`#3f3304` on bg), small dots at the vertices.
   Values 0–100 with 50 = neutral (footnote). Momentum = RSI directly (Sugar RSI 43 → 43). Volume N/A → 50.
-  Animation: on selection change the polygon grows from the centre in ~0.5 s (ease-out).
+  Animation: on selection change the polygon grows from the centre, quick and lively: each axis in ~0.34 s, clockwise
+  from the top ~22 ms apart (~0.45 s in all), ease-out with a small overshoot (~6 %) that settles, at 60 fps.
 - **Read rows** (6), y≈440, 472, 504, 536, 568, 600 (pitch 32), separated by 1 px lines `#181714`:
   label left (x1240) monospace ~10 px uppercase letter-spaced `#595854`: `TREND`, `MOMENTUM`, `VOLATILITY`,
   `VOLUME`, `STRUCTURE`, `LIQUIDITY`; value at x1345, monospace ~14 px, sentence case, coloured like the cell

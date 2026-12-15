@@ -1,8 +1,9 @@
 //! Services of the "economy" domain, ported from the Qt app's src/macro and src/fundamental: the 82-economy registry,
 //! the macro store (BIS, OECD, World Bank, ECB, Eurostat, BoC, SNB, e-Stat and the statistics offices), the eight central
 //! banks with their market-implied odds, the yield curves, the key-figure cross-checks and the fundamental scoring.
-//! Also Economy › Activity's industrial activity from space ([`activity`]: NO2 from Sentinel-5P, Copernicus).
-//! Typed wrappers: ui/api/{macro,rates,centralbanks,fundamental,activity}.ts.
+//! Also Economy › Activity's industrial activity from space ([`activity`]: NO2 from Sentinel-5P, Copernicus) and the Rail
+//! Freight widget's rail freight by country and by goods ([`rail`]).
+//! Typed wrappers: ui/api/{macro,rates,centralbanks,fundamental,activity,rail}.ts.
 pub mod activity;
 pub mod banks;
 pub mod bias;
@@ -14,6 +15,7 @@ pub mod fundamental;
 pub mod keyfigures;
 pub mod national;
 pub mod ocr;
+pub mod rail;
 pub mod ratetables;
 pub mod registry;
 pub mod solver;
@@ -127,6 +129,7 @@ struct FundamentalView {
 
 pub fn register(r: &mut Registry) {
     activity::register(r);
+    rail::register(r);
     store::register_sources(r);
     banks::register_sources(r);
     curves::register_sources(r);

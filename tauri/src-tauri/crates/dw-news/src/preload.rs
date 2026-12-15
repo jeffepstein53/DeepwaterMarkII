@@ -1,10 +1,11 @@
 //! The news feed prepared ahead of the page (the daemon, after each refresh of the feed): the images of the stories the
-//! page shows (on disk, feed.rs) and, when the feed is read in French, their headlines, their articles' paragraphs and
+//! page shows (on disk, feed.rs), the pictures of the first ones whose feed gives none (their pages' og:image,
+//! article.rs: the page read and kept, so the reader opens it at once too) and, when the feed is read in French, their headlines, their articles' paragraphs and
 //! their automated reads' key points translated (translate.rs's cache). The page then opens on them at once.
 //! The stories are those News › News Feed shows first (FeedPage.tsx): the latest ones, then those with an impact. The
 //! texts are split as the reader splits them (`paragraphs`, Reader.tsx), so they are found in the cache as they are.
 use crate::feed::{self, Story};
-use crate::{autoread, translate};
+use crate::{article, autoread, translate};
 use dw_core::settings;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -13,6 +14,8 @@ use std::time::{Duration, Instant};
 const STORIES: usize = 160;
 /// Of these, the first ones whose article is translated too (paragraphs and key points).
 const ARTICLES: usize = 50;
+/// Of these, the first ones without a picture in their feed whose page is read for one (paced per site).
+const COVERS: usize = 30;
 
 /// Whether the feed is read in French (its EN/FR switch, else the interface language).
 pub fn french() -> bool {
@@ -55,6 +58,19 @@ pub async fn run(budget: Duration) -> Value {
         let _ = tokio::task::spawn_blocking(feed::prune_images).await;
         ok
     };
+    let covers = async {
+        // a headline wire's pages hold no article and no picture of their own (state.ts coverOf)
+        let ids: Vec<String> = list.iter().filter(|s| s.image.is_empty() && s.source_id != "financialjuice").take(COVERS).map(|s| s.id.clone()).collect();
+        let jobs = futures::future::join_all(ids.iter().map(|id| async move {
+            match article::cover(id).await {
+                Some(u) => feed::preload_image(&u).await,
+                None => false,
+            }
+        }));
+        let n = tokio::time::timeout(budget, jobs).await.map(|r| r.into_iter().filter(|x| *x).count()).unwrap_or(0);
+        let _ = tokio::task::spawn_blocking(article::prune).await;
+        n
+    };
     let texts = async {
         if !fr || !translate::usable() {
             return (0, 0);
@@ -86,9 +102,9 @@ pub async fn run(budget: Duration) -> Value {
         }
         (n, n - translate::missing(&missing).len())
     };
-    let (img, (asked, done)) = tokio::join!(images, texts);
-    log::info!("[news] preload: {img}/{} images, {done}/{asked} texts translated, {} ms", urls.len(), t.elapsed().as_millis());
-    json!({ "images": img, "imageCount": urls.len(), "translated": done, "asked": asked, "french": fr })
+    let (img, cov, (asked, done)) = tokio::join!(images, covers, texts);
+    log::info!("[news] preload: {img}/{} images, {cov} pictures from pages, {done}/{asked} texts translated, {} ms", urls.len(), t.elapsed().as_millis());
+    json!({ "images": img, "imageCount": urls.len(), "covers": cov, "translated": done, "asked": asked, "french": fr })
 }
 
 // ------------------------------------------------------------------------------------------------ paragraphs

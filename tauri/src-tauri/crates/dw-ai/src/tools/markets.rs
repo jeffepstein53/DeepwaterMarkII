@@ -1,6 +1,6 @@
 //! The read_data tools of the data the other tools did not reach (the 2026-12 audit): currency strength, the session
 //! recap, the Bias widgets (monetary bias, economic surprises, risk regime, trend, carry), Geo (sea traffic at the chokepoints, Russian
-//! oil exports, crop health), Economy › Activity (NO2), the systemic banks' registry, and the equity widgets (a stock's
+//! oil exports, crop health), Economy › Activity (NO2), the Rail Freight widget, the systemic banks' registry, and the equity widgets (a stock's
 //! profile / analysts / ownership / financials, market movers, index members, the corporate calendar, 13F funds,
 //! Congress trades, FRED's US economy, crypto sentiment). Each reads what its page or widget reads (the same RPC
 //! methods), so the numbers are the ones the user sees; the text is English (the tools run in i18n::english).
@@ -864,6 +864,59 @@ async fn industrial_activity(_a: Value, _c: ToolCaller) -> ToolResult {
     ok_text(out)
 }
 
+// ------------------------------------------------------------------------------------------------ rail freight
+async fn rail_freight(a: Value, _c: ToolCaller) -> ToolResult {
+    let want = str_arg(&a, "country").to_uppercase();
+    let v = match call("rail.freight", json!({})).await {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let countries: Vec<&Value> = arr(&v["countries"]).iter().filter(|c| want.is_empty() || s(&c["code"]) == want).collect();
+    if countries.is_empty() {
+        let have: Vec<&str> = arr(&v["countries"]).iter().map(|c| s(&c["code"])).collect();
+        return fail(if have.is_empty() { "rail freight not loaded yet".to_string() } else { format!("no rail freight for \"{want}\"; countries: {}", have.join(", ")) });
+    }
+    let unit = |u: &str| match u { "units" => "carloads / intermodal units", "t" => "tonnes", "tkm" => "tonne-km", "carloads" => "carloads", x => x }.to_string();
+    let mut out = "Rail freight (Economy › Rail Freight widget): volume carried by rail as each country publishes it (it lags by months: see each last period); YoY = the last period against the same period a year earlier. By goods: share of the latest window and its change on the same window a year earlier\n".to_string();
+    for c in countries {
+        out += &format!("\n{} ({})\n", s(&c["name"]), s(&c["code"]));
+        for m in arr(&c["measures"]) {
+            out += &format!("  {} [{}, {}{}] source: {}\n", s(&m["label"]), unit(s(&m["unit"])), s(&m["freq"]), if m["adjusted"].as_bool() == Some(true) { ", seasonally adjusted" } else { "" }, s(&m["source"]));
+            for l in arr(&m["lines"]) {
+                out += &format!("    {}last {} = {} (YoY {})\n", if s(&l["label"]).is_empty() { String::new() } else { format!("{}: ", s(&l["label"])) }, s(&l["last"]), big(f(&l["value"])), pct(f(&l["yoy"]) * 100.0, 1));
+                if !want.is_empty() {
+                    let pts = arr(&l["points"]);
+                    let tail: Vec<String> = pts[pts.len().saturating_sub(12)..].iter().map(|p| format!("{} {}", s(&p[0]), big(f(&p[1])))).collect();
+                    out += &format!("      recent: {}\n", tail.join(", "));
+                }
+            }
+        }
+        let g = &c["goods"];
+        if g.is_null() {
+            out += &if s(&c["goodsSource"]).is_empty() { "  by goods: no breakdown published\n".to_string() } else { format!("  by goods: not loaded ({})\n", s(&c["goodsSource"])) };
+            continue;
+        }
+        out += &format!("  by goods ({}), {} {} from {} to {} vs {} to {}, total {} {}:\n", s(&g["source"]), g["periods"].as_u64().unwrap_or(0), s(&g["freq"]), s(&g["from"]), s(&g["to"]),
+            s(&g["prevFrom"]), s(&g["prevTo"]), big(f(&g["total"])), unit(s(&g["unit"])));
+        let name = |id: &str| arr(&v["families"]).iter().find(|x| s(&x[0]) == id).map(|x| s(&x[1]).to_string()).unwrap_or_else(|| id.to_string());
+        if want.is_empty() {
+            // every country: one line, so the answer stays short
+            let fams: Vec<String> = arr(&g["families"]).iter().map(|fam| format!("{} {} ({})", name(s(&fam["id"])), pct(f(&fam["share"]) * 100.0, 1).trim_start_matches('+'), pct(f(&fam["change"]) * 100.0, 1))).collect();
+            out += &format!("    share (change): {}\n", fams.join(", "));
+        } else {
+            for fam in arr(&g["families"]) {
+                out += &format!("    {} | share {} | {} | change {} | includes {}\n", name(s(&fam["id"])), pct(f(&fam["share"]) * 100.0, 1).trim_start_matches('+'), big(f(&fam["value"])),
+                    pct(f(&fam["change"]) * 100.0, 1), arr(&fam["members"]).iter().map(|m| s(m)).collect::<Vec<_>>().join(", "));
+            }
+        }
+    }
+    let errs: Vec<String> = arr(&v["sources"]).iter().filter(|x| !s(&x["error"]).is_empty()).map(|x| format!("{}: {}", s(&x["name"]), s(&x["error"]))).collect();
+    if !errs.is_empty() {
+        out += &format!("(not refreshed, last data kept: {})\n", errs.join("; "));
+    }
+    ok_text(out)
+}
+
 // ------------------------------------------------------------------------------------------------ banks
 async fn bank_registry(a: Value, _c: ToolCaller) -> ToolResult {
     let want = str_arg(&a, "bank").to_lowercase();
@@ -1233,6 +1286,8 @@ pub fn tools() -> Vec<ToolDef> {
             schema(vec![("commodity", sstr("optional: corn, wheat, soybeans, coffee, cocoa, sugar, cotton, rice; or a region or country code"))], &[]), crop_health).timeout_ms(45_000),
         ToolDef::new("get_industrial_activity", SK, "Economy › Activity: industrial activity seen from space, NO2 over 22 industrial regions (Copernicus Sentinel-5P), last 30 days against a year earlier; it leads the official industrial figures.",
             schema(vec![], &[]), industrial_activity),
+        ToolDef::new("get_rail_freight", SK, "Economy › Rail Freight: rail freight volume of the main economies (US carloads and intermodal monthly, Canada and EU countries in tonnes, others in tonne-km from the OECD ITF), the latest period and its change on a year earlier, and for the US, Canada and EU countries the type of goods carried (coal, grain, chemicals, intermodal…) with their share and change.",
+            schema(vec![("country", sstr("optional: US, CN, DE, FR, IT, PL, ES, GB, CA, JP, MX, KR or AU (then its last 12 periods too)"))], &[]), rail_freight).timeout_ms(90_000),
         ToolDef::new("get_bank_registry", SK, "Global › Bank registry: the systemic banks Deepwater follows (FSB G-SIB list, country, ticker, total assets from their filings, research access).",
             schema(vec![("bank", sstr("optional: one bank, e.g. jpm, HSBC"))], &[]), bank_registry),
         ToolDef::new("get_stock", SK, "Equities widgets: one US stock's company profile, analysts' ratings and price targets with earnings surprises, institutional and insider ownership, and five years of annual financials (Nasdaq, SEC EDGAR).",
