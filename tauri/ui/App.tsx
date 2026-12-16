@@ -114,6 +114,9 @@ export function App() {
   // the custom tabs (shell/customtabs.ts) follow their setting (made, renamed, deleted here, or by a preset); a pane on a
   // tab deleted goes to the first shown page
   const [customs] = useSetting<unknown>(CUSTOM_KEY, null)
+  // the side drawer on: the pages keep clear of its handles' strip at that edge (its open panel still floats over them)
+  const [drawerOn] = useSetting<boolean>('ui.drawer', false)
+  const [drawerSide] = useSetting<'left' | 'right'>('ui.drawer.side', 'right')
   useLayoutEffect(() => { syncCustomTabs() }, [customs])
   useCustomTabsRevision()
   useEffect(() => {
@@ -190,7 +193,7 @@ export function App() {
     <div className="dw-app" key={language}>
       <Header key={`h${presetGen}`} main={pos.main} sub={pos.sub} onNavigate={navigate} onOptions={() => setOptions(true)}
         onHelp={() => shellHooks.help()} onUpdate={() => shellHooks.update()} />
-      <div className="dw-body">
+      <div className={`dw-body${drawerOn ? ` drawer-${drawerSide}` : ''}`}>
         <PageHost key={`p${presetGen}`} panes={panes} focus={splitShown ? view.focus : 0} onFocus={(i) => { const v = viewRef.current; if (v.panes.length > 1 && i !== v.focus) show(v.panes, i) }} />
         <SideDrawer />
       </div>

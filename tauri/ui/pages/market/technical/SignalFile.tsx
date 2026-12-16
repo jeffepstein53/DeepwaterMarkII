@@ -1,6 +1,7 @@
 // Right panel of the Technical Heatmap (the Qt app's SignalFile): id line with a blinking cursor, name + price, trend
 // pill, six-axis radar (grows from the centre on a selection change: GROW_MS, each axis a little after the one before,
-// with a small overshoot that settles), six read rows and the method footnote.
+// with a small overshoot that settles), six read rows and the method footnote. A second market (Shift+click in the
+// table) lays its radar over the first, in cyan, with a legend at the radar's top left; the rows stay the first's.
 import { useEffect, useRef, useState } from 'react'
 import { useAnimationFrame, useInterval } from '../../../core/page'
 import { pal } from '../../../core/theme'
@@ -29,17 +30,26 @@ export function filePreferredHeight(w: number) {
   return Math.floor(Y(rowsY + 186) + wrapLines(sans(10), footnote(), w).length * lineH(sans(10)) + 16)
 }
 
-export function SignalFile({ id, name, price, read }: { id: string; name: string; price: string; read: TechRead | null }) {
+/** The second market laid over the radar (Shift+click in the table). */
+export interface OtherRead { id: string; name: string; read: TechRead }
+
+export function SignalFile({ id, name, price, read, other = null, hint = false }: {
+  id: string; name: string; price: string; read: TechRead | null; other?: OtherRead | null
+  /** say that Shift+click compares (a computer: no Shift on a phone) */
+  hint?: boolean
+}) {
   const [cursor, setCursor] = useState(true)
   useInterval(() => setCursor((c) => !c), 1000)
   const grow = useRef(0)
   const [growing, setGrowing] = useState(false)
   const [, bump] = useState(0)
-  const prev = useRef(id)
-  useEffect(() => { if (id && id !== prev.current) { grow.current = performance.now(); setGrowing(true) } prev.current = id }, [id])
+  // grows again when either market changes (the pair's key)
+  const pair = `${id}|${other?.id ?? ''}`
+  const prev = useRef(pair)
+  useEffect(() => { if (id && pair !== prev.current) { grow.current = performance.now(); setGrowing(true) } prev.current = pair }, [pair])
   useAnimationFrame(() => { if (performance.now() - grow.current > GROW_MS + 5 * STAGGER_MS + 20) setGrowing(false); bump((n) => n + 1) }, 60, growing)
   return (
-    <Painted deps={[id, name, price, read, cursor, growing, growing ? performance.now() : 0]} tip={() => footnote()} paint={(g, W, H) => {
+    <Painted deps={[id, name, price, read, other, hint, cursor, growing, growing ? performance.now() : 0]} tip={() => footnote()} paint={(g, W, H) => {
       if (!id || !read) return
       const cells = COLUMNS.map((_, c) => cell(read, c))
       const fid = mono(10, 400, 3), idl = tt('SIGNAL FILE · %1', id.toUpperCase())
@@ -76,14 +86,36 @@ export function SignalFile({ id, name, price, read }: { id: string; name: string
       })
       // each axis grows a little after the one before (clockwise from the top), fast at first, then past its value and back
       const sc = (k: number) => (growing ? outBack(Math.min(1, Math.max(0, (performance.now() - grow.current - k * STAGGER_MS) / GROW_MS))) : 1)
-      const pts = read.radar.slice(0, 6).map((v, k) => vtx(k, (Rr * Math.max(0, Math.min(100, v))) / 100 * sc(k)))
-      g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath()
-      g.fillStyle = M('rgba(250,204,21,0.18)'); g.fill()
-      g.lineJoin = 'round'; g.lineCap = 'round'
-      g.strokeStyle = M('rgba(245,221,112,0.235)'); g.lineWidth = 5; g.stroke()
-      g.strokeStyle = M('#f5dd70'); g.lineWidth = 2; g.stroke()
-      g.lineCap = 'butt'
-      for (const [x, y] of pts) { g.beginPath(); g.ellipse(x, y, 2.6, 2.6, 0, 0, Math.PI * 2); g.fillStyle = M('#f8e27a'); g.fill() }
+      // one market's polygon: its fill, a soft halo, the line and the vertices
+      const polygon = (radar: number[], c: { fill: string; halo: string; line: string; dot: string }) => {
+        const pts = radar.slice(0, 6).map((v, k) => vtx(k, (Rr * Math.max(0, Math.min(100, v))) / 100 * sc(k)))
+        g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath()
+        g.fillStyle = c.fill; g.fill()
+        g.lineJoin = 'round'; g.lineCap = 'round'
+        g.strokeStyle = c.halo; g.lineWidth = 5; g.stroke()
+        g.strokeStyle = c.line; g.lineWidth = 2; g.stroke()
+        g.lineCap = 'butt'
+        for (const [x, y] of pts) { g.beginPath(); g.ellipse(x, y, 2.6, 2.6, 0, 0, Math.PI * 2); g.fillStyle = c.dot; g.fill() }
+      }
+      // the second market under the first, lighter, so the selected one reads on top
+      if (other) polygon(other.read.radar, { fill: M('rgba(103,227,235,0.12)'), halo: M('rgba(103,227,235,0.2)'), line: M('#67e3eb'), dot: M('#8ff0f5') })
+      polygon(read.radar, { fill: M(other ? 'rgba(250,204,21,0.14)' : 'rgba(250,204,21,0.18)'), halo: M('rgba(245,221,112,0.235)'), line: M('#f5dd70'), dot: M('#f8e27a') })
+      // the legend (two markets) or the hint, at the radar's top left, clear of the axis labels
+      const fleg = mono(10, 400, 1)
+      if (other) {
+        const room = Math.max(40, cx - Rr - 30)
+        // the name, or the short id when the name does not fit ("US 13-WEEK YIELD" → "US13W")
+        const label = (n: string, short: string) => (adv(fleg, n.toUpperCase()) <= room ? n.toUpperCase() : elide(fleg, short.toUpperCase(), room))
+        const legend: [string, string][] = [[label(name, id), M('#f5dd70')], [label(other.name, other.id), M('#67e3eb')]]
+        legend.forEach(([n, c], i) => {
+          const ly = Y(166 + i * 17)
+          fill(g, R(0, ly - 8, 9, 9), c)
+          text(g, fleg, i ? M('#a6e9ee') : M('#f3e7b0'), 15, ly, n)
+        })
+      } else if (hint) {
+        const fh = mono(9, 400, 1)
+        wrapLines(fh, tt('SHIFT+CLICK A ROW TO COMPARE'), Math.max(60, cx - 50)).slice(0, 3).forEach((l, i) => text(g, fh, M('#56544f'), 0, Y(166 + i * 13), l))
+      }
       const flab = mono(10, 400, 3), fval = mono(14, 500), fdet = mono(12)
       cells.forEach((c, k) => {
         const y = Y(rowsY + 32 * k)

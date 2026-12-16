@@ -47,6 +47,8 @@ export default function TechnicalHeatmapPage() {
   const [sortCol, setSortCol] = useState(1)
   const [desc, setDesc] = useState(true)
   const [selected, setSelected] = useState('')
+  // a second market (Shift+click a row): its radar is laid over the selected one's in the signal file
+  const [second, setSecond] = useState('')
   const [userPick, setUserPick] = useState(false)
   const [fadeKey, setFadeKey] = useState(0)
   const [sheet, setSheet] = useState(false)
@@ -123,12 +125,14 @@ export default function TechnicalHeatmapPage() {
     if (!rows.length) { if (selected) setSelected(''); return }
     const present = rows.some((r) => r.symbol === selected)
     if (!present || (!userPick && rows[0].symbol !== selected)) setSelected(rows[0].symbol)
+    if (second && !rows.some((r) => r.symbol === second)) setSecond('')
   }, [rows])
   // on a custom tab, shared with the widgets linked to it by instrument (widgets/links.ts): one of the table's rows (any
   // while the scan loads: the first row stands in if it is not there); after the effects above, which clear userPick
   const [, pickLinked] = useLinked('instrument', [selected, (s: string) => { setUserPick(true); setSelected(s) }],
     (v) => (!rows.length ? v : rows.find((r) => r.symbol.toUpperCase() === v.toUpperCase())?.symbol ?? null))
   const selItem = items.find((i) => i.ins.symbol === selected)
+  const secItem = second && second !== selected ? items.find((i) => i.ins.symbol === second && i.read) : undefined
 
   // ------------------------------------------------------------------ KPIs / badge
   let bull = 0, bear = 0, ob = 0, os = 0, near = 0, ok = 0
@@ -225,8 +229,15 @@ export default function TechnicalHeatmapPage() {
   const abs = (b: B) => ({ position: 'absolute' as const, left: b[0], top: b[1], width: b[2], height: b[3] })
   const searchEl = (b: B) => <div style={abs(b)}><SearchBox placeholder={tt('SEARCH INSTRUMENT…')} upper value={search} onChange={setSearch} /></div>
   const fileH = Math.max(H - 37, filePreferredHeight(phone ? W - 28 : sw))
-  const file = selItem ? <SignalFile id={shortId(selItem.ins)} name={displayName(selItem.ins)} price={priceOf(selItem)} read={selItem.read} /> : null
-  const onRow = (s: string) => { pickLinked(s); if (phone) setSheet(true) }
+  const file = selItem ? <SignalFile id={shortId(selItem.ins)} name={displayName(selItem.ins)} price={priceOf(selItem)} read={selItem.read}
+    other={secItem ? { id: shortId(secItem.ins), name: displayName(secItem.ins), read: secItem.read! } : null} hint={!phone} /> : null
+  // Shift+click: that row becomes the second market (again: no second market); a plain click picks the market, and the
+  // second one stays laid over it unless it is the one picked
+  const onRow = (s: string, shift = false) => {
+    if (shift && !phone) { if (s !== selected) setSecond((v) => (v === s ? '' : s)); return }
+    if (s === second) setSecond('')
+    pickLinked(s); if (phone) setSheet(true)
+  }
   const onHeader = (c: number) => { setDesc(c === sortCol ? !desc : c !== 0); setSortCol(c) }
   const fullBand = scrollMode ? { scroll: Math.max(0, pageScroll - lay.table[1]), height: Math.min(lay.table[3], H - 37) } : null
   const left = (
@@ -245,7 +256,7 @@ export default function TechnicalHeatmapPage() {
       {lay.badge ? <div style={abs(lay.badge)}><Badge text={badgeText} progress={running ? done / Math.max(1, total) : -1} tip={badgeTip} maxW={lay.badge[2]} /></div> : null}
       <div style={{ ...abs(lay.table) }}>
         <div style={scrollMode ? { position: 'sticky', top: 0, height: fullBand!.height } : { position: 'absolute', inset: 0 }}>
-          <HeatTable rows={rows} selected={selected} sortCol={sortCol} desc={desc} loading={loadingText} fadeKey={fadeKey} onRow={onRow} onHeader={onHeader} full={fullBand}
+          <HeatTable rows={rows} selected={selected} second={secItem ? second : ''} sortCol={sortCol} desc={desc} loading={loadingText} fadeKey={fadeKey} onRow={onRow} onHeader={onHeader} full={fullBand}
             starred={watched} onStar={toggleWatch}
             hoverHook={hoverHook ? { x: hoverHook.x - lay.table[0], y: hoverHook.y - lay.table[1] } : null} />
         </div>

@@ -1,6 +1,7 @@
 // The side drawer (Options › General › SIDE DRAWER, setting `ui.drawer`): tools at an edge of the window, over whatever
 // page is shown. A handle sticks out of the edge for each tool; a click on it slides the tool's panel in over the pages
-// (not pushing them), a second click (or Esc inside it) slides it out. The panel's inner edge is dragged to change its
+// (not pushing them), a second click (or Esc inside it) slides it out. The handles never move: the panel slides in under
+// them, its tool kept clear of their strip, so opening and closing are always at the same place. The panel's inner edge is dragged to change its
 // width (`ui.drawer.width`). In the header's edit mode (the pencil) the handles are grabbed and dropped at either edge:
 // the drawer snaps to the nearer one (`ui.drawer.side`, right by default).
 // Tools for now: Notes (the Notes tab's page, narrow, opening on the last note). A tool is mounted on its first opening
@@ -32,7 +33,9 @@ let showTool: ((id: string, fresh: boolean) => void) | null = null
 
 const MIN_W = 320
 const maxW = () => Math.max(MIN_W, Math.min(900, window.innerWidth - 80))
-/** A narrow window (a phone): the panel takes the width, but for the handles' strip. */
+/** The handles' strip at the window's edge: the panel's tool keeps clear of it (shell.css .dw-drawer-tool). */
+const STRIP = 26
+/** A narrow window (a phone): the panel takes the whole width, its tool all of it but the handles' strip. */
 const narrowNow = () => window.innerWidth < 560
 
 export function SideDrawer() {
@@ -67,7 +70,8 @@ export function SideDrawer() {
   useEffect(() => { if (!on && !forced) setOpen('') }, [on])
   if (!on && !forced) return null
 
-  const width = narrow ? window.innerWidth - 34 : Math.max(MIN_W, Math.min(maxW(), liveW ?? savedW))
+  // the tool's width plus the handles' strip, which the open panel slides under
+  const width = narrow ? window.innerWidth : Math.max(MIN_W, Math.min(maxW(), liveW ?? savedW)) + STRIP
   const toggle = (id: string) => {
     setMade((m) => (m.includes(id) ? m : [...m, id]))
     setOpen((o) => (o === id ? '' : id))
@@ -109,7 +113,7 @@ export function SideDrawer() {
     e.preventDefault()
     const el = e.currentTarget
     try { el.setPointerCapture(e.pointerId) } catch { /* gone */ }
-    const x0 = e.clientX, w0 = width
+    const x0 = e.clientX, w0 = width - STRIP
     let w = w0
     const mv = (ev: PointerEvent) => { w = Math.round(Math.max(MIN_W, Math.min(maxW(), w0 + (side === 'right' ? x0 - ev.clientX : ev.clientX - x0)))); setLiveW(w) }
     const done = () => {
@@ -127,7 +131,7 @@ export function SideDrawer() {
   const dragging = dragX !== null
   const near: Side | null = dragging ? (dragX! < window.innerWidth / 2 ? 'left' : 'right') : null
   const handles = (
-    <div className="dw-drawer-handles">
+    <div className={`dw-drawer-handles ${side}${editing ? ' editing' : ''}${dragging ? ' dragging' : ''}`}>
       {TOOLS.map((tl) => (
         <button key={tl.id} className={`dw-drawer-handle${open === tl.id ? ' on' : ''}`} onPointerDown={handleDown(tl.id)}
           title={editing ? dt('Drag to the left or right edge') : open === tl.id ? dt('Close %1', tl.label()) : tl.label()}>
@@ -158,8 +162,8 @@ export function SideDrawer() {
           })}
           {narrow ? null : <div className="dw-drawer-resize" onPointerDown={resizeDown} title={dt('Drag to change the width')} />}
         </div>
-        {handles}
       </div>
+      {handles}
       {dragging ? (
         <>
           <div className={`dw-drawer-magnet left${near === 'left' ? ' near' : ''}`} />

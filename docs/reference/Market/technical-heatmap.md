@@ -242,6 +242,7 @@ letter-spacing ~3 px, `#6a6967`. Column header row still shown. Right panel blan
 | Trend chip (ANY/BULLISH/BEARISH) | hover / click | same styles; filters rows to trend state (combined with category) |
 | Column header | click (inferred) | sort by that column; active header bold gold with `▾` |
 | Row | click (inferred) | select row → gold row + signal file |
+| Row | Shift+click (Deepwater, not in the Qt app) | second market: its row framed in cyan, its radar drawn over the selected one's in cyan (#67e3eb) with a two-line legend at the radar's top left; Shift+click it again removes it; a plain click on another row keeps it; computer only |
 | Search | type (inferred) | filter by instrument name |
 | Click feedback | any chip click | a gold ring around the cursor for ~0.3 s (may be the screen recorder's click highlight, see open questions) |
 | Title cursor / dot | idle | blinking block cursor, pulsing dot |

@@ -228,6 +228,8 @@ Liquidité = 100 × exp(−|distance| ÷ (2 × ATR14 %))
 
 Sous le radar, les six signaux sont repris avec leurs détails, et le survol du panneau donne les règles complètes.
 
+**Comparer deux marchés :** Maj+clic sur une deuxième ligne du tableau dessine son radar par-dessus le premier, en cyan, avec une légende en haut à gauche du radar ; sa ligne est encadrée en cyan. Les signaux listés sous le radar restent ceux du marché sélectionné. Un clic sur une autre ligne change le marché sélectionné et garde le deuxième ; un nouveau Maj+clic sur la deuxième ligne la retire. Sur un téléphone, pas de comparaison.
+
 ### Utiliser le tableau
 
 Les filtres resserrent le tableau : pastilles de catégorie (**TOUS**, **FX**, **MATIÈRES PREMIÈRES**, **INDICES**, **ACTIONS**, **CRYPTO**, **TAUX**, avec leurs comptes, puis **SUIVI** : les marchés que vous suivez, marqués par le ☆ en haut à droite de chaque nom ou dans la Vue des marchés, les deux pages partageant la liste), pastilles de tendance (**TOUTE TENDANCE**, **HAUSSIER**, **BAISSIER**) et **RECHERCHER…**, qui porte sur le nom ou le symbole. Après un changement de filtre, la première ligne est sélectionnée ; si les filtres ne laissent rien, le tableau affiche **AUCUN INSTRUMENT NE CORRESPOND À CES FILTRES.**

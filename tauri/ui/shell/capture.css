@@ -24,7 +24,7 @@
 .dw-cap-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .dw-cap-btn:disabled { opacity: .4; cursor: default; }
 /* while choosing and capturing: the side drawer, the Claude window and the capture's own message are out of the picture */
-.dw-capturing .dw-drawer, .dw-capturing .cw-win, .dw-capturing .dw-cap-toast, .dw-capturing .dw-spaces { visibility: hidden !important; }
+.dw-capturing .dw-drawer, .dw-capturing .dw-drawer-handles, .dw-capturing .cw-win, .dw-capturing .dw-cap-toast, .dw-capturing .dw-spaces { visibility: hidden !important; }
 .dw-cap-flash { position: fixed; z-index: 6001; pointer-events: none; background: #fff; opacity: 0; animation: dw-cap-flash .38s ease-out; }
 @keyframes dw-cap-flash { 0% { opacity: .75; } 100% { opacity: 0; } }
 .dw-cap-toast { position: fixed; left: 50%; bottom: 64px; z-index: 6002; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); padding: 9px 16px;

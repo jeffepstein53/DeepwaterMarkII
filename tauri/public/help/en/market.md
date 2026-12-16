@@ -228,6 +228,8 @@ Liquidity = 100 × exp(−|distance| ÷ (2 × ATR14%))
 
 Under the radar the six reads are listed with their details, and hovering the panel gives the full rules.
 
+**Compare two markets:** Shift+click a second row in the table and its radar is drawn over the first one, in cyan, with a legend at the radar's top left; its row is framed in cyan. The reads listed under the radar stay those of the selected market. A click on another row changes the selected market and keeps the second one; Shift+click the second row again to take it away. On a phone, there is no comparison.
+
 ### Working with the table
 
 The filters narrow the table: category chips (**ALL**, **FX**, **COMMODITIES**, **INDICES**, **STOCKS**, **CRYPTO**, **YIELDS**, with their counts, then **WATCHLIST**: the markets you follow, starred with the ☆ at the top right of each name, or in Markets Watch, as both pages share the list), trend chips (**ANY TREND**, **BULLISH**, **BEARISH**) and **SEARCH INSTRUMENT…**, which matches the name or the symbol. After a filter change the first row is selected; when the filters leave nothing, the table says **NO INSTRUMENT MATCHES THESE FILTERS.**

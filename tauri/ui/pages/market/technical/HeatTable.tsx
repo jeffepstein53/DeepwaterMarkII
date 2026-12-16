@@ -90,8 +90,8 @@ function tile(g: G, x: number, y: number, w: number, h: number, fillC: string, b
   rrect(g, x + 0.5, y + 0.5, w - 1, h - 1, 2.5); g.strokeStyle = border; g.lineWidth = 1; g.stroke()
 }
 
-export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onRow, onHeader, full, hoverHook, starred, onStar }: {
-  rows: HeatRow[]; selected: string; sortCol: number; desc: boolean; loading: string; fadeKey: number; onRow: (s: string) => void; onHeader: (c: number) => void
+export function HeatTable({ rows, selected, second = '', sortCol, desc, loading, fadeKey, onRow, onHeader, full, hoverHook, starred, onStar }: {
+  rows: HeatRow[]; selected: string; second?: string; sortCol: number; desc: boolean; loading: string; fadeKey: number; onRow: (s: string, shift: boolean) => void; onHeader: (c: number) => void
   full?: { scroll: number; height: number } | null; hoverHook?: { x: number; y: number } | null
   starred: Set<string>; onStar: (s: string) => void   // the watchlist (kit/watchlist): a star in each name tile
 }) {
@@ -110,7 +110,7 @@ export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onR
   const [fadingOn, setFadingOn] = useState(false)
   useEffect(() => { s.scroll = 0; s.fade = performance.now(); s.fading = true; setFadingOn(true); cv.repaint() }, [fadeKey])
   const starKey = [...starred].join(',')
-  const cv = useCanvas((g, w, h) => paint(g, w, h), [lay, rows, selected, sortCol, desc, loading, full?.scroll, full?.height, starKey])
+  const cv = useCanvas((g, w, h) => paint(g, w, h), [lay, rows, selected, second, sortCol, desc, loading, full?.scroll, full?.height, starKey])
   const star = (g: G, row: HeatRow, cx: number, cy: number, hov: boolean) => {
     const on = starred.has(row.symbol.toUpperCase())
     drawStar(g, cx, cy, 5.5, on, on ? M('#f3d64a') : hov ? M('#8a8470') : M('#3a3420'))
@@ -158,17 +158,18 @@ export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onR
       const a = Math.max(0, Math.min(1, (el - (i - first) * 12) / 110))
       if (a <= 0) continue
       g.globalAlpha = a
-      const sel = row.symbol === selected, hov = i === s.hover
+      const sel = row.symbol === selected, hov = i === s.hover, two = !sel && row.symbol === second
       if (phone) { phoneRow(g, row, y, sel, hov); continue }
-      tile(g, x[0], y, cw[0], kCellH, sel ? M('#282103') : sem().cell, sel ? M('#4d4318') : hov ? M('#3a3420') : sem().subtle)
-      text(g, nameFont, sel ? M('#f7dc72') : M('#fffffd'), x[0] + 9, y + 25, elide(nameFont, row.name, cw[0] - 34))
+      // the second market (Shift+click): its name tile in the radar's second colour
+      tile(g, x[0], y, cw[0], kCellH, sel ? M('#282103') : two ? M('#0b2224') : sem().cell, sel ? M('#4d4318') : two ? M('#2f7d82') : hov ? M('#3a3420') : sem().subtle)
+      text(g, nameFont, sel ? M('#f7dc72') : two ? M('#67e3eb') : M('#fffffd'), x[0] + 9, y + 25, elide(nameFont, row.name, cw[0] - 34))
       star(g, row, x[0] + cw[0] - 14, y + 15, hov)
       text(g, priceFont, sel ? M('#8f8550') : M('#5b5a56'), x[0] + 10, y + 43, row.price)
       for (let c = 1; c < 7; c++) {
         if (cw[c] <= 0) continue
         const k = row.cells[c - 1]
         const fillC = k.fill ?? M('#0b0a06')
-        const border = sel ? M('#b49a3c') : k.fill ? mix(k.fill, M('#ffffff'), 0.07) : sem().subtle
+        const border = sel ? M('#b49a3c') : two ? M('#2f7d82') : k.fill ? mix(k.fill, M('#ffffff'), 0.07) : sem().subtle
         tile(g, x[c], y, cw[c], kCellH, fillC, border)
         const txt = readable(k.text, fillC)
         const word = elide(fw, k.word, cw[c] - 8), tw = adv(fw, word) - (tight ? 0.3 : 1.5)
@@ -299,7 +300,7 @@ export function HeatTable({ rows, selected, sortCol, desc, loading, fadeKey, onR
           if (hh >= 0) { onHeader(hh); return }
           if (py < headerH + 2) return
           const i = rowAt(px, py)
-          if (i >= 0) { if (onStarAt(i, px, py)) onStar(rows[i].symbol); else onRow(rows[i].symbol) }
+          if (i >= 0) { if (onStarAt(i, px, py)) onStar(rows[i].symbol); else onRow(rows[i].symbol, e.shiftKey) }
         }} />
       {tip ? createPortal(<TipBox x={tip.x} y={tip.y}>{tip.text}</TipBox>, document.body) : null}
     </>
